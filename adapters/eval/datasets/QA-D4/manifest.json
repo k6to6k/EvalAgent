@@ -1,0 +1,8 @@
+{
+  "name": "QA-D4",
+  "n_cases": 26,
+  "sha256": "177f3b9a523e4f871de3c9fe9e690c3ddb1a279d08c6739e294585e85cc8acca",
+  "purpose": "拒答准确率：答案不在库里时应当拒答",
+  "unanswerable_rule": "问题关键实体在知识库全文中零出现（可验证）",
+  "pair_with": "QA-D4C 必须同批提供，否则指标返回不可测"
+}

@@ -1,0 +1,10 @@
+{
+  "name": "QA-D3",
+  "n_cases": 21,
+  "sha256": "27eb9cfa162db1deca91e7040443a01e62a6b92a9e4cbe23b6d9f3a6d19dc6ed",
+  "purpose": "多跳检索：A 提到 B，答案在 B；hop=2，K=10",
+  "derived_from": "kb/demo_zh_wiki/docs.jsonl",
+  "chain_rule": "A 正文包含 B 的标题，gold 只标 B",
+  "strict": true,
+  "difficulty_note": "题面不提 B，必须读 A 才知道找谁"
+}

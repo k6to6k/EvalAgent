@@ -1,0 +1,8 @@
+{
+  "installation": "/etc/openkb/s5/installation.json",
+  "python": "/opt/openkb-s5/bin/python",
+  "source": "/opt/openkb-s5/src",
+  "assignments": "/etc/openkb/s5/assignments",
+  "receiver": "receiver:project-s5",
+  "signers": {"REPLACE_WITH_PERSON_ID": "/run/openkb-s5-keys/reviewer.json"}
+}

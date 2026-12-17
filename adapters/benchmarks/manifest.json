@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "updated": "2026-10-30",
+  "packs": [
+    {
+      "name": "pub-zh-wiki-v1",
+      "path": "pub-zh-wiki-v1",
+      "license": "CC BY-SA 4.0",
+      "commercial_ok": true,
+      "research_only": false,
+      "bundled": true,
+      "language": "zh",
+      "source": "中文维基百科（wikimedia/wikipedia 20231101.zh 快照，经清洗）",
+      "attribution": "语料派生自中文维基百科，见 LICENSE-DATA.md",
+      "notes": "500 篇 / 192 题 / 192 条 qrels；题目由块级 gold 反推，分数偏乐观。"
+    }
+  ]
+}

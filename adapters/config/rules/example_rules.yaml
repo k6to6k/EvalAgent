@@ -1,0 +1,75 @@
+# =============================================================================
+# OpenKB-Eval 劣化规则（示例）
+# -----------------------------------------------------------------------------
+# ⚠️ 本文件是**示例配置**，仅用于演示与测试，不构成正式劣化阈值。
+#    依据 EvalAgent 设计方案 v3.0 §2.4.1 第 2 条：
+#    「配置中的示例阈值不自动视为正式触发条件」。
+#
+# 正式规则的指标范围、阈值和窗口由实施方依据既有指标要求设计并评审后启用
+# （v3.0 D-01）。扩展方式：新增规则条目即可，代码中不含任何阈值常量。
+#
+# 字段说明（v3.0 §2.4.1）：
+#   rule_id / rule_version  规则标识与版本，命中后写入 Incident.rule_refs
+#   applies_to              适用的指标与场景
+#   window                  观察窗口及统计周期
+#   threshold               与指标方向匹配的触发条件
+#   preconditions           基线、样本量与统计有效性要求
+#   action                  命中后动作
+#   enabled                 是否启用
+#   source                  规则依据说明
+# =============================================================================
+
+rules_version: "0.1-example"
+is_example: true
+
+rules:
+  - rule_id: EX-001
+    rule_version: "0.1"
+    source: "示例：跨域召回连续下滑，仅用于演示，非正式阈值"
+    applies_to:
+      metric_ids: ["M1-02"]
+      scenarios: ["cross_domain"]
+    window:
+      periods: 3
+    threshold:
+      type: down_by_pp
+      value: 5
+    preconditions:
+      min_sample_size: 200
+      same_dataset_version: true
+    action: create_incident
+    enabled: true
+
+  - rule_id: EX-002
+    rule_version: "0.1"
+    source: "示例：抽取幻觉率高于固定阈值，仅用于演示，非正式阈值"
+    applies_to:
+      metric_ids: ["M1-07"]
+      scenarios: ["extraction"]
+    window:
+      periods: 3
+    threshold:
+      type: above
+      value: 0.03
+    preconditions:
+      min_sample_size: 100
+      same_dataset_version: true
+    action: create_incident
+    enabled: true
+
+  - rule_id: EX-003
+    rule_version: "0.1"
+    source: "示例：已停用规则，用于验证「只执行已启用规则」"
+    applies_to:
+      metric_ids: ["M1-01"]
+      scenarios: ["same_domain"]
+    window:
+      periods: 4
+    threshold:
+      type: down_by_pp
+      value: 10
+    preconditions:
+      min_sample_size: 0
+      same_dataset_version: true
+    action: create_incident
+    enabled: false

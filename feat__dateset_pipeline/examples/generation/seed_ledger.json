@@ -1,0 +1,8 @@
+{
+  "_说明": "可修改样例：seed 是台账在本批开始前已有的有效数量；seed 题由 ledger.make_unit 构造（内容指纹与编号绑定）。改完直接跑 scripts/task02_control_demo.sh 例如把 QA-D1 的 seed 改成 400 观察满额。",
+  "version": "1.0.0",
+  "seed": {
+    "QA-D1": 397,
+    "QA-D3": 3
+  }
+}

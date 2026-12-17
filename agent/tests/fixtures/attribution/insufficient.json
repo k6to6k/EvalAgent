@@ -1,0 +1,31 @@
+{
+  "_comment": "证据不足：行动阶段的关键探针返回 NOT_SUPPORTED，存在证据空洞。应判 INSUFFICIENT_EVIDENCE 并给出可验证的补查项，而非「没发现问题」。",
+  "attribution": {
+    "attribution_id": "ATTR-{run_id}",
+    "incident_ref": "INC-{run_id}",
+    "status": "INSUFFICIENT_EVIDENCE",
+    "root_cause_class": null,
+    "hypothesis": "现有证据只能定位到指标下降，方向未定；抽取与检索探针至少一项未执行",
+    "evidence_chain": [
+      {
+        "evidence_id": "{first_evidence}",
+        "source": "METRIC_RESULT",
+        "locator": "mock://metric.run/step-2",
+        "supports": "指标复核与感知窗口一致，但只覆盖召回指标"
+      }
+    ],
+    "contradicting_evidence": [],
+    "missing_evidence": [
+      "抽取质量指标（探针返回能力不支持）",
+      "按语料入库时间分桶的召回差异"
+    ],
+    "confidence_note": "关键步骤存在证据空洞，不足以给出根因",
+    "needs_further_probe": true,
+    "proposed_checks": [
+      "用 probe.audit 的 extraction 分块复核抽取产物结构符合率",
+      "按文档入库时间分桶统计召回差异，排除语料质量因素"
+    ],
+    "source_run_ids": ["{run_id}"]
+  },
+  "change_proposals": []
+}

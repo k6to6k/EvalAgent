@@ -1,0 +1,31 @@
+{
+  "version": "hnu-live-20261215",
+  "metrics": [
+    {
+      "metric_id": "recall_in_domain",
+      "trigger_levels": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "backend_type": "deterministic"
+    },
+    {
+      "metric_id": "recall_cross_domain",
+      "trigger_levels": [
+        "T1",
+        "T2",
+        "T3"
+      ],
+      "backend_type": "deterministic"
+    },
+    {
+      "metric_id": "recall_multi_hop",
+      "trigger_levels": [
+        "T2",
+        "T3"
+      ],
+      "backend_type": "deterministic"
+    }
+  ]
+}

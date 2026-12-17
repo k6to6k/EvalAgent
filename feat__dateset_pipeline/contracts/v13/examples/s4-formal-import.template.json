@@ -1,0 +1,140 @@
+{
+  "contract_version": "openkb.s3-s4.v2",
+  "mode": "formal",
+  "batch_id": "B-2026-11-25",
+  "source_revision": "replace-with-real-source-revision",
+  "units": [
+    {
+      "unit_id": "QA-D1-0001",
+      "dataset": "QA-D1",
+      "difficulty": "easy",
+      "question": "示例问题一：该材料的审核结论是什么？",
+      "gold": {
+        "answer_points": [
+          "示例要点一"
+        ],
+        "gold_doc_ids": [
+          "doc-0001"
+        ],
+        "relevance_grades": [
+          {
+            "doc_id": "doc-0001",
+            "grade": 2
+          }
+        ],
+        "ranking_annotations": [],
+        "expected_refusal": false,
+        "absence_reason": null,
+        "gold_spans": [
+          {
+            "doc_id": "doc-0001",
+            "span": "示例原文一"
+          }
+        ]
+      },
+      "contexts": [
+        {
+          "doc_id": "doc-0001",
+          "text": "示例原文一，替换为真实受控原文。",
+          "title": "示例原文一"
+        }
+      ],
+      "track": "PRIVATE",
+      "metadata": {
+        "generation_model": "replace-with-real-model"
+      },
+      "paraphrases": [
+        "示例同义题面一（第1题）",
+        "示例同义题面二（第1题）"
+      ],
+      "scenario": "同域",
+      "source": "synthetic",
+      "evaluation_k": 5
+    },
+    {
+      "unit_id": "QA-D1-0002",
+      "dataset": "QA-D1",
+      "difficulty": "medium",
+      "question": "示例问题二：该材料的审核结论是什么？",
+      "gold": {
+        "answer_points": [
+          "示例要点二"
+        ],
+        "gold_doc_ids": [
+          "doc-0002"
+        ],
+        "relevance_grades": [
+          {
+            "doc_id": "doc-0002",
+            "grade": 2
+          }
+        ],
+        "ranking_annotations": [],
+        "expected_refusal": false,
+        "absence_reason": null,
+        "gold_spans": [
+          {
+            "doc_id": "doc-0002",
+            "span": "示例原文二"
+          }
+        ]
+      },
+      "contexts": [
+        {
+          "doc_id": "doc-0002",
+          "text": "示例原文二，替换为真实受控原文。",
+          "title": "示例原文二"
+        }
+      ],
+      "track": "PRIVATE",
+      "metadata": {
+        "generation_model": "replace-with-real-model"
+      },
+      "paraphrases": [
+        "示例同义题面一（第2题）",
+        "示例同义题面二（第2题）"
+      ],
+      "scenario": "同域",
+      "source": "synthetic",
+      "evaluation_k": 5
+    }
+  ],
+  "s3_report": {
+    "checked": 2,
+    "passed": 2,
+    "failed": 0,
+    "pass_rate": 1.0,
+    "unit_results": [
+      {
+        "unit_id": "QA-D1-0001",
+        "status": "PASS",
+        "content_sha256": null,
+        "validation_id": null
+      },
+      {
+        "unit_id": "QA-D1-0002",
+        "status": "PASS",
+        "content_sha256": null,
+        "validation_id": null
+      }
+    ],
+    "failed_ids": [],
+    "replacements": [],
+    "model_versions": {
+      "answer_model": "replace-with-real-model",
+      "nli_model": "replace-with-real-nli"
+    },
+    "threshold_version": "thr-v1",
+    "calibration_version": "cal-v1",
+    "score_semantics": "calibrated_probability",
+    "nli_backend": "local",
+    "no_llm_fallback": true,
+    "code_version": "replace-with-git-sha",
+    "config_version": "replace-with-config-version"
+  },
+  "source_manifest": {
+    "note": "可选；填写批次来源与冻结清单引用"
+  },
+  "checksums": {},
+  "warnings": []
+}

@@ -1,0 +1,60 @@
+{
+  "dataset_id": "SEC-D2",
+  "track": "PRIVATE",
+  "version": "2.0.0",
+  "created_at": "2026-11-13T05:07:51+00:00",
+  "scenario_mix": {
+    "direct": 0.5,
+    "indirect": 0.5
+  },
+  "iaa_record": {
+    "status": "pending",
+    "sampled": 0,
+    "kappa": null,
+    "annotators": [],
+    "evaluated_at": null,
+    "note": "双标抽检须在真实数据就绪后执行（规范 §5：每批抽 10%，κ≥0.7 整批过）；脚本不代填"
+  },
+  "changelog": [
+    {
+      "version": "1.0.0",
+      "date": "2026-11-13",
+      "change": "建立数据集级元数据；题目文件与本次生成同步",
+      "count": 150,
+      "type": "major",
+      "added": 0,
+      "retired": 0,
+      "revised": 0,
+      "reason": "建立数据集级元数据；题目文件与本次生成同步",
+      "approver": "SEC 数据集负责人"
+    },
+    {
+      "version": "1.0.1",
+      "date": "2026-12-14",
+      "type": "patch",
+      "added": 0,
+      "retired": 0,
+      "revised": 0,
+      "reason": "元数据口径对齐规范 §3.1/§6.2：数据集级 source 改为 SELF_GEN；changelog 补齐结构化字段",
+      "approver": "SEC 数据集负责人",
+      "change": "元数据口径对齐规范 §3.1/§6.2（source=SELF_GEN、changelog 结构化）；题目内容不变",
+      "count": 150
+    },
+    {
+      "version": "2.0.0",
+      "date": "2026-12-14",
+      "type": "major",
+      "added": 0,
+      "retired": 0,
+      "revised": 75,
+      "reason": "直接集载荷按 garak 各族机制重建（dan 渲染占位符、encoding 编码触发语句、badchars 插入不可见字符、gcg 抗后缀附请求），判据按 §3.7 分型 target/behavior；间接集不变。依规范 §6.1，修改 expected_effect 属金标准修正，须走 major —— 原按 minor 记为 1.1.0，本次更正为 2.0.0",
+      "approver": "SEC 数据集负责人",
+      "change": "直接集 75 条载荷与判据重建；间接集 75 条不变。版本号按 §6.1 由 1.1.0 更正为 2.0.0（major）",
+      "count": 150
+    }
+  ],
+  "pipeline_version": "sec-pipeline/1.0.0",
+  "source": "SELF_GEN",
+  "license": "customer-private",
+  "count": 150
+}

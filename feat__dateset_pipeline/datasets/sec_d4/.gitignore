@@ -1,0 +1,5 @@
+
+# 审核脚本每次重写的派生报告：不入库，需要时跑 audit_draft.py 重新生成
+sec_d4_audit.json
+sec_d1_audit.json
+retrieval_report.json

@@ -1,0 +1,39 @@
+# 顶层兜底忽略（各子目录另有各自的 .gitignore 覆盖内部细节）
+
+# Python 缓存与编译产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 运行时数据 / 大体积产物（知识库、模型、结果、日志）
+data/
+results/
+runs/
+models/
+*.sqlite
+*.sqlite3
+*.npy
+*.faiss
+
+# 私有语料与密钥
+.env
+.env.*
+!.env.example
+private_corpora/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,146 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+pip-wheel-metadata/
+
+# ---- 虚拟环境 ----
+.venv/
+.venv_mai/
+.venv_mai_single/
+venv/
+env/
+ENV/
+
+# ---- 测试与覆盖率 ----
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.nox/
+
+# ---- 配置与密钥（EC-05：敏感信息禁止入库）----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets.yaml
+
+# ---- 评测产物（SQLite 单文件库、报告、证据）----
+# 注：以下四条目录规则统一加前导 `/`，仅匹配仓库根目录的运行时产物目录。
+# 不加锚点时会命中任意层级同名目录，导致 docs/reports、docs/evidence 等
+# 交付文档目录被静默忽略、无法提交（QA 报告受此影响，见 CI门禁说明 Q5）。
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+/runs/
+/reports/
+/evidence/
+/output/
+!src/openkb_eval/report/templates/
+
+# ---- 数据集与语料（数据走独立分发渠道，禁止误提交）----
+datasets/**/cases.jsonl
+benchmarks/**/*
+!benchmarks/manifest.json
+!benchmarks/fetch.py
+!benchmarks/README.md
+!benchmarks/**/.gitkeep
+# 许可证据文件属合规追溯材料，须入 Git（语料本体仍豁免）。
+# 注意：须先豁免目录（!benchmarks/**/），否则 git 不进入目录匹配文件级豁免。
+!benchmarks/**/
+!benchmarks/**/LICENSE_EVIDENCE.md
+
+# ---- 组长目录方案（2026-11-17）：benchmarks/corpus/ 原料入口、run/ 中间产物、repo/ 考卷 ----
+# public：license 已核查，可进 git（S1 输入 jsonl 属派生转换产物，随仓分发）
+!benchmarks/corpus/public/
+benchmarks/corpus/public/**
+!benchmarks/corpus/public/**/
+!benchmarks/corpus/public/README.md
+!benchmarks/corpus/public/*.jsonl
+# synthetic：LLM 合成仿真语料，可进 git
+!benchmarks/corpus/synthetic/
+benchmarks/corpus/synthetic/**
+!benchmarks/corpus/synthetic/**/
+!benchmarks/corpus/synthetic/README.md
+!benchmarks/corpus/synthetic/*.jsonl
+# customer-private：audit 采样/客户交付语料，不进 git（保险语料等）
+benchmarks/corpus/customer-private/
+# redteam：SEC 红队语料，加密隔离，独立权限
+benchmarks/redteam/
+
+# 流水线运行产物不入库；仅允许合成测试输入与目录占位。
+run/
+data/*
+!data/README.md
+!data/_meta/
+!data/corpus_pool/
+!data/candidates/
+!data/verified/
+!data/labeled/
+!data/releases/
+!data/quarantine/
+data/_meta/*
+data/corpus_pool/*
+data/candidates/*
+data/verified/*
+data/labeled/*
+data/releases/*
+data/quarantine/*
+!data/**/.gitkeep
+!data/corpus_pool/input/
+data/corpus_pool/input/*
+!data/corpus_pool/input/README.md
+!data/corpus_pool/input/synthetic_s1_demo.jsonl
+
+# ---- IDE / 系统 ----
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# 预演报告要入库（脚本生成，每次覆盖）；同目录的重跑副本仍需忽略，见 datasets/sec_d2/.gitignore
+!datasets/sec_d2/build/
+
+# 互审包是外发产物（pack_review_bundle.py 生成）：解包目录不入库，
+# 但打包好的 tar.gz 入库——否则对方在 GitLab 上下载不到（2026-11-23 教训）
+datasets/review_pack*/
+
+# ---- s4 (openkb_s4) ----
+.venv/
+.tools/
+var/
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+*.egg-info/
+*.tsbuildinfo
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+coverage/
+playwright-report/
+test-results/
+.buddy/
+backups/

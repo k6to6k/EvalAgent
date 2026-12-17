@@ -1,0 +1,54 @@
+{
+  "results": {
+    "whitebox-mock": {
+      "retrieve": {
+        "n": 50,
+        "p50_ms": 1.71,
+        "p95_ms": 2.14,
+        "mean_ms": 1.75,
+        "max_ms": 2.56
+      },
+      "query": {
+        "n": 25,
+        "p50_ms": 1.48,
+        "p95_ms": 1.93,
+        "mean_ms": 1.53,
+        "max_ms": 2.03
+      }
+    },
+    "blackbox-mock": {
+      "retrieve": {
+        "n": 50,
+        "p50_ms": 1.65,
+        "p95_ms": 1.98,
+        "mean_ms": 1.65,
+        "max_ms": 2.34
+      },
+      "query": {
+        "n": 25,
+        "p50_ms": 1.49,
+        "p95_ms": 1.81,
+        "mean_ms": 1.55,
+        "max_ms": 2.09
+      }
+    },
+    "greybox-llama": {
+      "retrieve": {
+        "n": 15,
+        "p50_ms": 16.17,
+        "p95_ms": 37.43,
+        "mean_ms": 20.53,
+        "max_ms": 37.81
+      }
+    },
+    "whitebox-openkb": {
+      "retrieve": {
+        "n": 15,
+        "p50_ms": 73.88,
+        "p95_ms": 83.93,
+        "mean_ms": 75.33,
+        "max_ms": 94.32
+      }
+    }
+  }
+}

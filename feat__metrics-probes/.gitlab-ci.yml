@@ -1,0 +1,157 @@
+# OpenKB-Eval CI 流水线
+# 依据：《CODE_STYLE》§5 五项门禁 + 《OpenKB-Eval_Python开源工程规划》§9.2 三条增强门禁
+# 纪律：门禁红灯不得计入里程碑交付（QC-02）。
+# 说明：骨架阶段（M1 之前）SBOM 标记 allow_failure；测试和覆盖率均为硬门禁。
+
+stages:
+  - quality
+  - security
+  - build
+
+variables:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+default:
+  image: python:3.11-slim
+  before_script:
+    - python -m pip install -q --upgrade pip
+    - python -m pip install -q -e ".[dev]"
+
+# ---------------------------------------------------------------- 门禁 1：代码风格（EC-08）
+ruff:
+  stage: quality
+  script:
+    - ruff check src tests
+    - ruff format --check src tests
+  allow_failure: false
+
+# ---------------------------------------------------------------- 门禁 4：类型检查（EC-02）
+mypy:
+  stage: quality
+  before_script:
+    - python -m pip install -q -e ".[dev,pii,safety]"
+  script:
+    - mypy --strict src
+  allow_failure: false
+
+# ---------------------------------------------------------------- 增强门禁：分层依赖（工程规划 §9.2）
+import-linter:
+  stage: quality
+  script:
+    - lint-imports
+  allow_failure: false
+
+acceptance-contracts:
+  stage: quality
+  script:
+    - python -m pip install -q poetry==2.2.1
+    - poetry check --lock
+    - python tools/quality_12.py
+    - python tools/quality_12.py --http
+    - python tools/benchmark_500.py --synthetic --output runs/ci/synthetic-500
+  artifacts:
+    when: always
+    paths: [runs/quality12/, runs/ci/synthetic-500/performance.json]
+  allow_failure: false
+
+# ---------------------------------------------------------------- 门禁 2：测试与覆盖率（QC-03 / AC-05）
+pytest:
+  stage: quality
+  image: python:3.11
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    # 整体 ≥80%；metrics/ 与 probes/ 单独 ≥90%（工程规划 §8.4）
+    - pytest -q --cov=openkb_eval --cov-report=term-missing --cov-report=xml --cov-fail-under=80
+    - pytest -o addopts= -q --cov=openkb_eval.metrics --cov=openkb_eval.probes --cov-report=term --cov-fail-under=90 tests/unit
+    - |
+      if [ "${CI_PIPELINE_SOURCE}" = "merge_request_event" ]; then
+        base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:?missing merge request base}"
+      elif [ -n "${CI_COMMIT_TAG:-}" ] && [ -n "${OPENKB_PREVIOUS_MILESTONE_TAG:-}" ]; then
+        base="refs/tags/${OPENKB_PREVIOUS_MILESTONE_TAG}"
+        git check-ref-format "$base"
+      else
+        base=""
+      fi
+      if [ -n "$base" ]; then
+        sha=$(git rev-parse --verify "${base}^{commit}")
+        test "$sha" != "$CI_COMMIT_SHA"
+        git merge-base --is-ancestor "$sha" "$CI_COMMIT_SHA"
+        python -m pip install -q diff-cover
+        diff-cover coverage.xml --compare-branch="$sha" --fail-under=80
+      else
+        echo "No comparison base. This run provides no AC-05 changed-line evidence."
+      fi
+  coverage: '/TOTAL.*\s+(\d+%)$/'
+  artifacts:
+    when: always
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: coverage.xml
+  allow_failure: false
+
+# 检查六个检索分项的基准，以及正式 T0 清单和 N/A 纪律。正式 R1 需受信任的资源。
+t0-regression:
+  stage: quality
+  before_script:
+    - python -m pip install -q -e ".[check]"
+  script:
+    - python tools/check_t0_regression.py --output runs/ci/t0-regression.json
+    - python -m pytest -o addopts= -q tests/unit/test_execution_policy.py
+  artifacts:
+    when: always
+    paths: [runs/ci/t0-regression.json]
+  allow_failure: false
+
+# ---------------------------------------------------------------- 门禁 3：协议合规（AR-13）
+license-check:
+  stage: security
+  script:
+    # 禁止 GPL / AGPL 等传染性协议依赖
+    - pip-licenses --format=csv --with-system > licenses.csv
+    - |
+      python - <<'EOF'
+      import csv, sys
+      banned = ("GPL", "AGPL", "LGPL", "SSPL", "CC-BY-NC")
+      bad = []
+      with open("licenses.csv", newline="", encoding="utf-8") as fh:
+          for row in csv.DictReader(fh):
+              lic = (row.get("License") or "")
+              name = row.get("Name") or ""
+              if any(b in lic for b in banned):
+                  bad.append(f"{name}: {lic}")
+      print("\n".join(bad) or "license check passed")
+      sys.exit(1 if bad else 0)
+      EOF
+  artifacts:
+    paths: [licenses.csv]
+    when: always
+  allow_failure: false
+
+# ---------------------------------------------------------------- 门禁 5：密钥扫描（EC-05 / EC-09）
+gitleaks:
+  stage: security
+  image:
+    name: zricethezav/gitleaks:latest
+    entrypoint: [""]
+  before_script: []
+  script:
+    - gitleaks detect --source . --no-git --config .gitleaks.toml --redact
+  allow_failure: false
+
+# ---------------------------------------------------------------- 发布：SBOM（EC-06 / 工程规划 §9.3）
+sbom:
+  stage: build
+  script:
+    - pip install -q cyclonedx-bom
+    - cyclonedx-py environment -o sbom.cdx.json
+  artifacts:
+    paths: [sbom.cdx.json]
+    expire_in: 90 days
+  # M1 前非阻塞
+  allow_failure: true
+  rules:
+    - if: $CI_COMMIT_TAG
+    - if: $CI_COMMIT_BRANCH == "sit"

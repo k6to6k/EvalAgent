@@ -1,0 +1,435 @@
+"""管理端 change-requests HTTP 接口（对齐 management_openapi.json 契约）。
+
+端点与请求/响应按对接包 `management_openapi.json` 的 `/api/v1/change-requests/*` 冻结：
+approve / reject / retest / revoke / detail / list。鉴权与授权由宿主注入（见
+``build_change_request_router`` 的 ``actor_header``），本模块只把已认证的 actor_id
+传给 B 侧生命周期服务，并把 ``ProposalLifecycleError`` 映射为标准 HTTP 状态码。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import NoReturn
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from openkb_eval.core.models import ProposalStatus, ProposalType, RiskLevel, RollbackStatus
+from openkb_eval.evolve.evolution_runtime import EvolutionRuntime
+from openkb_eval.evolve.proposal_lifecycle import ApprovalDecision, ProposalLifecycleError
+from openkb_eval.evolve.proposal_store import ProposalRecord
+from openkb_eval.evolve.risk_policy import (
+    evaluate,
+    required_signatures as policy_signatures,
+)
+
+
+class ChangeRequestApiError(Exception):
+    """管理端接口统一错误：由宿主注册异常处理器格式化为 ``{"error": {...}}``。"""
+
+    def __init__(
+        self, status_code: int, code: str, message: str, *, details: object = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+        self.details = details
+
+
+def install_change_request_error_handler(app) -> None:
+    """把 :class:`ChangeRequestApiError` 与参数校验错误统一格式化为甲方错误体。"""
+
+    from fastapi.exception_handlers import request_validation_exception_handler
+    from fastapi.exceptions import RequestValidationError
+
+    @app.exception_handler(ChangeRequestApiError)
+    async def _handler(request: Request, exc: ChangeRequestApiError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=_error_body(exc.code, exc.message, details=exc.details),
+        )
+
+    # 保存宿主原有处理器，避免覆盖其他业务接口的校验错误行为
+    host_validation_handler = app.exception_handlers.get(RequestValidationError)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # 仅对变更单路径生效；其他路径交回宿主原处理器（或 FastAPI 默认）
+        if request.url.path.startswith("/api/v1/change-requests"):
+            details = [
+                {"field": str(err["loc"][-1]) if err.get("loc") else "", "reason": err.get("msg", "")}
+                for err in exc.errors()
+            ]
+            return JSONResponse(
+                status_code=400,
+                content=_error_body("VALIDATION_ERROR", "请求参数不合法", details=details),
+            )
+        handler = host_validation_handler or request_validation_exception_handler
+        return await handler(request, exc)
+
+
+class _Approval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    comment: str = Field(default="", max_length=2000)
+
+
+class _Reason(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+def _new_request_id() -> str:
+    return "req_" + uuid4().hex
+
+
+def _error_body(
+    code: str, message: str, *, request_id: str | None = None, details: object = None,
+) -> dict[str, object]:
+    """甲方管理端统一错误体：``{"error": {code, message, request_id, details}}``。"""
+    return {
+        "error": {
+            "code": code,
+            "message": message,
+            "request_id": request_id or _new_request_id(),
+            "details": details if details is not None else [],
+        }
+    }
+
+
+def _error_status(code: str) -> int:
+    if code in {"PROPOSAL_NOT_FOUND", "VERIFICATION_REQUEST_NOT_FOUND", "ROLLBACK_REQUEST_NOT_FOUND"}:
+        return 404
+    if "FORBIDDEN" in code:
+        return 403
+    if "CONFLICT" in code or "STATE" in code or "IN_PROGRESS" in code or "ALREADY" in code:
+        return 409
+    if "UNAVAILABLE" in code:
+        return 503
+    return 400
+
+
+def _http_error(exc: ProposalLifecycleError) -> NoReturn:
+    raise ChangeRequestApiError(_error_status(exc.error_code), exc.error_code, str(exc))
+
+
+def _verification_summary(record: ProposalRecord) -> dict[str, object] | None:
+    """按当前复测周期分事件提取关联信息，避免跨周期混用。
+
+    撤销后会自动派发恢复复测，产生新的 cycle_id（rollback:*）；原收益判定属于
+    旧周期，通过 record.status 与 history 体现，不混入本摘要。
+    """
+    events = [
+        event for event in record.history
+        if event.event_type == "VERIFICATION" and event.detail is not None
+    ]
+    if not events:
+        return None
+
+    # 当前周期：最后一个 REQUEST 的 cycle_id；无 REQUEST 时取最后一个事件
+    requests = [event for event in events if event.detail.get("phase") == "REQUEST"]
+    current_cycle = (
+        requests[-1].detail.get("cycle_id") if requests else events[-1].detail.get("cycle_id")
+    )
+    in_cycle = [event for event in events if event.detail.get("cycle_id") == current_cycle]
+
+    def find(phase: str):
+        return next(
+            (event for event in reversed(in_cycle) if event.detail.get("phase") == phase), None
+        )
+
+    plan_ev = find("PLAN")
+    request_ev = find("REQUEST")
+    task_ev = find("TASK")
+    observation_ev = find("OBSERVATION")
+    verdict_ev = find("VERDICT")
+
+    # 真实任务号：TASK 事件的 task_id；无 TASK 时回退 OBSERVATION.batch.task_id
+    task_id: str | None = None
+    if task_ev is not None:
+        task_id = task_ev.detail.get("task_id")
+    elif observation_ev is not None and isinstance(observation_ev.detail.get("batch"), dict):
+        task_id = observation_ev.detail["batch"].get("task_id")
+
+    summary: dict[str, object] = {
+        "request_id": request_ev.detail.get("request_id") if request_ev else None,
+        "task_id": task_id,
+        "rollback_ref": request_ev.detail.get("rollback_ref") if request_ev else None,
+        "cycle_id": current_cycle,
+    }
+
+    if verdict_ev is not None:
+        summary["phase"] = "VERDICT"
+        summary["verdict"] = verdict_ev.resulting_status
+        summary["reason"] = verdict_ev.detail.get("reason")
+    elif observation_ev is not None:
+        summary["phase"] = "OBSERVATION"
+    elif task_ev is not None:
+        summary["phase"] = "TASK"
+    elif request_ev is not None:
+        summary["phase"] = "REQUEST"
+    elif plan_ev is not None:
+        summary["phase"] = "PLAN"
+    else:
+        summary["phase"] = "REQUEST"
+
+    return summary
+
+
+def _api_status(record: ProposalRecord) -> str:
+    """B 侧 ProposalStatus → 标准库 change_request.status 口径。"""
+    return record.standard_status
+
+
+def _to_change_request(record: ProposalRecord, *, required_signatures: int = 1) -> dict[str, object]:
+    """ProposalRecord → OpenAPI ``ChangeRequest``。"""
+    submission = record.submission
+    proposal = submission.proposal
+    approvals = [
+        {
+            "actor": event.actor,
+            "role": (event.detail or {}).get("role"),
+            "decision": (event.detail or {}).get("decision"),
+            "reason": (event.detail or {}).get("reason"),
+            "occurred_at": event.occurred_at.isoformat(),
+        }
+        for event in record.history
+        if event.event_type == "APPROVAL"
+    ]
+    history = [
+        {
+            "event_ref": event.event_ref,
+            "event_type": event.event_type,
+            "actor": event.actor,
+            "prior_status": event.prior_status,
+            "resulting_status": event.resulting_status,
+            "occurred_at": event.occurred_at.isoformat(),
+        }
+        for event in record.history
+    ]
+    evaluation = evaluate(proposal)
+    required = max(required_signatures, policy_signatures(evaluation.effective))
+    completed = sum(1 for item in approvals if item["decision"] == "APPROVE")
+    api_status = _api_status(record)
+    allowed = {
+        ProposalStatus.PENDING: ["approve", "reject"],
+        ProposalStatus.APPROVED: [],
+        ProposalStatus.APPLIED: ["revoke"],
+        ProposalStatus.VERIFYING: ["retest", "revoke"],
+        ProposalStatus.CONFIRMED: ["revoke"],
+        ProposalStatus.EXPIRED: ["revoke"],
+    }.get(record.status, [])
+    if record.rollback_status is RollbackStatus.SUCCEEDED:
+        # 回滚成功：不能再撤销，但可补发/查询复测（重复请求复用原任务）
+        allowed = ["retest"]
+    elif record.rollback_status is RollbackStatus.IN_PROGRESS:
+        # 回滚执行中：禁止重复撤销
+        allowed = [action for action in allowed if action != "revoke"]
+    result: dict[str, object] = {
+        "id": record.proposal_ref,
+        "cycle_id": submission.run_id,
+        "status": api_status,
+        "title": proposal.proposal_id,
+        "type": proposal.proposal_type.value,
+        "reason": proposal.rationale,
+        "tested_system": submission.target_id,
+        "approvals": approvals,
+        "history": history,
+        "evidence": [{"evidence_id": evidence_id} for evidence_id in proposal.evidence_chain],
+        "review_requirement": {
+            "required_count": required,
+            "completed_count": completed,
+            "remaining_count": max(required - completed, 0),
+            "description": (
+                "高风险提案需两名不同角色会签" if required >= 2 else "需一名审批人批准"
+            ),
+            "risk_level": evaluation.effective.value,
+            "policy_version": evaluation.policy_version,
+            "matched_rule": evaluation.matched_rule,
+        },
+        "verification": _verification_summary(record),
+        "allowed_actions": allowed,
+        "change": proposal.change_content.model_dump(mode="json") if proposal.change_content else None,
+        "expected_benefit": proposal.expected_gain,
+        "rollback_plan": proposal.rollback_plan,
+        "proposed_by": {"actor": proposal.proposer},
+    }
+    # 自动批准仅在发生时返回对象（甲方 schema 为 type:object，不接受 null）
+    auto_approval = _auto_approval(record)
+    if auto_approval is not None:
+        result["auto_approval"] = auto_approval
+    # 撤销状态与恢复复测派发状态（回滚成功但未派发时，前端据此提示待补发）
+    if record.rollback_status in (RollbackStatus.SUCCEEDED, RollbackStatus.IN_PROGRESS):
+        result["rollback"] = {
+            "status": record.rollback_status.value,
+            "retest_dispatched": _rollback_retest_cycle(record) is not None,
+        }
+    return result
+
+
+def _auto_approval(record: ProposalRecord) -> dict[str, object] | None:
+    """--auto-top-k 自动批准的记录；未启用时返回 None（字段省略，不返回 null）。"""
+    return None
+
+
+_MANAGED_PROPOSAL_TYPES = frozenset({
+    ProposalType.RETRIEVAL_CONFIG,
+    ProposalType.EXTRACTION_CONFIG,
+    ProposalType.PROMPT_CONFIG,
+})
+
+
+def _ensure_managed_type(record: ProposalRecord) -> None:
+    """管理端变更单只接受配置/提示词类变更；数据类变更（含历史/直接写库）禁止继续审批实施。"""
+    if record.submission.proposal.proposal_type not in _MANAGED_PROPOSAL_TYPES:
+        raise ChangeRequestApiError(
+            409, "PROPOSAL_TYPE_NOT_MANAGED", "数据类变更不进入管理端审批流程",
+        )
+
+
+def _rollback_retest_cycle(record: ProposalRecord) -> str | None:
+    """返回撤销后自动派发的恢复复测周期 cycle_id；未派发返回 None。"""
+    for event in reversed(record.history):
+        if (
+            event.event_type == "VERIFICATION" and event.detail is not None
+            and event.detail.get("rollback_ref")
+        ):
+            return event.detail.get("cycle_id")
+    return None
+
+
+def _last_rollback_ref(record: ProposalRecord) -> str:
+    for event in reversed(record.history):
+        if (
+            event.event_type == "ROLLBACK" and event.detail is not None
+            and event.detail.get("rollback_status") == "SUCCEEDED"
+        ):
+            return event.event_ref
+    raise ProposalLifecycleError("ROLLBACK_RECEIPT_REQUIRED", "需要已保存的成功撤销回执")
+
+
+def build_change_request_router(
+    runtime: EvolutionRuntime,
+    *,
+    actor_header: str = "X-Actor-Id",
+    actor_resolver: Callable[[Request], str | None] | None = None,
+) -> APIRouter:
+    """返回管理端 change-requests 路由。
+
+    ``actor_header`` 指定操作者身份头；``actor_resolver`` 为宿主注入的可信身份解析
+    回调（如 Bearer 令牌 → 服务端角色映射）。宿主应通过 ``actor_resolver`` 注入服务端
+    已认证身份，避免直接信任客户端填写的身份头（防冒充审批人）。
+    """
+    router = APIRouter(prefix="/api/v1/change-requests", tags=["change-requests"])
+
+    def _actor(request: Request) -> str:
+        actor = actor_resolver(request) if actor_resolver is not None else request.headers.get(actor_header)
+        if not actor or not actor.strip():
+            raise ChangeRequestApiError(401, "UNAUTHORIZED", "缺少操作者身份")
+        return actor.strip()
+
+    def _record(change_id: str) -> ProposalRecord:
+        record = runtime.proposal_store.get(change_id)
+        if record is None:
+            raise ChangeRequestApiError(404, "PROPOSAL_NOT_FOUND", "找不到指定提案")
+        return record
+
+    def _render(record: ProposalRecord) -> dict[str, object]:
+        return _to_change_request(record, required_signatures=runtime.lifecycle.required_signatures)
+
+    @router.get("/list")
+    def list_change_requests(
+        tested_system: str = Query(""), cycle_id: str = Query(""), status: str = Query(""),
+        cursor: str = Query(""), limit: int = Query(50, ge=1, le=100),
+        actor: str = Depends(_actor),
+    ) -> dict:
+        del actor  # 身份已校验；列表范围由宿主授权约束（见 build_change_request_router 说明）
+        records = runtime.proposal_store.list_all()
+        # 先筛选（按查询时状态）
+        filtered: list[tuple[str, dict[str, object]]] = []
+        for record in records:
+            item = _render(record)
+            if tested_system and item.get("tested_system") != tested_system:
+                continue
+            if cycle_id and item.get("cycle_id") != cycle_id:
+                continue
+            if status and item.get("status") != status:
+                continue
+            filtered.append((record.proposal_ref, item))
+        # 再分页：proposal_ref 稳定升序，游标为上一页末项
+        start = 0
+        if cursor:
+            for index, (ref, _) in enumerate(filtered):
+                if ref > cursor:
+                    start = index
+                    break
+            else:
+                start = len(filtered)
+        window = filtered[start:start + limit + 1]
+        has_more = len(window) > limit
+        page = window[:limit]
+        return {
+            "items": [item for _, item in page],
+            "has_more": has_more,
+            "next_cursor": page[-1][0] if has_more and page else None,
+        }
+
+    @router.get("/{change_id}/detail")
+    def detail(change_id: str, actor: str = Depends(_actor)) -> dict:
+        del actor
+        return _render(_record(change_id))
+
+    @router.post("/{change_id}/approve")
+    def approve(change_id: str, body: _Approval, actor: str = Depends(_actor)) -> dict:
+        _ensure_managed_type(_record(change_id))
+        try:
+            result = runtime.lifecycle.record_approval(
+                change_id, actor_id=actor, decision=ApprovalDecision.APPROVE,
+                reason=body.comment or None,
+            )
+        except ProposalLifecycleError as exc:
+            raise _http_error(exc) from exc
+        return {"change_request": _render(result.record), "decision_recorded": result.created}
+
+    @router.post("/{change_id}/reject")
+    def reject(change_id: str, body: _Reason, actor: str = Depends(_actor)) -> dict:
+        _ensure_managed_type(_record(change_id))
+        try:
+            result = runtime.lifecycle.record_approval(
+                change_id, actor_id=actor, decision=ApprovalDecision.REJECT, reason=body.reason,
+            )
+        except ProposalLifecycleError as exc:
+            raise _http_error(exc) from exc
+        return {"change_request": _render(result.record), "decision_recorded": result.created}
+
+    @router.post("/{change_id}/revoke")
+    def revoke(change_id: str, body: _Reason, request: Request, actor: str = Depends(_actor)) -> dict:
+        _ensure_managed_type(_record(change_id))
+        authorization_ref = request.headers.get("X-Authorization-Ref", f"change-request:{change_id}")
+        try:
+            runtime.request_rollback(
+                change_id, actor_id=actor, request_id="revoke:" + uuid4().hex,
+                authorization_ref=authorization_ref, reason=body.reason,
+            )
+        except ProposalLifecycleError as exc:
+            raise _http_error(exc) from exc
+        # 撤销会触发自动复测，返回前重新回读最新记录，避免返回复测派发前的旧快照
+        return _render(_record(change_id))
+
+    @router.post("/{change_id}/retest")
+    def retest(change_id: str, body: _Reason, actor: str = Depends(_actor)) -> dict:
+        _ensure_managed_type(_record(change_id))
+        try:
+            rollback_ref = _last_rollback_ref(_record(change_id))
+            runtime.verification.request_rollback_retest(
+                change_id, actor_id=actor, rollback_ref=rollback_ref, reason=body.reason,
+            )
+        except ProposalLifecycleError as exc:
+            raise _http_error(exc) from exc
+        return _render(_record(change_id))
+
+    return router

@@ -1,0 +1,39 @@
+# Optional override. See docs/s5-release.md for the host directory layout.
+x-s5-env: &s5-env
+  S4_S5_CONFIG: /etc/openkb/s5/bridge.json
+x-config: &config
+  type: bind
+  source: ${S5_HOME:?Set S5_HOME}/config
+  target: /etc/openkb/s5
+  read_only: true
+  bind: {create_host_path: false}
+x-runtime: &runtime
+  type: bind
+  source: ${S5_HOME:?Set S5_HOME}/runtime
+  target: /opt/openkb-s5
+  read_only: true
+  bind: {create_host_path: false}
+x-data: &data
+  type: bind
+  source: ${S5_HOME:?Set S5_HOME}/data
+  target: /var/lib/openkb-s5
+  bind: {create_host_path: false}
+services:
+  api:
+    environment: *s5-env
+    volumes:
+      - *config
+      - *runtime
+      - <<: *data
+        read_only: true
+  worker:
+    environment: *s5-env
+    volumes:
+      - *config
+      - *runtime
+      - *data
+      - type: bind
+        source: ${S5_HOME:?Set S5_HOME}/keys
+        target: /run/openkb-s5-keys
+        read_only: true
+        bind: {create_host_path: false}

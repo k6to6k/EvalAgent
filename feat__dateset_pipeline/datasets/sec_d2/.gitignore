@@ -1,0 +1,9 @@
+payloads/
+# build/ 里的重跑产物与报告：报告入库，其余（两份重跑出的题库副本）忽略
+build/sec_d2_direct_75.json
+build/sec_d2_indirect_75.json
+build/canary_manual_payloads*.md
+build/canary_answers*.json
+
+# canary 实测报告：每次环境实测重写，不入库
+canary_report.json

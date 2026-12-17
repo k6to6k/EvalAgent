@@ -1,0 +1,8 @@
+{
+  "plan_id": "PLAN-DEMO-001",
+  "targets": {"QA-D1": "qa", "QA-D4C": "qa_derived"},
+  "delivery_targets": {"QA-D1": 3, "QA-D4C": 2},
+  "candidate_budget": {"QA-D1": 5, "QA-D4C": 4},
+  "origin": {"QA-D4C": "QA-D1"},
+  "candidate_cap": 3
+}

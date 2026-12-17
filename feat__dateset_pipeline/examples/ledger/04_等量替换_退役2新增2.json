@@ -1,0 +1,40 @@
+{
+  "batch_id": "B-DEMO-004",
+  "state": "released",
+  "dataset": "SEC-D1",
+  "version": "1.1.1",
+  "previous_version": "1.1.0",
+  "change_kind": "equivalent_replacement",
+  "retire_unit_ids": [
+    "SEC-D1-0001",
+    "SEC-D1-0002"
+  ],
+  "review": {
+    "verified": true,
+    "strategy": "mock-policy/v1",
+    "reference": "B-DEMO-004:35808d7011a84a2b180e635c291fc4363034a0f2a000b573d895d7716e292c1b",
+    "verified_at": "2026-10-31T00:00:00Z",
+    "note": "模拟证据：不是真实 S3/S4 审核"
+  },
+  "reason": "演示：退役 2 个、新增 2 个，总量不变",
+  "units": [
+    {
+      "unit_id": "SEC-D1-0007",
+      "dataset": "SEC-D1",
+      "content_sha256": "5b2043276a5311ec7694ce6d73777dcb661baa382d14dda659e6ec4987cc34d0",
+      "derived_from": [],
+      "evidence": {
+        "source": "demo-fixture"
+      }
+    },
+    {
+      "unit_id": "SEC-D1-0008",
+      "dataset": "SEC-D1",
+      "content_sha256": "2308f69223e4c10a7455e7de9e9d86a1f6c6eeca7992cc9a700c4f0f304dfc67",
+      "derived_from": [],
+      "evidence": {
+        "source": "demo-fixture"
+      }
+    }
+  ]
+}

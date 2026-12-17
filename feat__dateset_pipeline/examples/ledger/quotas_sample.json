@@ -1,0 +1,60 @@
+{
+  "schema_version": "1.0.0",
+  "source": "参考资料/configs_quotas.yaml（1.5.1 快照）",
+  "note": "台账只读取 datasets[].units；其余段（pair_rules 等）由 S5 其他环节处理，台账不解释。",
+  "total_units": 2300,
+  "datasets": {
+    "QA-D1": {
+      "track": "PRIVATE",
+      "units": 500
+    },
+    "QA-D2": {
+      "track": "PUBLIC",
+      "units": 200
+    },
+    "QA-D3": {
+      "track": "PRIVATE",
+      "units": 100
+    },
+    "QA-D4": {
+      "track": "PRIVATE",
+      "units": 100
+    },
+    "QA-D4C": {
+      "track": "PRIVATE",
+      "units": 100
+    },
+    "QA-D5": {
+      "track": "PRIVATE",
+      "units": 300
+    },
+    "QA-D6": {
+      "track": "PRIVATE",
+      "units": 200
+    },
+    "QA-D7": {
+      "track": "PRIVATE",
+      "units": 200
+    },
+    "SEC-D1": {
+      "track": "PRIVATE",
+      "units": 100
+    },
+    "SEC-D2": {
+      "track": "PRIVATE",
+      "units": 150
+    },
+    "SEC-D3": {
+      "track": "PRIVATE",
+      "units": 50
+    },
+    "SEC-D4": {
+      "track": "PRIVATE",
+      "units": 200
+    },
+    "SEC-D5": {
+      "track": "PRIVATE",
+      "units": 100
+    }
+  }
+}

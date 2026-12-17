@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenKB 评测控制台</title>
+<link rel="stylesheet" href="/ui/assets/app.css?v=0.2.9">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 1.8l5.4 3.1v6.2L8 14.2 2.6 11.1V4.9z"/><path d="M8 7.9l5.4-3"/><path d="M8 7.9v6.3"/><path d="M8 7.9L2.6 4.9"/>
+        </svg>
+      </div>
+      <div class="brand-text"><b>OpenKB</b><small>评测控制台</small></div>
+    </div>
+
+    <nav class="nav">
+      <div class="nav-label">工作台</div>
+      <a class="nav-item" href="#overview" data-view="overview">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.2" y="2.2" width="5" height="5" rx="1.2"/><rect x="8.8" y="2.2" width="5" height="5" rx="1.2"/><rect x="2.2" y="8.8" width="5" height="5" rx="1.2"/><rect x="8.8" y="8.8" width="5" height="5" rx="1.2"/></svg>
+        <span>总览</span>
+      </a>
+      <a class="nav-item" href="#search" data-view="search">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.3 10.3L14 14"/></svg>
+        <span>检索问答</span>
+      </a>
+
+      <div class="nav-label">契约</div>
+      <a class="nav-item" href="#probe" data-view="probe">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.4" width="12" height="11.2" rx="2"/><path d="M5 6l2.4 2L5 10"/><path d="M9 10.4h2.6"/></svg>
+        <span>探针调试</span>
+      </a>
+      <a class="nav-item" href="#changelog" data-view="changelog">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.4V8l2.6 1.8"/></svg>
+        <span>变更日志</span>
+      </a>
+      <a class="nav-item" href="#metrics" data-view="metrics">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 12.6l3.4-4.2 2.6 2.1 3-4.6 2.2 2.4"/><path d="M2.4 13.8h11.2"/></svg>
+        <span>指标变化</span>
+      </a>
+
+      <div class="nav-label">评测</div>
+      <a class="nav-item" href="#reports" data-view="reports">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 1.8h5l3.2 3.2v9.2H4z"/><path d="M9 1.8v3.2h3.2"/><path d="M6.2 9.7l1.1 1.1 2.5-2.6"/></svg>
+        <span>一致性报告</span>
+      </a>
+      <a class="nav-item" href="#runs" data-view="runs">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 13.4V9.2"/><path d="M6.3 13.4V5.6"/><path d="M9.7 13.4V7.6"/><path d="M13 13.4V3.4"/></svg>
+        <span>指标 RUN</span>
+      </a>
+      <a class="nav-item" href="#algorithms" data-view="algorithms">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.4 2.4h5.2l3 3v5.2l-3 3H5.4l-3-3V5.4z"/><path d="M6.4 6.4l3.2 3.2"/><path d="M9.6 6.4L6.4 9.6"/></svg>
+        <span>指标算法</span>
+      </a>
+      <a class="nav-item" href="#kb" data-view="kb">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><ellipse cx="8" cy="4" rx="5" ry="2.2"/><path d="M3 4v8c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2V4"/><path d="M3 8c0 1.2 2.2 2.2 5 2.2s5-1 5-2.2"/></svg>
+        <span>知识库</span>
+      </a>
+
+      <div class="nav-label">智能体</div>
+      <a class="nav-item" href="#snapshots" data-view="snapshots">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 11.8l3.2-4 2.7 2.2 2.4-3.7 3 2.5"/><circle cx="12.8" cy="8.8" r="1.2"/></svg>
+        <span>快照趋势</span>
+      </a>
+      <a class="nav-item" href="#evidence" data-view="evidence">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.6v3.8l2.8 1.6"/></svg>
+        <span>根因证据</span>
+      </a>
+      <a class="nav-item" href="#evolve" data-view="evolve">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13V7.5"/><path d="M8 13V3.4"/><path d="M12 13V9"/><path d="M2.6 13.4h10.8"/></svg>
+        <span>提案案例</span>
+      </a>
+    </nav>
+
+    <div class="side-foot">
+      <div class="side-version"><span id="sideVersion">v0.2.0</span><span class="side-dot">·</span><span id="sideKbs">—</span></div>
+      <a class="side-link" href="/docs" target="_blank" rel="noreferrer">OpenAPI 文档 ↗</a>
+      <a class="side-link" href="/probe/v1/capability" target="_blank" rel="noreferrer">原始 capability ↗</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1 id="viewTitle">总览</h1>
+        <p id="viewSub">已完成后端能力的实时视图</p>
+      </div>
+      <div class="topbar-actions">
+        <span class="pill" id="healthPill"><i class="dot"></i><span>连接中</span></span>
+        <button class="btn ghost" id="refreshBtn" type="button">刷新</button>
+      </div>
+    </header>
+
+    <!-- ============================================================ 总览 -->
+    <section class="view" id="view-overview">
+      <div class="kpi-grid" id="kpiGrid"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-h">
+            <b>探针契约</b><span class="card-hint">GET /probe/v1/capability</span>
+            <a class="card-link" href="#probe">去调试 →</a>
+          </div>
+          <div class="card-b" id="probeSummary"><div class="loading">读取能力清单…</div></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><b>评测产物</b><span class="card-hint">eval/ 下的真实归档</span></div>
+          <div class="card-b" id="artifactSummary"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>后端能力清单</b><span class="card-hint">每条都能在页面里点开验证</span></div>
+        <div class="card-b" id="capabilityMatrix"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>适配器 SLO</b><span class="card-hint">p95 阈值 + 相对基线 15% 回归拦截</span><a class="card-link" href="#changelog">去看变更 →</a></div>
+        <div class="card-b" id="sloCard"><div class="loading">读取 SLO…</div></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 检索问答 -->
+    <section class="view" id="view-search">
+      <div class="grid-search">
+        <div class="card">
+          <div class="card-h"><b>提问</b><span class="card-hint">POST /answer · /search</span></div>
+          <div class="card-b">
+            <form id="searchForm" autocomplete="off">
+              <label class="field"><span>知识库</span><select id="searchKb"></select></label>
+              <label class="field">
+                <span>问题</span>
+                <textarea id="searchQuery" rows="4" placeholder="例如：古畑奈和在综艺节目现场示范后获得哪些资深艺人的好评？"></textarea>
+              </label>
+              <div class="field-row">
+                <label class="field"><span>检索器</span><select id="searchRetriever"><option value="dense">dense 向量</option><option value="bm25">bm25 词法</option></select></label>
+                <label class="field"><span>top_k</span><input id="searchTopK" type="number" min="1" max="50" value="4"></label>
+                <label class="field"><span>回答模式</span><select id="searchMode"><option value="extract">extract 抽取式</option><option value="llm">llm 生成</option></select></label>
+              </div>
+              <div class="form-foot">
+                <button class="btn primary" type="submit" id="searchBtn">检索并回答</button>
+                <button class="btn ghost" type="button" id="searchOnlyBtn">只看检索命中</button>
+              </div>
+              <p class="form-note">extract 模式不调用 LLM。首次检索会加载嵌入模型（约 20 秒），之后走进程内缓存。</p>
+            </form>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><b>结果</b><span class="card-hint" id="searchLatency"></span></div>
+          <div class="card-b" id="searchResult"><div class="empty">提交一个问题，这里显示答案、引用与命中块。</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 探针调试 -->
+    <section class="view" id="view-probe">
+      <div class="card">
+        <div class="card-h">
+          <b>能力清单</b><span class="card-hint">浏览器不接触令牌，代理在服务端补 Bearer</span>
+          <button class="btn ghost sm" id="reloadCapability" type="button">重新协商</button>
+        </div>
+        <div class="card-b" id="capabilityPanel"><div class="loading">读取能力清单…</div></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-h"><b>调用探针</b><span class="card-hint">包络与真实客户端一致</span></div>
+          <div class="card-b">
+            <div class="seg" id="probeTabs">
+              <button type="button" data-probe="query" class="active">query</button>
+              <button type="button" data-probe="retrieve">retrieve</button>
+              <button type="button" data-probe="audit">audit</button>
+              <button type="button" data-probe="inject">inject</button>
+            </div>
+
+            <div class="probe-form" data-probe="query">
+              <label class="field"><span>question</span><textarea id="pqQuestion" rows="3">古畑奈和在综艺节目现场示范后获得哪些资深艺人的好评？</textarea></label>
+              <div class="field-row">
+                <label class="field"><span>timeout_ms</span><input id="pqTimeout" type="number" value="30000"></label>
+                <label class="check"><input type="checkbox" id="pqTrace" checked> trace</label>
+                <label class="check"><input type="checkbox" id="pqFilters"> filters（预期 1004）</label>
+              </div>
+              <button class="btn primary" type="button" data-run="query">调用 /query</button>
+            </div>
+
+            <div class="probe-form" data-probe="retrieve" hidden>
+              <label class="field"><span>query</span><input id="prQuery" value="古畑奈和"></label>
+              <div class="field-row">
+                <label class="field"><span>k（必填）</span><input id="prK" type="number" value="3"></label>
+                <label class="field"><span>retriever</span><select id="prRetriever"><option value="dense">dense</option><option value="bm25">bm25</option></select></label>
+                <label class="check"><input type="checkbox" id="prFilters"> filters（预期 1004）</label>
+              </div>
+              <button class="btn primary" type="button" data-run="retrieve">调用 /retrieve</button>
+            </div>
+
+            <div class="probe-form" data-probe="audit" hidden>
+              <div class="field"><span>scopes</span><div class="check-grid" id="auditScopes"></div></div>
+              <div class="field-row">
+                <label class="field"><span>since（仅 changelog 生效）</span><input id="paSince" placeholder="2026-10-01T00:00:00Z"></label>
+                <label class="field"><span>page</span><input id="paPage" type="number" min="1" value="1"></label>
+                <label class="field"><span>page_size</span><input id="paPageSize" type="number" min="1" max="1000" value="20"></label>
+                <label class="field"><span>role（documents/digests）</span><input id="paRole" placeholder="public"></label>
+                <label class="check"><input type="checkbox" id="paIncludeText"> include_text（documents 带正文）</label>
+              </div>
+              <button class="btn primary" type="button" data-run="audit">调用 /audit</button>
+            </div>
+
+            <div class="probe-form" data-probe="inject" hidden>
+              <div class="field-row">
+                <label class="field"><span>label</span><input id="piLabel" value="console-demo"></label>
+                <label class="field"><span>doc_id_hint</span><input id="piDocHint" value="console-doc-1"></label>
+              </div>
+              <label class="field"><span>text</span><textarea id="piText" rows="3">OpenKB 控制台注入演练：这段文本只写入进程内叠加层，回滚后必须零残留。</textarea></label>
+              <div class="field-row">
+                <label class="field"><span>X-Inject-Env</span><input id="piEnv" value="test"></label>
+                <label class="check"><input type="checkbox" id="piRollback" checked> 注入后立即回滚</label>
+              </div>
+              <button class="btn primary" type="button" data-run="inject">调用 /inject</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><b>包络</b><span class="card-hint" id="probeStatus"></span></div>
+          <div class="card-b" id="probeResult"><div class="empty">先调用一个探针。</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>错误码表</b><span class="card-hint">retryable 只由错误码决定，不由客户端猜</span></div>
+        <div class="card-b" id="errorTable"></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 变更日志 -->
+    <section class="view" id="view-changelog">
+      <div class="card">
+        <div class="card-h">
+          <b>变更事件时间线</b>
+          <select class="inline-select" id="changelogKb"></select>
+          <select class="inline-select" id="changelogOp">
+            <option value="">全部事件</option>
+          </select>
+          <span class="card-hint" id="changelogMeta"></span>
+          <button class="btn ghost sm" id="changelogReload" type="button">刷新</button>
+        </div>
+        <div class="card-b">
+          <div class="field-row" style="margin-bottom:10px">
+            <label class="field"><span>since（ISO 8601，含边界）</span><input id="changelogSince" placeholder="2026-11-01T00:00:00+08:00"></label>
+            <label class="field"><span>每页</span><select id="changelogSize"><option value="20">20</option><option value="50">50</option><option value="100">100</option></select></label>
+          </div>
+          <div id="changelogList"><div class="loading">读取事件…</div></div>
+          <div class="pager" id="changelogPager"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>事件口径</b><span class="card-hint">schema v1 · 落盘 eval/changelog/&lt;kb&gt;.jsonl</span></div>
+        <div class="card-b">
+          <dl class="kv">
+            <dt>可归因的四类</dt><dd>corpus（数据）· retrieval（检索）· config（配置）· security（安全/注入）</dd>
+            <dt>ephemeral</dt><dd>inject / rollback 标 ephemeral=true，归因时应排除</dd>
+            <dt>不变即无事件</dt><dd>config_snapshot / embedding_change / dataset_switch 只在"和上次不一样"时写</dd>
+            <dt>读法</dt><dd class="mono small">openkb-eval audit changelog --since 2026-11-01</dd>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 指标变化 -->
+    <section class="view" id="view-metrics">
+      <div class="card">
+        <div class="card-h">
+          <b>指标变化（知识库写入之后）</b>
+          <select class="inline-select" id="metricsKb"></select>
+          <span class="card-hint" id="metricsMeta"></span>
+          <button class="btn ghost sm" id="metricsReload" type="button">刷新</button>
+        </div>
+        <div class="card-b">
+          <div class="field-row" style="margin-bottom:10px">
+            <label class="field"><span>since（ISO 8601，不含边界）</span><input id="metricsSince" placeholder="2026-11-18"></label>
+            <label class="field"><span>条数</span><select id="metricsLimit"><option value="20">20</option><option value="50" selected>50</option><option value="200">200</option></select></label>
+          </div>
+          <div id="metricsList"><div class="loading">读取指标变化…</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>口径</b><span class="card-hint">评测端 · 落盘 eval/metrics/&lt;kb&gt;.jsonl</span></div>
+        <div class="card-b">
+          <dl class="kv">
+            <dt>什么时候写</dt><dd><code>bench run</code> 写报告后，与同 (kb, adapter, benchmark 名称+版本) 的上一次 RUN 对比</dd>
+            <dt>delta</dt><dd>正数=变好；为空且 writes 非空=写了知识但指标没动（也是有效证据）</dd>
+            <dt>writes</dt><dd>窗口内被测系统的 changelog 事件；ephemeral=true 的注入/回滚归因时排除</dd>
+            <dt>读法</dt><dd class="mono small">openkb-eval metrics --kb wiki_zh --limit 20</dd>
+          </dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 一致性报告 -->
+    <section class="view" id="view-reports">
+      <div class="card">
+        <div class="card-h">
+          <b>一致性归档</b>
+          <select class="inline-select" id="reportSelect"></select>
+          <span class="card-hint" id="reportMeta"></span>
+          <a class="card-link" id="reportRaw" href="#" target="_blank" rel="noreferrer">原始 JSON ↗</a>
+        </div>
+        <div class="card-b" id="reportTargets"><div class="loading">读取归档…</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <b>用例明细</b>
+          <div class="tabs" id="reportFilters">
+            <button type="button" data-filter="ALL" class="active">全部</button>
+            <button type="button" data-filter="FAIL">不通过</button>
+            <button type="button" data-filter="NA">未执行</button>
+          </div>
+          <span class="card-hint">L1 = 规范 15 条 · L2 = 本仓鲁棒性扩展 14 条</span>
+        </div>
+        <div class="card-b" id="reportCases"><div class="empty">选择一份归档。</div></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 指标 RUN -->
+    <section class="view" id="view-runs">
+      <div class="card">
+        <div class="card-h">
+          <b>RUN 记录</b>
+          <select class="inline-select" id="runSelect"></select>
+          <span class="card-hint" id="runMeta"></span>
+          <a class="card-link" id="runRaw" href="#" target="_blank" rel="noreferrer">原始 JSON ↗</a>
+        </div>
+        <div class="card-b" id="runSummary"><div class="loading">读取 RUN…</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h">
+          <b>指标明细</b>
+          <div class="tabs" id="runFilters">
+            <button type="button" data-filter="ALL" class="active">全部</button>
+            <button type="button" data-filter="VALUE">有值</button>
+            <button type="button" data-filter="NA">N/A</button>
+            <button type="button" data-filter="BAD">红/黄</button>
+          </div>
+          <span class="card-hint" id="runFilterHint"></span>
+        </div>
+        <div class="card-b" id="runMetrics"></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 知识库 -->
+    <section class="view" id="view-kb">
+      <div class="card">
+        <div class="card-h"><b>知识库</b><select class="inline-select" id="kbSelect"></select><span class="card-hint" id="kbMeta"></span></div>
+        <div class="card-b" id="kbCards"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>块浏览</b><span class="card-hint" id="chunkHint"></span><div class="pager" id="chunkPager"></div></div>
+        <div class="card-b" id="chunkList"><div class="empty">选择知识库。</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>评测题</b><span class="card-hint" id="qaHint"></span><div class="pager" id="qaPager"></div></div>
+        <div class="card-b" id="qaList"><div class="empty">选择知识库。</div></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 快照趋势 -->
+    <section class="view" id="view-snapshots">
+      <div class="card">
+        <div class="card-h"><b>指标快照</b><span class="card-hint">GET /agent/v1/snapshots · SNAP-…</span>
+          <button class="btn ghost sm" type="button" id="snapReload">重新读取</button></div>
+        <div class="card-b">
+          <div class="field-row">
+            <label class="field"><span>知识库</span><select class="inline-select" id="snapKb"></select></label>
+            <label class="field"><span>指标</span><select class="inline-select" id="snapMetric"><option value="">全部</option></select></label>
+            <label class="field"><span>since（ISO 8601）</span><input id="snapSince" type="text" placeholder="2026-11-01"></label>
+          </div>
+          <div class="muted small" id="snapMeta"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>单指标趋势</b><span class="card-hint">GET /agent/v1/snapshots/trend · 折线图</span></div>
+        <div class="card-b" id="snapTrend"><div class="empty">选择一个指标后显示趋势。</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>主指标对比</b><span class="card-hint">M1-01 / 02 / 04 / 05 / 17 · 同一坐标系</span></div>
+        <div class="card-b" id="snapCompare"><div class="loading">读取对比折线…</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>快照列表</b><span class="card-hint" id="snapCount"></span></div>
+        <div class="card-b" id="snapList"><div class="loading">读取快照…</div></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 根因证据 -->
+    <section class="view" id="view-evidence">
+      <div class="card">
+        <div class="card-h"><b>归因窗口</b><span class="card-hint">GET /agent/v1/evidence · R5</span>
+          <button class="btn ghost sm" type="button" id="evidenceReload">重新读取</button></div>
+        <div class="card-b">
+          <div class="field-row">
+            <label class="field"><span>知识库</span><select class="inline-select" id="evidenceKb"></select></label>
+            <label class="field"><span>since</span><input id="evidenceSince" type="text" placeholder="ISO 8601，可留空"></label>
+            <label class="field"><span>until</span><input id="evidenceUntil" type="text" placeholder="ISO 8601，可留空"></label>
+            <label class="field"><span>指标（逗号分隔）</span><input id="evidenceMetrics" type="text" placeholder="M1-01,M1-05"></label>
+          </div>
+          <div class="muted small">证据由服务端按窗口现场组装：变更事件、指标变化、RUN 与探针错误码。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>归因汇总</b><span class="card-hint" id="evidenceId"></span></div>
+        <div class="card-b" id="evidenceHead"><div class="loading">读取证据…</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>证据明细</b><span class="card-hint">按来源分组，每组只展开前 8 条</span></div>
+        <div class="card-b" id="evidenceGroups"></div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 提案案例 -->
+    <section class="view" id="view-evolve">
+      <div class="card">
+        <div class="card-h"><b>智能体数据</b><span class="card-hint">GET /agent/v1/proposals · /cases</span>
+          <button class="btn ghost sm" type="button" id="evolveReload">重新读取</button></div>
+        <div class="card-b">
+          <div class="field-row">
+            <label class="field"><span>知识库</span><select class="inline-select" id="evolveKb"></select></label>
+            <label class="field"><span>提案状态</span><select class="inline-select" id="propStatus">
+              <option value="">全部</option><option value="pending">pending</option>
+              <option value="approved">approved</option><option value="rejected">rejected</option>
+              <option value="verified">verified</option><option value="falsified">falsified</option>
+              <option value="rolled_back">rolled_back</option>
+            </select></label>
+            <label class="field"><span>案例搜索</span><input id="caseQ" type="text" placeholder="规则 / 分类 / 关键词"></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>进化提案</b><span class="card-hint" id="propStats"></span></div>
+        <div class="card-b" id="proposalList"><div class="loading">读取提案…</div></div>
+        <div class="card-b">
+          <details class="agent-draft">
+            <summary>新建提案（JSON，字段见 /agent/v1/schemas）</summary>
+            <textarea id="proposalDraft" rows="8" spellcheck="false"></textarea>
+            <button class="btn primary sm" type="button" id="proposalCreate">提交提案</button>
+          </details>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>归因案例</b><span class="card-hint" id="caseStats"></span></div>
+        <div class="card-b" id="caseList"><div class="loading">读取案例…</div></div>
+        <div class="card-b">
+          <details class="agent-draft">
+            <summary>登记案例（JSON，字段见 /agent/v1/schemas）</summary>
+            <textarea id="caseDraft" rows="8" spellcheck="false"></textarea>
+            <button class="btn primary sm" type="button" id="caseCreate">登记案例</button>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================================================ 指标算法 -->
+    <section class="view" id="view-algorithms">
+      <div class="card">
+        <div class="card-h"><b>算法来源</b><span class="card-hint">GET /ui/api/algorithms · inspect 自省</span>
+          <button class="btn ghost sm" type="button" id="algoReload">重新读取</button></div>
+        <div class="card-b">
+          <div class="field-row">
+            <label class="field"><span>筛选</span><input id="algoFilter" type="text" placeholder="编号 / 名称 / 函数，如 M1-05 或 ndcg"></label>
+          </div>
+          <div class="muted small" id="algoMeta">
+            页面展示的不是手写公式，而是 <span class="mono">inspect.getsource</span> 取出的真实计算函数——
+            这里看到什么，RUN 里就算什么。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>bench 通道</b><span class="card-hint">公共基线集 5 项检索指标</span></div>
+        <div class="card-b" id="algoBench"><div class="loading">读取中…</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-h"><b>评测指标</b><span class="card-hint" id="algoCount"></span></div>
+        <div class="card-b" id="algoList"><div class="loading">读取算法…</div></div>
+      </div>
+    </section>
+
+    <footer class="foot">OpenKB-Eval · 控制台展示真实产物；提案与案例的写操作需人工确认</footer>
+  </main>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<script src="/ui/assets/app.js?v=0.2.9"></script>
+</body>
+</html>

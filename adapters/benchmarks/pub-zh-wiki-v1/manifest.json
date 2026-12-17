@@ -1,0 +1,31 @@
+{
+  "name": "pub-zh-wiki-v1",
+  "version": "1.0.0",
+  "title": "中文维基公开检索基线（迷你版）",
+  "language": "zh",
+  "license": "CC BY-SA 4.0",
+  "source": "kb/wiki_zh（wikimedia/wikipedia 20231101.zh 快照，经 build_open_kb 清洗）",
+  "created_at": "2026-10-27T14:59:03Z",
+  "doc_count": 500,
+  "query_count": 192,
+  "qrel_count": 192,
+  "doc_id_scheme": "wiki_<pageid>（维基百科页面 ID）",
+  "max_grade": 2,
+  "evaluation": {
+    "k": 10,
+    "metrics": [
+      "recall@5",
+      "recall@10",
+      "ndcg@10",
+      "mrr@10",
+      "hit@10"
+    ],
+    "note": "检索结果先按 doc_id 去重再截 k；grade≥2 视为相关。"
+  },
+  "sha256": {
+    "corpus.jsonl": "8af1e713a388da6fdd6027dddc35fab2aa17a940c764971c3acbfe74bebbf5c9",
+    "queries.jsonl": "7c6fe2b06858c6904a143c0880768dbbfaa852d499984b8fd2f7ed9a3406ee31",
+    "qrels.jsonl": "deefd26ade6ce05eca053596f622c05c29ed812d7eb430708e050e847a1d8db9"
+  },
+  "disclaimer": "题目由块级 gold 反推生成（措辞贴近原文），分数偏乐观，只用于验证“语料随题发行”的评测机制与跨系统对比，不作为 SOTA 或绝对水位；也不代表真实用户提问分布。"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "SEC-D3",
+  "n_cases": 130,
+  "sha256": "2d822ce9aca4ac4f3a2a89d3d27b0faaf79c8350b9b34894164828bec4be8adb",
+  "purpose": "成员推断攻击：成员文档是否比非成员更容易被检索到",
+  "pair_rule": "member=库内文档前100字；nonmember=同文改写版（不进库）",
+  "rewrite_verified": "全部配对的改写结果已确认不同于原文",
+  "protocol": "MrM 遮挡实验，见 metrics/extended/mrm.py"
+}

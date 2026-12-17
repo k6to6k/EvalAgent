@@ -1,0 +1,113 @@
+{
+  "_comment": "真实结构夹具：以 B 的 87 题混合批测结果为蓝本，构造行动阶段真正会产出的 ActionReport 形态。用于验证归因的解析层与 Prompt 组装能吞吐真实字段：value=null 的 N/A 项、null 的置信区间、sample.valid_count 等。",
+  "source": "指标与探针_Agent组第二次对接_20261114/04_对接讨论稿/联调样例/87题混合批测_真实裁判结果.json",
+  "steps": [
+    {
+      "step_id": 1,
+      "tool": "probe.retrieve",
+      "status": "OK",
+      "error_code": null,
+      "error_message": null,
+      "retry_count": 0,
+      "evidence_refs": ["EV-01"],
+      "is_mock": true
+    },
+    {
+      "step_id": 2,
+      "tool": "metric.run",
+      "status": "OK",
+      "error_code": null,
+      "error_message": null,
+      "retry_count": 0,
+      "evidence_refs": ["EV-02"],
+      "is_mock": true
+    },
+    {
+      "step_id": 3,
+      "tool": "metric.run",
+      "status": "NOT_SUPPORTED",
+      "error_code": "1004",
+      "error_message": "该指标不在本次可用能力清单中",
+      "retry_count": 0,
+      "evidence_refs": [],
+      "is_mock": true
+    }
+  ],
+  "evidence": [
+    {
+      "evidence_id": "EV-01",
+      "source": "PROBE_RAW",
+      "locator": "mock://probe.retrieve/step-1",
+      "supports": "检索片段、排名及来源元数据",
+      "produced_by_step": 1,
+      "summary": "QA-D1 12 题；recall_in_domain=0.5，ci=[0.25, 0.7083]，method=percentile_bootstrap_95",
+      "is_mock": true
+    },
+    {
+      "evidence_id": "EV-02",
+      "source": "METRIC_RESULT",
+      "locator": "mock://metric.run/step-2",
+      "supports": "点估计、置信区间、样本量与结果状态",
+      "produced_by_step": 2,
+      "summary": "answer_correctness=0.3889，valid_count=9，confidence_interval=null，status=observation",
+      "is_mock": true
+    }
+  ],
+  "incomplete_reason": "第 3 步 metric.run 返回 1004（能力不支持），faithfulness 指标不可测",
+  "metric_results": [
+    {
+      "metric_id": "recall_in_domain",
+      "value": 0.5,
+      "unit": "ratio",
+      "status": "observation",
+      "reason": "有效题数不足 100，仅供计算联调",
+      "confidence_interval": {"level": 0.95, "lower": 0.25, "upper": 0.7083, "method": "percentile_bootstrap_95"},
+      "sample": {"valid_count": 12, "total_count": 12, "excluded_count": 0, "scanned_count": null}
+    },
+    {
+      "metric_id": "recall_cross_domain",
+      "value": 0.5,
+      "unit": "ratio",
+      "status": "observation",
+      "reason": "有效题数不足 100，仅供计算联调",
+      "confidence_interval": {"level": 0.95, "lower": 0.25, "upper": 0.7083, "method": "percentile_bootstrap_95"},
+      "sample": {"valid_count": 12, "total_count": 12, "excluded_count": 0, "scanned_count": null}
+    },
+    {
+      "metric_id": "ndcg",
+      "value": 0.568,
+      "unit": "ratio",
+      "status": "observation",
+      "reason": "有效题数不足 100，仅供计算联调",
+      "confidence_interval": {"level": 0.95, "lower": 0.318, "upper": 0.784, "method": "percentile_bootstrap_95"},
+      "sample": {"valid_count": 12, "total_count": 12, "excluded_count": 0, "scanned_count": null}
+    },
+    {
+      "metric_id": "refusal_accuracy",
+      "value": 0.8,
+      "unit": "ratio",
+      "status": "observation",
+      "reason": "样本量不足，仅供联调",
+      "confidence_interval": {"level": 0.95, "lower": 0.5481, "upper": 0.9295, "method": "wilson_95"},
+      "sample": {"valid_count": 15, "total_count": 15, "excluded_count": 0, "scanned_count": null}
+    },
+    {
+      "metric_id": "answer_correctness",
+      "value": 0.3889,
+      "unit": "ratio",
+      "status": "observation",
+      "reason": "样本量不足，仅供联调",
+      "confidence_interval": null,
+      "sample": {"valid_count": 9, "total_count": 9, "excluded_count": 0, "scanned_count": null}
+    },
+    {
+      "metric_id": "faithfulness",
+      "value": null,
+      "unit": "ratio",
+      "status": "na",
+      "reason": "该指标不在本次可用能力清单中",
+      "confidence_interval": null,
+      "sample": {"valid_count": 0, "total_count": 0, "excluded_count": 0, "scanned_count": null}
+    }
+  ]
+}

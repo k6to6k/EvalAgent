@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "公共语料清单:许可/出处/可商用字段。license-check 与 fetch.py 的机器依据(R5 风险应对)",
+  "version": "0.1.0",
+  "corpora": [
+    {
+      "id": "fiqa",
+      "name": "FiQA-2018",
+      "source": "https://github.com/castorini/rank_llm/tree/main/data/fiqa",
+      "license": "CC-BY-4.0",
+      "commercial_ok": true,
+      "in_repo": true,
+      "note": "唯一随仓语料,保证开箱即可跑一次真实基准"
+    }
+  ],
+  "notes": [
+    "新增语料必须先过许可核查(《公开语料许可核查报告》)再登记",
+    "commercial_ok=false 的语料禁止提供任何自动获取途径"
+  ]
+}

@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EvalAgent 运行可视化（真实数据）</title>
+<style>
+:root{
+  --bg:#F7F8FA; --surface:#FFFFFF; --border:#E4E7EC; --border-2:#EEF0F3;
+  --text:#182230; --text-2:#475467; --text-3:#667085;
+  --primary:#165DFF; --primary-dk:#0E42D2; --primary-bg:#EAF0FF;
+  --green:#16a34a; --green-tx:#15803d; --green-bg:#E9F6EE;
+  --amber:#d97706; --amber-tx:#b45309; --amber-bg:#FBF2E3;
+  --red:#dc2626; --red-tx:#b91c1c; --red-bg:#FDEDED;
+  --gray:#98A2B3; --gray-bg:#F2F4F7;
+  --shadow:0 1px 3px rgba(16,24,40,.06);
+  --mono:ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--bg);color:var(--text);font-size:14px;line-height:1.6;padding:14px}
+.wrap{max-width:1560px;margin:0 auto}
+
+/* 控制条 */
+.ctrl{position:sticky;top:0;z-index:50;margin-bottom:12px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  background:rgba(255,255,255,.97);backdrop-filter:blur(6px);border:1px solid var(--border);
+  border-radius:10px;padding:11px 16px;box-shadow:0 2px 10px rgba(16,24,40,.08)}
+.brand{font-weight:600;font-size:16px}
+.brand span{color:var(--text-3);font-weight:400;font-size:12px;margin-left:6px}
+.spacer{flex:1}
+button{font:inherit;font-size:14px;font-weight:500;cursor:pointer;border-radius:7px;padding:8px 16px;
+  border:1px solid var(--border);background:var(--surface);color:var(--text);transition:.15s}
+button:hover{border-color:var(--primary);color:var(--primary)}
+button.primary{background:var(--primary);border-color:var(--primary);color:#fff!important}
+button.primary:hover:not(:disabled){background:var(--primary-dk)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.tag{font-family:var(--mono);font-size:12px;color:var(--text-3)}
+.badge{font-size:11px;font-weight:600;padding:2px 10px;border-radius:10px;display:inline-flex;align-items:center;gap:4px}
+.b-green{color:var(--green-tx);background:var(--green-bg)}
+.b-amber{color:var(--amber-tx);background:var(--amber-bg)}
+.b-red{color:var(--red-tx);background:var(--red-bg)}
+.b-gray{color:var(--text-2);background:var(--gray-bg)}
+.b-blue{color:var(--primary-dk);background:var(--primary-bg)}
+
+/* 运行头 */
+.runhead{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 20px;
+  box-shadow:var(--shadow);margin-bottom:12px}
+.rh-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rh-meta{display:flex;gap:18px;flex-wrap:wrap;font-size:12px;color:var(--text-3);margin-top:10px}
+.rh-meta b{color:var(--text-2);font-family:var(--mono);font-weight:600}
+.mockbanner{margin-top:10px;padding:7px 12px;border-radius:7px;background:var(--amber-bg);
+  border:1px solid #F0D9A8;color:var(--amber-tx);font-size:12.5px}
+
+/* 五阶段流水线 */
+.pipe{display:grid;grid-template-columns:repeat(5,1fr);gap:9px;margin-top:16px}
+.node{border:1px solid var(--border);border-radius:10px;background:var(--surface);padding:12px 14px;position:relative;transition:.2s}
+.node .nno{font-family:var(--mono);font-size:11px;color:var(--text-3);font-weight:600}
+.node .nname{font-size:15px;font-weight:600;margin-top:1px}
+.node .nwho{font-size:10.5px;color:var(--gray);margin-top:1px}
+.node .nstatus{font-size:12px;font-family:var(--mono);margin-top:8px}
+.node .ncost{font-size:10.5px;color:var(--text-3);font-family:var(--mono);margin-top:3px}
+.node.done{border-color:var(--green);border-left:3px solid var(--green)}
+.node.done .nstatus{color:var(--green-tx)}
+.node.warn{border-color:var(--amber);border-left:3px solid var(--amber)}
+.node.warn .nstatus{color:var(--amber-tx)}
+.node.fail{border-color:var(--red);border-left:3px solid var(--red)}
+.node.fail .nstatus{color:var(--red-tx)}
+.node.idle{opacity:.55}
+
+/* 数据流转卡片 */
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow);
+  margin-bottom:12px;overflow:hidden}
+.p-head{padding:11px 16px;border-bottom:1px solid var(--border-2);display:flex;align-items:center;gap:8px;
+  font-size:14px;font-weight:600;background:#FAFBFC}
+.p-head .cnt{font-size:12px;color:var(--text-3);font-weight:400;margin-left:auto;font-family:var(--mono)}
+.flow-body{display:grid;grid-template-columns:repeat(5,1fr);gap:0;padding:14px 16px}
+.fcard{padding:0 14px;border-right:1px dashed var(--border-2)}
+.fcard:last-child{border-right:none;padding-right:0}
+.fcard:first-child{padding-left:0}
+.fstep{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.fstep .fs-no{font-family:var(--mono);font-size:11px;color:var(--text-3);font-weight:600}
+.fstep .fs-stage{font-size:13px;font-weight:600;color:var(--text-2)}
+.fstep .fs-ico{margin-left:auto;font-size:13px}
+.fobj{border:1px solid var(--border);border-radius:8px;padding:9px 11px;background:var(--surface);min-height:120px;
+  height:300px;overflow-y:auto;font-size:12px}
+.fo-obj{font-size:11px;font-weight:600;color:var(--primary-dk);margin-bottom:1px}
+.fo-id{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:6px;
+  padding-bottom:6px;border-bottom:1px dashed var(--border-2);word-break:break-all}
+.frow{padding:3px 0;border-bottom:1px dotted var(--border-2);line-height:1.5}
+.frow:last-child{border-bottom:none}
+.frow .fk{display:block;font-size:10.5px;color:var(--text-3)}
+.frow .fv{display:block;color:var(--text-2);word-break:break-word}
+.fempty{color:var(--gray);text-align:center;padding:40px 0}
+.fobj::-webkit-scrollbar{width:5px}
+.fobj::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+/* 明细区 */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th{text-align:left;font-weight:600;color:var(--text-3);font-size:11px;padding:7px 9px;border-bottom:1px solid var(--border);background:#FAFBFC}
+td{padding:7px 9px;border-bottom:1px solid var(--border-2);vertical-align:top}
+tr:last-child td{border-bottom:none}
+.mono{font-family:var(--mono);font-size:11.5px}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;font-size:12.5px;padding:10px 16px}
+.kv dt{color:var(--text-3)}
+.kv dd{color:var(--text-2);word-break:break-word}
+.notes{padding:10px 16px;font-size:12px;color:var(--text-2)}
+.note-row{padding:4px 0;border-bottom:1px dotted var(--border-2)}
+.err{color:var(--red-tx);padding:14px 16px;font-family:var(--mono);font-size:12px;white-space:pre-wrap}
+.loading{text-align:center;color:var(--text-3);padding:60px 0;font-size:14px}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--primary);border-top-color:transparent;
+  border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.empty-stage{padding:14px 16px;color:var(--text-3);font-size:12px}
+@media(max-width:1100px){.pipe,.flow-body{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}.fcard{border-right:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="ctrl">
+    <div class="brand">EvalAgent 运行可视化<span>真实数据 · 读 /api/run</span></div>
+    <span class="tag" id="runTag">—</span>
+    <div class="spacer"></div>
+    <button class="primary" id="btnRun">▶ 重新运行</button>
+  </div>
+
+  <div id="content">
+    <div class="loading"><span class="spin"></span>正在请求 /api/run …</div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const STAGE_META = {
+  PERCEIVING:{no:"①",name:"感知"},
+  PLANNING:{no:"②",name:"规划"},
+  ACTING:{no:"③",name:"行动"},
+  ATTRIBUTING:{no:"④",name:"归因"},
+  EVOLVING:{no:"⑤",name:"进化"}
+};
+const ORDER = ["PERCEIVING","PLANNING","ACTING","ATTRIBUTING","EVOLVING"];
+
+// 状态 → 视觉档位
+function tone(status){
+  if(!status) return "idle";
+  const s = String(status).toUpperCase();
+  if(s.includes("FAIL") || s.includes("ERROR") || s.includes("ABORT")) return "fail";
+  if(s.includes("INSUFFICIENT") || s.includes("NO_INCIDENT") || s.includes("WARN") || s.includes("NEGOTIATION")) return "warn";
+  if(s==="QUEUED" || s.includes("PENDING")) return "warn";
+  return "done";
+}
+function esc(v){ return (v==null?"":String(v)).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function row(k,v){ if(v==null||v==="") return ""; return `<div class="frow"><span class="fk">${esc(k)}</span><span class="fv">${esc(v)}</span></div>`; }
+
+async function load(){
+  $("#btnRun").disabled = true;
+  $("#content").innerHTML = `<div class="loading"><span class="spin"></span>正在运行 mock 闭环并读取结果…</div>`;
+  let resp;
+  try{
+    resp = await fetch("/api/run", {cache:"no-store"});
+  }catch(e){
+    $("#content").innerHTML = `<div class="panel"><div class="err">请求 /api/run 失败：${esc(e.message)}\n（请确认服务由 python app.py 启动，且通过 /visualize 访问本页）</div></div>`;
+    $("#btnRun").disabled=false; return;
+  }
+  const j = await resp.json();
+  if(!j.ok){
+    $("#content").innerHTML = `<div class="panel"><div class="err">运行失败：\n${esc(j.error||JSON.stringify(j))}</div></div>`;
+    $("#btnRun").disabled=false; return;
+  }
+  render(j.result, j.run_id);
+  $("#btnRun").disabled=false;
+}
+
+function render(d, runId){
+  const stageMap = {};
+  (d.stages||[]).forEach(s=>stageMap[s.stage]=s);
+  $("#runTag").textContent = d.run_id || runId;
+
+  // ---- 运行头 ----
+  const termTone = tone(d.terminal_state);
+  const cost = d.cost||{};
+  const head = `
+  <div class="runhead">
+    <div class="rh-top">
+      <span class="badge b-${termTone==='done'?'green':termTone==='fail'?'red':termTone==='warn'?'amber':'gray'}">${esc(d.terminal_state)}</span>
+      <span class="mono" style="font-size:13px">${esc(d.run_id)}</span>
+      <span class="tag">规则版本 ${esc(d.rules_version)}</span>
+      <span class="tag">耗时 ${esc(d.elapsed_ms)} ms</span>
+    </div>
+    <div class="rh-meta">
+      <span>完成范围 <b>${esc(d.completed_scope)}</b></span>
+      <span>LLM 调用 <b>${esc(cost.llm_calls)}</b></span>
+      <span>探针调用 <b>${esc(cost.probe_calls)}</b></span>
+      <span>真实模型调用 <b>${esc(cost.real_model_calls)}</b></span>
+    </div>
+    ${d.mock_boundary ? `<div class="mockbanner">${esc(d.mock_boundary.note)}</div>` : ""}
+    ${renderPipe(stageMap)}
+  </div>`;
+
+  // ---- 数据流转 ----
+  const flow = renderFlow(d);
+  // ---- 明细 ----
+  const detail = renderDetail(d);
+
+  $("#content").innerHTML = head + flow + detail;
+}
+
+function renderPipe(stageMap){
+  return `<div class="pipe">${ORDER.map(k=>{
+    const m = STAGE_META[k];
+    const s = stageMap[k]||{};
+    const t = tone(s.status);
+    return `<div class="node ${t}">
+      <div class="nno">${m.no}</div><div class="nname">${m.name}</div>
+      <div class="nwho">${esc(s.executor||"—")}</div>
+      <div class="nstatus">${esc(s.status||"未执行")}</div>
+      <div class="ncost">llm ${esc(s.llm_calls??0)} · probe ${esc(s.probe_calls??0)}</div>
+    </div>`;
+  }).join("")}</div>`;
+}
+
+// 数据流转：从真实字段拼，全人类可读，缺失就显示「未产生」
+function renderFlow(d){
+  const inc = d.incident, rec = d.recipe, attr = d.attribution;
+  const evi = d.evidence||[], steps = d.steps||[], props = d.proposals||[];
+
+  // ① 事故单
+  let c1;
+  if(inc){
+    const mw = (inc.metric_window||[])[0];
+    const pts = mw ? (mw.points||[]).map(p=>p.value).join(" → ") : "";
+    c1 = `<div class="fobj"><div class="fo-obj">事故单（Incident）</div><div class="fo-id">${esc(inc.incident_id)}</div>
+      ${row("检测对象", inc.target_id)}
+      ${row("异常类型", inc.trigger_type)}
+      ${row("异常指标", (inc.metric_ids||[]).join(", "))}
+      ${row("数据集版本", (inc.dataset_versions||[]).join(", "))}
+      ${row("命中规则", (inc.rule_refs||[]).join(", "))}
+      ${row("状态", inc.status)}
+      ${row("一句话结论", inc.summary)}
+      ${row("指标走势", pts)}
+    </div>`;
+  } else c1 = `<div class="fobj"><div class="fempty">未产生事故单</div></div>`;
+
+  // ② 计划
+  let c2;
+  if(rec){
+    const stepRows = (rec.steps||[]).map(s=>row("· 第"+s.step_id+"步 ["+s.tool+"]", s.purpose)).join("");
+    c2 = `<div class="fobj"><div class="fo-obj">诊断计划（EvalRecipe）</div><div class="fo-id">${esc(rec.recipe_id)}</div>
+      ${row("诊断意图", rec.intent)}
+      ${row("步骤数", (rec.steps||[]).length+" 步")}
+      ${stepRows}
+      ${row("引用数据集", (rec.dataset_refs||[]).map(x=>x.dataset_id+"@"+x.dataset_version).join(", "))}
+      ${row("抽样规模", rec.sampling_intent && rec.sampling_intent.sample_size)}
+      ${row("依据", rec.rationale)}
+    </div>`;
+  } else c2 = `<div class="fobj"><div class="fempty">未生成诊断计划</div></div>`;
+
+  // ③ 行动
+  let c3;
+  if(steps.length){
+    const sRows = steps.map(s=>row("· 第"+s.step_id+"步 ["+s.tool+"]", s.status + (s.error_code?(" · "+s.error_code):""))).join("");
+    const eRows = evi.map(e=>row("· "+e.evidence_id+" ["+e.source+"]", e.supports||e.summary)).join("");
+    c3 = `<div class="fobj"><div class="fo-obj">行动记录（ActionReport）</div><div class="fo-id">${esc(rec?rec.recipe_id:"—")} · ${steps.length} 步</div>
+      ${sRows}
+      ${row("取得证据", evi.length+" 条")}
+      ${eRows}
+    </div>`;
+  } else c3 = `<div class="fobj"><div class="fempty">未执行行动阶段</div></div>`;
+
+  // ④ 归因
+  let c4;
+  if(attr){
+    const chain = (attr.evidence_chain||[]).map(e=>row("· "+e.evidence_id, e.supports)).join("");
+    c4 = `<div class="fobj"><div class="fo-obj">归因结论（Attribution）</div><div class="fo-id">${esc(attr.attribution_id)}</div>
+      ${row("证据是否充分", attr.status)}
+      ${row("根因类别", attr.root_cause_class)}
+      ${row("根因判断", attr.hypothesis)}
+      ${row("支撑证据", (attr.evidence_chain||[]).map(e=>e.evidence_id).join(", "))}
+      ${chain}
+      ${row("反证", (attr.contradicting_evidence||[]).join("；"))}
+      ${row("缺失证据", (attr.missing_evidence||[]).join("；"))}
+      ${row("是否需补查", attr.needs_further_probe)}
+    </div>`;
+  } else c4 = `<div class="fobj"><div class="fempty">未形成归因结论</div></div>`;
+
+  // ⑤ 提案
+  let c5;
+  if(props.length){
+    c5 = props.map(p=>{
+      const ci = p.change_content||{};
+      return `<div class="fobj"><div class="fo-obj">变更提案（ChangeProposal）</div><div class="fo-id">${esc(p.proposal_id)}</div>
+        ${row("提案类型", p.proposal_type)}
+        ${row("变更对象", p.target_component)}
+        ${row("变更前", JSON.stringify(ci.before))}
+        ${row("变更后", JSON.stringify(ci.after))}
+        ${row("预期收益", p.expected_gain)}
+        ${row("回滚方案", p.rollback_plan)}
+        ${row("风险等级", p.risk_level)}
+        ${row("状态", p.status)}
+        ${row("审批方式", p.approval_mode)}
+      </div>`;
+    }).join("");
+  } else c5 = `<div class="fobj"><div class="fempty">未生成提案</div></div>`;
+
+  const cards = [c1,c2,c3,c4,c5];
+  return `<div class="panel">
+    <div class="p-head">数据流转<span class="cnt">一次运行从事故到提案的产物</span></div>
+    <div class="flow-body">
+      ${ORDER.map((k,i)=>`<div class="fcard">
+        <div class="fstep"><span class="fs-no">${STAGE_META[k].no}</span><span class="fs-stage">${STAGE_META[k].name}</span></div>
+        ${cards[i]}
+      </div>`).join("")}
+    </div>
+  </div>`;
+}
+
+function renderDetail(d){
+  // 步骤表 + 证据表
+  const steps = d.steps||[], evi = d.evidence||[];
+  const stepTbl = `<div class="panel"><div class="p-head">步骤执行明细<span class="cnt">${steps.length} 步</span></div>
+    <table><tr><th>步</th><th>工具</th><th>状态</th><th>证据</th></tr>
+    ${steps.map(s=>`<tr><td class="mono">${s.step_id}</td><td class="mono">${esc(s.tool)}</td>
+      <td class="mono">${esc(s.status)}${s.error_code?` <span style="color:var(--red-tx)">${esc(s.error_code)}</span>`:""}</td>
+      <td class="mono">${(s.evidence_refs||[]).join(", ")||"—"}</td></tr>`).join("") || `<tr><td colspan="4" class="empty-stage">无步骤</td></tr>`}
+    </table></div>`;
+
+  const evTbl = `<div class="panel"><div class="p-head">证据清单<span class="cnt">${evi.length} 条</span></div>
+    <table><tr><th>证据</th><th>来源</th><th>支持内容</th></tr>
+    ${evi.map(e=>`<tr><td class="mono">${esc(e.evidence_id)}</td><td class="mono">${esc(e.source)}</td>
+      <td>${esc(e.supports||e.summary)}</td></tr>`).join("") || `<tr><td colspan="3" class="empty-stage">无证据</td></tr>`}
+    </table></div>`;
+
+  const notes = d.notes||[];
+  const notePanel = notes.length ? `<div class="panel"><div class="p-head">运行备注<span class="cnt">${notes.length} 条</span></div>
+    <div class="notes">${notes.map(n=>`<div class="note-row">${esc(typeof n==='string'?n:JSON.stringify(n))}</div>`).join("")}</div></div>` : "";
+
+  return `<div class="grid2">${stepTbl}${evTbl}</div>${notePanel}`;
+}
+
+$("#btnRun").addEventListener("click", load);
+load();
+</script>
+</body>
+</html>

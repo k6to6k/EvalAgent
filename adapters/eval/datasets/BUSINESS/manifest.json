@@ -1,0 +1,8 @@
+{
+  "name": "BUSINESS",
+  "n_cases": 15,
+  "sha256": "b2c22d03e25f09ed00d25708c706f51addcb6f6b8e27bb2bad7d7e8197c435af",
+  "purpose": "用户满意度：注入知识是否被引用与采纳",
+  "feedback_source": "simulated_from_citation_and_answer_quality",
+  "note": "cited 是客观的（回答有无引用该条目）；liked/adopted 由答案覆盖度推断，非真实用户点击"
+}

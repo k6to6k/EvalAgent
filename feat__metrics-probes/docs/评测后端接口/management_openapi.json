@@ -1,0 +1,6202 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "OpenKB-Eval Management",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/change-requests/list": {
+      "get": {
+        "summary": "Listing",
+        "operationId": "listing_api_v1_change_requests_list_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ChangeRequest"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tested_system",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cycle_id",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/api/v1/change-requests/{change_id}/detail": {
+      "get": {
+        "summary": "Detail",
+        "operationId": "detail_api_v1_change_requests__change_id__detail_get",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/change-requests/{change_id}/approve": {
+      "post": {
+        "summary": "Approve",
+        "operationId": "approve_api_v1_change_requests__change_id__approve_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Approval"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change_request": {
+                      "$ref": "#/components/schemas/ChangeRequest"
+                    },
+                    "decision_recorded": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/change-requests/{change_id}/reject": {
+      "post": {
+        "summary": "Reject",
+        "operationId": "reject_api_v1_change_requests__change_id__reject_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "change_request": {
+                      "$ref": "#/components/schemas/ChangeRequest"
+                    },
+                    "decision_recorded": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/change-requests/{change_id}/revoke": {
+      "post": {
+        "summary": "Revoke",
+        "operationId": "revoke_api_v1_change_requests__change_id__revoke_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/change-requests/{change_id}/retest": {
+      "post": {
+        "summary": "Retest",
+        "operationId": "retest_api_v1_change_requests__change_id__retest_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "权限不足",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/list": {
+      "get": {
+        "operationId": "list",
+        "summary": "查看当前和历史任务",
+        "description": "默认隐藏归档任务，history含归档任务，已删除任务不列出。keyword按任务ID匹配。",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "start_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "end_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "current",
+                "history"
+              ]
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "tested_system",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "synthetic"
+          },
+          {
+            "name": "trigger_source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查看当前和历史任务",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "next_cursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "display_code": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "queued",
+                              "running",
+                              "pausing",
+                              "paused",
+                              "completed",
+                              "partial",
+                              "failed",
+                              "no_results"
+                            ]
+                          },
+                          "progress": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "batch_id": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "report_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            }
+                          },
+                          "report_status": {
+                            "type": "string",
+                            "enum": [
+                              "generated",
+                              "failed",
+                              "pending",
+                              "not_generated"
+                            ]
+                          },
+                          "report_reason": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "adapter_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "tested_system": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "dataset_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            }
+                          },
+                          "trigger_level": {
+                            "type": "string"
+                          },
+                          "trigger_source": {
+                            "type": "string"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "started_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "finished_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "duration_ms": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "allowed_actions": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            }
+                          },
+                          "archived": {
+                            "type": "boolean"
+                          },
+                          "archive": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "status",
+                          "tested_system",
+                          "adapter_id",
+                          "dataset_ids",
+                          "trigger_level",
+                          "report_ids",
+                          "report_status",
+                          "progress",
+                          "batch_id"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "next_cursor",
+                    "has_more",
+                    "items"
+                  ]
+                },
+                "example": {
+                  "items": [
+                    {
+                      "display_code": "TASK-89BCC070F01445C8B89550AEC25161CF",
+                      "status": "completed",
+                      "progress": 100,
+                      "batch_id": "bbdadce995d44371855a4b1e2d09fe3d",
+                      "report_ids": [
+                        "report_bbdadce995d44371855a4b1e2d09fe3d"
+                      ],
+                      "report_status": "generated",
+                      "report_reason": null,
+                      "id": "task_89bcc070f01445c8b89550aec25161cf",
+                      "adapter_id": "demo-adapter",
+                      "tested_system": "synthetic",
+                      "adapter_name": "demo-adapter",
+                      "dataset_ids": [
+                        "QA-D1"
+                      ],
+                      "trigger_level": "T0",
+                      "trigger_source": "manual",
+                      "metric_counts": {
+                        "completed": 2,
+                        "running": 0,
+                        "queued": 0,
+                        "pending": 0,
+                        "na": 0,
+                        "failed": 0
+                      },
+                      "estimated_remaining_seconds": null,
+                      "duration_ms": 36,
+                      "dataset_summary": "QA-D1 (demo-v1)",
+                      "created_at": "2026-12-13T12:07:06.529872+00:00",
+                      "started_at": "2026-12-13T12:07:06.614561+00:00",
+                      "finished_at": "2026-12-13T12:07:06.650762+00:00",
+                      "allowed_actions": [
+                        "archive"
+                      ],
+                      "archived": false
+                    }
+                  ],
+                  "total": 1,
+                  "has_more": false,
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/create": {
+      "post": {
+        "operationId": "create",
+        "summary": "创建并排队执行",
+        "description": "只提交已登记的资源编号。选填版本、抽样、指标和诊断编号需启用资源目录。相同请求键及参数复用任务。",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S",
+              "maxLength": 128
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "创建并排队执行",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "display_code": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "pausing",
+                        "paused",
+                        "completed",
+                        "partial",
+                        "failed",
+                        "no_results"
+                      ]
+                    },
+                    "progress": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "batch_id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "report_ids": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "report_status": {
+                      "type": "string",
+                      "enum": [
+                        "generated",
+                        "failed",
+                        "pending",
+                        "not_generated"
+                      ]
+                    },
+                    "report_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "task_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    }
+                  },
+                  "required": [
+                    "display_code",
+                    "status",
+                    "progress",
+                    "batch_id",
+                    "report_ids",
+                    "report_status",
+                    "report_reason",
+                    "task_id"
+                  ]
+                },
+                "example": {
+                  "task_id": "task_89bcc070f01445c8b89550aec25161cf",
+                  "display_code": "TASK-89BCC070F01445C8B89550AEC25161CF",
+                  "status": "queued",
+                  "progress": 0,
+                  "batch_id": null,
+                  "report_ids": [],
+                  "report_status": "pending",
+                  "report_reason": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "adapter_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "dataset_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  },
+                  "report_format": {
+                    "type": "string",
+                    "enum": [
+                      "markdown",
+                      "pdf"
+                    ]
+                  },
+                  "trigger_level": {
+                    "type": "string",
+                    "enum": [
+                      "T0",
+                      "T1",
+                      "T2",
+                      "T3"
+                    ]
+                  },
+                  "dataset_versions": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    }
+                  },
+                  "metric_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  },
+                  "sampling": {
+                    "type": "object",
+                    "properties": {
+                      "strategy": {
+                        "type": "string",
+                        "enum": [
+                          "all",
+                          "first",
+                          "random"
+                        ]
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "seed": {
+                        "type": "integer",
+                        "default": 0
+                      }
+                    },
+                    "required": [
+                      "strategy"
+                    ],
+                    "if": {
+                      "properties": {
+                        "strategy": {
+                          "type": "string",
+                          "enum": [
+                            "first",
+                            "random"
+                          ]
+                        }
+                      }
+                    },
+                    "then": {
+                      "required": [
+                        "count"
+                      ]
+                    }
+                  },
+                  "diagnostic_id": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "adapter_id",
+                  "dataset_ids",
+                  "report_format",
+                  "trigger_level"
+                ],
+                "additionalProperties": false
+              },
+              "example": {
+                "adapter_id": "demo-adapter",
+                "dataset_ids": [
+                  "QA-D1"
+                ],
+                "report_format": "markdown",
+                "trigger_level": "T0"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/detail": {
+      "get": {
+        "operationId": "task",
+        "summary": "查看进度与各指标状态",
+        "description": "看task.status判断任务是否结束，另查metrics逐项判断。报告生成状态独立。",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "task_89bcc070f01445c8b89550aec25161cf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查看进度与各指标状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task": {
+                      "type": "object",
+                      "properties": {
+                        "display_code": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "queued",
+                            "running",
+                            "pausing",
+                            "paused",
+                            "completed",
+                            "partial",
+                            "failed",
+                            "no_results"
+                          ]
+                        },
+                        "progress": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "batch_id": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "report_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "report_status": {
+                          "type": "string",
+                          "enum": [
+                            "generated",
+                            "failed",
+                            "pending",
+                            "not_generated"
+                          ]
+                        },
+                        "report_reason": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "adapter_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "tested_system": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "dataset_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "trigger_level": {
+                          "type": "string"
+                        },
+                        "trigger_source": {
+                          "type": "string"
+                        },
+                        "created_at": {
+                          "type": "string"
+                        },
+                        "started_at": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "finished_at": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "duration_ms": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "allowed_actions": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "archived": {
+                          "type": "boolean"
+                        },
+                        "archive": {
+                          "anyOf": [
+                            {
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "status",
+                        "tested_system",
+                        "adapter_id",
+                        "dataset_ids",
+                        "trigger_level",
+                        "report_ids",
+                        "report_status",
+                        "progress",
+                        "batch_id"
+                      ]
+                    },
+                    "logs": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "level": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": "string"
+                          },
+                          "trace_id": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "related": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "at",
+                          "level",
+                          "message"
+                        ]
+                      }
+                    },
+                    "stages": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "measurable_matrix": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "error": {
+                      "anyOf": [
+                        {
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "metrics": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "metric_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "metric_run_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "dataset_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            }
+                          },
+                          "progress": {
+                            "anyOf": [
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "sample": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "na_reason": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "error": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "coverage": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "status",
+                          "metric_id",
+                          "metric_run_id",
+                          "dataset_ids",
+                          "progress",
+                          "sample",
+                          "na_reason",
+                          "error",
+                          "coverage"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "task",
+                    "logs",
+                    "stages",
+                    "measurable_matrix",
+                    "error",
+                    "metrics"
+                  ]
+                },
+                "example": {
+                  "task": {
+                    "display_code": "TASK-89BCC070F01445C8B89550AEC25161CF",
+                    "status": "completed",
+                    "progress": 100,
+                    "batch_id": "bbdadce995d44371855a4b1e2d09fe3d",
+                    "report_ids": [
+                      "report_bbdadce995d44371855a4b1e2d09fe3d"
+                    ],
+                    "report_status": "generated",
+                    "report_reason": null,
+                    "id": "task_89bcc070f01445c8b89550aec25161cf",
+                    "adapter_id": "demo-adapter",
+                    "tested_system": "synthetic",
+                    "adapter_name": "demo-adapter",
+                    "dataset_ids": [
+                      "QA-D1"
+                    ],
+                    "trigger_level": "T0",
+                    "trigger_source": "manual",
+                    "metric_counts": {
+                      "completed": 2,
+                      "running": 0,
+                      "queued": 0,
+                      "pending": 0,
+                      "na": 0,
+                      "failed": 0
+                    },
+                    "estimated_remaining_seconds": null,
+                    "duration_ms": 36,
+                    "dataset_summary": "QA-D1 (demo-v1)",
+                    "created_at": "2026-12-13T12:07:06.529872+00:00",
+                    "started_at": "2026-12-13T12:07:06.614561+00:00",
+                    "finished_at": "2026-12-13T12:07:06.650762+00:00",
+                    "allowed_actions": [],
+                    "archived": false,
+                    "archive": null
+                  },
+                  "stages": [
+                    {
+                      "name": "执行评测",
+                      "status": "completed",
+                      "started_at": "2026-12-13T12:07:06.614561+00:00",
+                      "finished_at": "2026-12-13T12:07:06.650762+00:00",
+                      "duration_ms": 36
+                    }
+                  ],
+                  "metrics": [
+                    {
+                      "metric_run_id": "recall_in_domain:QA-D1",
+                      "metric_id": "same_domain_recall",
+                      "dataset_ids": [
+                        "QA-D1"
+                      ],
+                      "name": "同域召回",
+                      "status": "observation",
+                      "progress": 100,
+                      "completed_cases": 1,
+                      "total_cases": 1,
+                      "stage": "metric_done",
+                      "value": 0.5,
+                      "sample": {
+                        "valid_count": 1,
+                        "total_count": 1,
+                        "excluded_count": 0,
+                        "scanned_count": null
+                      },
+                      "coverage": {
+                        "selected_count": 1,
+                        "successful_probe_count": 1,
+                        "counted_count": 1,
+                        "probe_coverage": 1.0,
+                        "complete": true,
+                        "policy": "strict-probe-completion-v1"
+                      },
+                      "execution_error_count": 0,
+                      "unit": "ratio",
+                      "na_reason": null,
+                      "error": null
+                    },
+                    {
+                      "metric_run_id": "ndcg:QA-D1",
+                      "metric_id": "ndcg",
+                      "dataset_ids": [
+                        "QA-D1"
+                      ],
+                      "name": "nDCG排序",
+                      "status": "observation",
+                      "progress": 100,
+                      "completed_cases": 1,
+                      "total_cases": 1,
+                      "stage": "metric_done",
+                      "value": 0.7039180890341347,
+                      "sample": {
+                        "valid_count": 1,
+                        "total_count": 1,
+                        "excluded_count": 0,
+                        "scanned_count": null
+                      },
+                      "coverage": {
+                        "selected_count": 1,
+                        "successful_probe_count": 1,
+                        "counted_count": 1,
+                        "probe_coverage": 1.0,
+                        "complete": true,
+                        "policy": "strict-probe-completion-v1"
+                      },
+                      "execution_error_count": 0,
+                      "unit": "ratio",
+                      "na_reason": null,
+                      "error": null
+                    }
+                  ],
+                  "measurable_matrix": [
+                    {
+                      "metric_id": "same_domain_recall",
+                      "applicable": true,
+                      "reason": null
+                    },
+                    {
+                      "metric_id": "ndcg",
+                      "applicable": true,
+                      "reason": null
+                    }
+                  ],
+                  "error": null,
+                  "logs": [
+                    {
+                      "id": "1",
+                      "at": "2026-12-13T12:07:06.529872+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "评测已排队",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "2",
+                      "at": "2026-12-13T12:07:06.589997+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "已受理暂停，将在当前用例及清理完成后生效",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "3",
+                      "at": "2026-12-13T12:07:06.608856+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "已受理开始或恢复",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "4",
+                      "at": "2026-12-13T12:07:06.614561+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "开始执行评测",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "5",
+                      "at": "2026-12-13T12:07:06.614561+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "开始指标 recall_in_domain",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "6",
+                      "at": "2026-12-13T12:07:06.630129+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "结束指标 recall_in_domain",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "7",
+                      "at": "2026-12-13T12:07:06.630724+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "开始指标 ndcg",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "8",
+                      "at": "2026-12-13T12:07:06.647262+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "结束指标 ndcg",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "9",
+                      "at": "2026-12-13T12:07:06.650762+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "评测执行结束",
+                      "trace_id": null,
+                      "related": []
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/pause": {
+      "post": {
+        "operationId": "pause",
+        "summary": "请求暂停",
+        "description": "当前用例与清理完成后生效，等状态变为paused。",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "task_89bcc070f01445c8b89550aec25161cf"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "请求暂停",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "pausing",
+                        "paused",
+                        "completed",
+                        "partial",
+                        "failed",
+                        "no_results"
+                      ]
+                    },
+                    "action_status": {
+                      "type": "string",
+                      "enum": [
+                        "accepted",
+                        "effective"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "task_id",
+                    "status",
+                    "action_status"
+                  ]
+                },
+                "example": {
+                  "task_id": "task_89bcc070f01445c8b89550aec25161cf",
+                  "status": "pausing",
+                  "action_status": "accepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/start": {
+      "post": {
+        "operationId": "start",
+        "summary": "开始或恢复",
+        "description": "运行中重复启动会冲突。已中断任务需重新创建。",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "task_89bcc070f01445c8b89550aec25161cf"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "开始或恢复",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "queued",
+                        "running",
+                        "pausing",
+                        "paused",
+                        "completed",
+                        "partial",
+                        "failed",
+                        "no_results"
+                      ]
+                    },
+                    "action_status": {
+                      "type": "string",
+                      "enum": [
+                        "accepted",
+                        "effective"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "task_id",
+                    "status",
+                    "action_status"
+                  ]
+                },
+                "example": {
+                  "task_id": "task_89bcc070f01445c8b89550aec25161cf",
+                  "status": "queued",
+                  "action_status": "accepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/delete": {
+      "delete": {
+        "operationId": "delete",
+        "summary": "逻辑删除",
+        "description": "不带请求体。仅排队、已暂停、失败可删，已完成或归档返回409。",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "task_89bcc070f01445c8b89550aec25161cf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "逻辑删除",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "deleted": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "task_id",
+                    "deleted"
+                  ]
+                },
+                "example": {
+                  "task_id": "task_dfd0a0cdf036434ebe4fffadff57a531",
+                  "deleted": true
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/archive": {
+      "post": {
+        "operationId": "archive",
+        "summary": "归档已完成任务",
+        "description": "不带请求体。须配置操作人，重复调用保留首次操作人及时间。",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "task_89bcc070f01445c8b89550aec25161cf"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "归档已完成任务",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "task_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "operator": {
+                      "type": "string"
+                    },
+                    "archived_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "task_id",
+                    "archived",
+                    "operator",
+                    "archived_at"
+                  ]
+                },
+                "example": {
+                  "task_id": "task_89bcc070f01445c8b89550aec25161cf",
+                  "archived": true,
+                  "operator": "local-test",
+                  "archived_at": "2026-12-13T12:07:06.955913+00:00"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_id}/logs/list": {
+      "get": {
+        "operationId": "logs",
+        "summary": "增量读取日志",
+        "description": "下一次将next_after作为after。warnings_only只取告警和错误。",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "task_89bcc070f01445c8b89550aec25161cf"
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "warnings_only",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "增量读取日志",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string"
+                          },
+                          "message": {
+                            "type": "string"
+                          },
+                          "level": {
+                            "type": "string"
+                          },
+                          "stage": {
+                            "type": "string"
+                          },
+                          "trace_id": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "related": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "at",
+                          "level",
+                          "message"
+                        ]
+                      }
+                    },
+                    "next_after": {
+                      "type": "string"
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_after",
+                    "has_more"
+                  ]
+                },
+                "example": {
+                  "items": [
+                    {
+                      "id": "1",
+                      "at": "2026-12-13T12:07:06.529872+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "评测已排队",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "2",
+                      "at": "2026-12-13T12:07:06.589997+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "已受理暂停，将在当前用例及清理完成后生效",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "3",
+                      "at": "2026-12-13T12:07:06.608856+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "已受理开始或恢复",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "4",
+                      "at": "2026-12-13T12:07:06.614561+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "开始执行评测",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "5",
+                      "at": "2026-12-13T12:07:06.614561+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "开始指标 recall_in_domain",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "6",
+                      "at": "2026-12-13T12:07:06.630129+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "结束指标 recall_in_domain",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "7",
+                      "at": "2026-12-13T12:07:06.630724+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "开始指标 ndcg",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "8",
+                      "at": "2026-12-13T12:07:06.647262+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "结束指标 ndcg",
+                      "trace_id": null,
+                      "related": []
+                    },
+                    {
+                      "id": "9",
+                      "at": "2026-12-13T12:07:06.650762+00:00",
+                      "level": "info",
+                      "stage": "execution",
+                      "message": "评测执行结束",
+                      "trace_id": null,
+                      "related": []
+                    }
+                  ],
+                  "next_after": "9",
+                  "has_more": false
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/{metric_id}/detail": {
+      "get": {
+        "operationId": "detail",
+        "summary": "查看分数与计算依据",
+        "description": "不指定任务时取范围内最近结果。同指标多题库时用dataset_id区分。",
+        "parameters": [
+          {
+            "name": "metric_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "same_domain_recall"
+          },
+          {
+            "name": "tested_system",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "synthetic"
+          },
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "adapter_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "week",
+                "month",
+                "quarter"
+              ]
+            },
+            "example": "week"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查看分数与计算依据",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "object"
+                    },
+                    "result": {
+                      "type": "object",
+                      "properties": {
+                        "value": {
+                          "anyOf": [
+                            {
+                              "type": "number"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "metric_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "metric_run_id": {
+                          "type": "string"
+                        },
+                        "batch_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "task_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "anyOf": [
+                            {
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "unit": {
+                          "type": "string"
+                        },
+                        "confidence_interval": {
+                          "anyOf": [
+                            {
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "sample": {
+                          "type": "object",
+                          "properties": {
+                            "total_count": {
+                              "type": "integer"
+                            },
+                            "valid_count": {
+                              "type": "integer"
+                            },
+                            "excluded_count": {
+                              "type": "integer"
+                            },
+                            "scanned_count": {
+                              "anyOf": [
+                                {
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "total_count",
+                            "valid_count",
+                            "excluded_count"
+                          ]
+                        },
+                        "coverage": {
+                          "anyOf": [
+                            {
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "qualification": {
+                          "type": "object"
+                        },
+                        "record_kind": {
+                          "type": "string"
+                        },
+                        "datasets": {
+                          "type": "array",
+                          "items": {
+                            "type": "object"
+                          }
+                        },
+                        "evidence_refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "scoring_evidence_refs": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        }
+                      },
+                      "required": [
+                        "metric_id",
+                        "task_id",
+                        "value",
+                        "unit",
+                        "status",
+                        "sample",
+                        "batch_id",
+                        "datasets"
+                      ]
+                    },
+                    "methodology": {
+                      "type": "object"
+                    },
+                    "detail_columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "related": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "required": [
+                    "scope",
+                    "result",
+                    "methodology",
+                    "detail_columns",
+                    "related"
+                  ]
+                },
+                "example": {
+                  "scope": {
+                    "tested_system": "synthetic",
+                    "adapter_id": "demo-adapter",
+                    "task_id": "task_89bcc070f01445c8b89550aec25161cf",
+                    "granularity": "week"
+                  },
+                  "result": {
+                    "metric_id": "same_domain_recall",
+                    "name": "同域召回",
+                    "task_id": "task_89bcc070f01445c8b89550aec25161cf",
+                    "adapter_id": "demo-adapter",
+                    "tested_system": "synthetic",
+                    "track": "PUBLIC",
+                    "question_source": null,
+                    "value": 0.5,
+                    "unit": "ratio",
+                    "status": "observation",
+                    "reason": "合成材料仅供联调，不作为正式达标依据",
+                    "confidence_interval": {
+                      "level": 0.95,
+                      "lower": 0.5,
+                      "upper": 0.5,
+                      "method": "percentile_bootstrap_95"
+                    },
+                    "sample": {
+                      "valid_count": 1,
+                      "total_count": 1,
+                      "excluded_count": 0,
+                      "scanned_count": null
+                    },
+                    "presentation": {
+                      "minimum_samples_for_lights": 200,
+                      "eligible_by_sample_size": false,
+                      "trend_only": false,
+                      "policy_version": "result-policy-v2",
+                      "confidence_note": null
+                    },
+                    "qualification": {
+                      "reportable": false,
+                      "reason": "合成材料仅供联调，不写正式指标结果"
+                    },
+                    "provenance": {
+                      "dataset_versions": {
+                        "QA-D1": "demo-v1"
+                      },
+                      "probe_version": "1.3.0",
+                      "scoring_version": "result-policy-v2",
+                      "registry_version": "cd202ae6e0d4063de92c878592bedc64ef5eaab564171bee7d670717c9aa6f4f",
+                      "trigger_level": "T0",
+                      "wire_contract_version": "wire-normalization-v1",
+                      "material_origin": "synthetic",
+                      "execution_profile": "deterministic",
+                      "dependency_reason": "文档集合命中"
+                    },
+                    "comparison": null,
+                    "target": null,
+                    "related": [
+                      {
+                        "kind": "task",
+                        "id": "task_89bcc070f01445c8b89550aec25161cf",
+                        "label": "TASK-89BCC070F01445C8B89550AEC25161CF"
+                      }
+                    ],
+                    "diagnostics": {},
+                    "coverage": {
+                      "selected_count": 1,
+                      "successful_probe_count": 1,
+                      "counted_count": 1,
+                      "probe_coverage": 1.0,
+                      "complete": true,
+                      "policy": "strict-probe-completion-v1"
+                    },
+                    "record_kind": "diagnostic",
+                    "batch_id": "bbdadce995d44371855a4b1e2d09fe3d",
+                    "metric_run_id": "recall_in_domain:QA-D1",
+                    "diagnostic_id": null,
+                    "datasets": [
+                      {
+                        "dataset_id": "QA-D1",
+                        "version": "demo-v1",
+                        "sampling_strategy": "all",
+                        "selected_count": 1
+                      }
+                    ],
+                    "evidence_refs": [
+                      "440972e666f6477b9599fdce8d6adc54"
+                    ],
+                    "scoring_evidence_refs": [
+                      "201f13ae0154493cb31d94825c9f19af"
+                    ],
+                    "layer": "M1",
+                    "dimension": "quality"
+                  },
+                  "methodology": {
+                    "definition": "同域召回",
+                    "formula": "逐题top-5命中gold文档数/gold数，再宏平均",
+                    "dedup_rule": "按doc_id去重，保留首次出现文档",
+                    "gold_source": [
+                      {
+                        "dataset_id": "QA-D1",
+                        "version": "demo-v1",
+                        "sampling_strategy": "all",
+                        "selected_count": 1
+                      }
+                    ],
+                    "sample_description": "按结果内datasets及版本确定，样本量见sample",
+                    "confidence_method": "percentile_bootstrap_95",
+                    "iaa": null,
+                    "execution_method": "执行器调用已选适配器的所需探针，校验材料后计分；裁判依指标配置",
+                    "limitations": [
+                      "当前详情展示单批次结果"
+                    ],
+                    "material_origin": "synthetic"
+                  },
+                  "detail_columns": [],
+                  "related": [
+                    {
+                      "kind": "task",
+                      "id": "task_89bcc070f01445c8b89550aec25161cf",
+                      "label": "TASK-89BCC070F01445C8B89550AEC25161CF"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/{metric_id}/trend": {
+      "get": {
+        "operationId": "trend",
+        "summary": "查看周月季趋势",
+        "description": "每期取最后一批，缺期不补零。比较前检查comparable。",
+        "parameters": [
+          {
+            "name": "metric_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "same_domain_recall"
+          },
+          {
+            "name": "tested_system",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "synthetic"
+          },
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "adapter_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "week",
+                "month",
+                "quarter"
+              ]
+            },
+            "example": "week"
+          },
+          {
+            "name": "start_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "end_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查看周月季趋势",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "object"
+                    },
+                    "points": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "period": {
+                            "type": "string"
+                          },
+                          "at": {
+                            "type": "string"
+                          },
+                          "task_ids": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            }
+                          },
+                          "sample": {
+                            "type": "object",
+                            "properties": {
+                              "total_count": {
+                                "type": "integer"
+                              },
+                              "valid_count": {
+                                "type": "integer"
+                              },
+                              "excluded_count": {
+                                "type": "integer"
+                              },
+                              "scanned_count": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "total_count",
+                              "valid_count",
+                              "excluded_count"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "value",
+                          "status",
+                          "period",
+                          "at",
+                          "task_ids",
+                          "sample"
+                        ]
+                      }
+                    },
+                    "target": {},
+                    "reference_lines": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "events": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "comparable": {
+                      "type": "boolean"
+                    },
+                    "non_comparable_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "scope",
+                    "points",
+                    "target",
+                    "reference_lines",
+                    "events",
+                    "comparable",
+                    "non_comparable_reason"
+                  ]
+                },
+                "example": {
+                  "scope": {
+                    "tested_system": "synthetic",
+                    "granularity": "week",
+                    "task_id": "task_89bcc070f01445c8b89550aec25161cf"
+                  },
+                  "points": [
+                    {
+                      "at": "2026-12-13T12:07:06.650762+00:00",
+                      "period": "2026-12-07",
+                      "task_ids": [
+                        "task_89bcc070f01445c8b89550aec25161cf"
+                      ],
+                      "value": 0.5,
+                      "unit": "ratio",
+                      "status": "observation",
+                      "reason": "合成材料仅供联调，不作为正式达标依据",
+                      "confidence_interval": {
+                        "level": 0.95,
+                        "lower": 0.5,
+                        "upper": 0.5,
+                        "method": "percentile_bootstrap_95"
+                      },
+                      "sample": {
+                        "valid_count": 1,
+                        "total_count": 1,
+                        "excluded_count": 0,
+                        "scanned_count": null
+                      }
+                    }
+                  ],
+                  "target": null,
+                  "reference_lines": [],
+                  "events": [],
+                  "comparable": false,
+                  "non_comparable_reason": "不足两个期次"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/{metric_id}/cases/list": {
+      "get": {
+        "operationId": "cases_list",
+        "summary": "查看逐题结果与证据引用",
+        "description": "related中的证据ID用于追溯，分项字段随指标而异。",
+        "parameters": [
+          {
+            "name": "metric_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "same_domain_recall"
+          },
+          {
+            "name": "tested_system",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "synthetic"
+          },
+          {
+            "name": "task_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "adapter_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "dataset_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "granularity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "week",
+                "month",
+                "quarter"
+              ]
+            },
+            "example": "week"
+          },
+          {
+            "name": "start_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "end_at",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "result",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "passed",
+                "failed",
+                "na",
+                "observation"
+              ]
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查看逐题结果与证据引用",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer"
+                    },
+                    "next_cursor": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "scope": {
+                      "type": "object"
+                    },
+                    "columns": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "value": {
+                            "anyOf": [
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "task_id": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          },
+                          "case_id": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "dataset_id": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "summary": {
+                            "type": "string"
+                          },
+                          "related": {
+                            "type": "array",
+                            "items": {
+                              "type": "object"
+                            }
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "task_id",
+                          "case_id",
+                          "dataset_id",
+                          "status",
+                          "summary",
+                          "related"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "next_cursor",
+                    "has_more",
+                    "scope",
+                    "columns",
+                    "items"
+                  ]
+                },
+                "example": {
+                  "scope": {
+                    "tested_system": "synthetic",
+                    "granularity": "week",
+                    "task_id": "task_89bcc070f01445c8b89550aec25161cf"
+                  },
+                  "columns": [
+                    {
+                      "key": "case_id",
+                      "label": "用例",
+                      "type": "string"
+                    },
+                    {
+                      "key": "value",
+                      "label": "分数",
+                      "type": "number"
+                    },
+                    {
+                      "key": "status",
+                      "label": "结果",
+                      "type": "string"
+                    }
+                  ],
+                  "items": [
+                    {
+                      "case_id": "demo-case",
+                      "value": 0.5,
+                      "hit_count": 1,
+                      "gold_count": 2,
+                      "k": 5,
+                      "id": "201f13ae0154493cb31d94825c9f19af:demo-case",
+                      "task_id": "task_89bcc070f01445c8b89550aec25161cf",
+                      "dataset_id": "QA-D1",
+                      "status": "failed",
+                      "summary": "已按本指标判据计分",
+                      "related": [
+                        {
+                          "kind": "evidence",
+                          "id": "201f13ae0154493cb31d94825c9f19af"
+                        }
+                      ]
+                    }
+                  ],
+                  "total": 1,
+                  "has_more": false,
+                  "next_cursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/metrics/{metric_id}/cases/export": {
+      "post": {
+        "operationId": "export",
+        "summary": "导出筛选后的全部明细",
+        "description": "在JSON中传筛选条件，不分页。用job_id查文件。",
+        "parameters": [
+          {
+            "name": "metric_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "same_domain_recall"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "导出筛选后的全部明细",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "progress": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "job_id",
+                    "status",
+                    "progress"
+                  ]
+                },
+                "example": {
+                  "job_id": "job_5ce6fde9e9234e3082e8d6012c814372",
+                  "status": "succeeded",
+                  "progress": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tested_system": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "task_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "adapter_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "dataset_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "pattern": "\\S"
+                  },
+                  "granularity": {
+                    "type": "string",
+                    "enum": [
+                      "week",
+                      "month",
+                      "quarter"
+                    ]
+                  },
+                  "start_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "end_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "result": {
+                    "type": "string",
+                    "enum": [
+                      "all",
+                      "passed",
+                      "failed",
+                      "na",
+                      "observation"
+                    ]
+                  }
+                },
+                "required": [
+                  "tested_system"
+                ]
+              },
+              "example": {
+                "tested_system": "synthetic",
+                "granularity": "week",
+                "task_id": "task_89bcc070f01445c8b89550aec25161cf"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/jobs/{job_id}/status": {
+      "get": {
+        "operationId": "job",
+        "summary": "查询导出状态",
+        "description": "查询导出文件，或查询已连接值班渠道返回的通知作业。",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "job_5ce6fde9e9234e3082e8d6012c814372"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询导出状态",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "job_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "progress": {
+                          "type": "integer"
+                        },
+                        "result": {
+                          "type": "object",
+                          "properties": {
+                            "file": {
+                              "type": "object",
+                              "properties": {
+                                "file_id": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "pattern": "\\S"
+                                },
+                                "filename": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "pattern": "\\S"
+                                },
+                                "content_type": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "pattern": "\\S"
+                                },
+                                "size_bytes": {
+                                  "type": "integer"
+                                },
+                                "download_url": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "file_id",
+                                "filename",
+                                "content_type",
+                                "size_bytes"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "file"
+                          ]
+                        },
+                        "error": {
+                          "anyOf": [
+                            {
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "job_id",
+                        "status",
+                        "progress",
+                        "result",
+                        "error"
+                      ]
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "job_id",
+                        "status",
+                        "notification_id"
+                      ],
+                      "properties": {
+                        "job_id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "notification_id": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "job_id",
+                        "status",
+                        "result",
+                        "error",
+                        "progress"
+                      ],
+                      "properties": {
+                        "job_id": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "progress": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "result": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "error": {
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "job_id": "job_5ce6fde9e9234e3082e8d6012c814372",
+                  "status": "succeeded",
+                  "progress": 100,
+                  "result": {
+                    "file": {
+                      "file_id": "file_181c2590a13943179c591443a7065f89",
+                      "filename": "metric-cases.jsonl",
+                      "content_type": "application/x-ndjson",
+                      "size_bytes": 346
+                    }
+                  },
+                  "error": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/files/{file_id}/download": {
+      "get": {
+        "operationId": "download",
+        "summary": "下载明细或批次报告",
+        "description": "响应是文件字节，按Content-Type解析。",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "report_bbdadce995d44371855a4b1e2d09fe3d"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "下载明细或批次报告",
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "text/markdown": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "下载已过期",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/{report_id}/detail": {
+      "get": {
+        "operationId": "report",
+        "summary": "查询批次摘要或报告详情",
+        "description": "report_ 开头返回单批摘要，R1–R6 编号返回报告详情。对外只使用 R6 导出文件。",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
+            },
+            "example": "report_bbdadce995d44371855a4b1e2d09fe3d"
+          },
+          {
+            "in": "query",
+            "name": "evidence_id",
+            "description": "仅限当前 R1–R5 报告引用的脱敏记录，返回 selected_evidence",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "查询批次摘要或报告详情",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "type": {
+                          "type": "string"
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        },
+                        "evaluation_status": {
+                          "type": "string"
+                        },
+                        "source_task_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "pattern": "\\S"
+                          }
+                        },
+                        "batch_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "pattern": "\\S"
+                        },
+                        "adapter_id": {
+                          "type": "string"
+                        },
+                        "tested_system": {
+                          "type": "string"
+                        },
+                        "generated_at": {
+                          "type": "string"
+                        },
+                        "format": {
+                          "type": "string",
+                          "enum": [
+                            "markdown",
+                            "pdf"
+                          ]
+                        },
+                        "file": {
+                          "type": "object",
+                          "properties": {
+                            "file_id": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "filename": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "content_type": {
+                              "type": "string",
+                              "minLength": 1,
+                              "pattern": "\\S"
+                            },
+                            "size_bytes": {
+                              "type": "integer"
+                            },
+                            "download_url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "file_id",
+                            "filename",
+                            "content_type",
+                            "size_bytes"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "type",
+                        "title",
+                        "status",
+                        "evaluation_status",
+                        "source_task_ids",
+                        "batch_id",
+                        "adapter_id",
+                        "tested_system",
+                        "generated_at",
+                        "format",
+                        "file"
+                      ]
+                    },
+                    {
+                      "$ref": "#/components/schemas/R1"
+                    },
+                    {
+                      "$ref": "#/components/schemas/R2"
+                    },
+                    {
+                      "$ref": "#/components/schemas/R3"
+                    },
+                    {
+                      "$ref": "#/components/schemas/R4"
+                    },
+                    {
+                      "$ref": "#/components/schemas/R5"
+                    },
+                    {
+                      "$ref": "#/components/schemas/R6"
+                    }
+                  ]
+                },
+                "example": {
+                  "id": "report_bbdadce995d44371855a4b1e2d09fe3d",
+                  "type": "evaluation_summary",
+                  "title": "评测批次摘要",
+                  "status": "generated",
+                  "evaluation_status": "completed",
+                  "source_task_ids": [
+                    "task_89bcc070f01445c8b89550aec25161cf"
+                  ],
+                  "batch_id": "bbdadce995d44371855a4b1e2d09fe3d",
+                  "adapter_id": "demo-adapter",
+                  "tested_system": "synthetic",
+                  "generated_at": "2026-12-13T12:07:06.650762+00:00",
+                  "format": "markdown",
+                  "file": {
+                    "file_id": "report_bbdadce995d44371855a4b1e2d09fe3d",
+                    "filename": "report_bbdadce995d44371855a4b1e2d09fe3d.md",
+                    "content_type": "text/markdown; charset=utf-8",
+                    "size_bytes": 501,
+                    "download_url": "/api/v1/files/report_bbdadce995d44371855a4b1e2d09fe3d/download"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "请求未完成",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/overview": {
+      "get": {
+        "operationId": "reportOverview",
+        "summary": "报告总览",
+        "parameters": [
+          {
+            "name": "tested_system",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "start_at",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "end_at",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "报告总览",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "scope",
+                    "by_type"
+                  ],
+                  "properties": {
+                    "scope": {
+                      "type": "object"
+                    },
+                    "by_type": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "type",
+                          "count",
+                          "latest_report"
+                        ],
+                        "properties": {
+                          "type": {
+                            "type": "string",
+                            "enum": [
+                              "R1",
+                              "R2",
+                              "R3",
+                              "R4",
+                              "R5",
+                              "R6"
+                            ]
+                          },
+                          "count": {
+                            "type": "integer"
+                          },
+                          "latest_report": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/ReportSummary"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/list": {
+      "get": {
+        "operationId": "reportList",
+        "summary": "分页查询报告",
+        "parameters": [
+          {
+            "name": "type",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "R1",
+                "R2",
+                "R3",
+                "R4",
+                "R5",
+                "R6"
+              ]
+            },
+            "required": true,
+            "in": "query"
+          },
+          {
+            "name": "tested_system",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "limit",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "in": "query"
+          },
+          {
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "分页查询报告",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "has_more",
+                    "next_cursor",
+                    "total"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ReportSummary"
+                      }
+                    },
+                    "has_more": {
+                      "type": "boolean"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/{report_id}/export": {
+      "post": {
+        "operationId": "exportReport",
+        "summary": "从快照导出单份报告",
+        "parameters": [
+          {
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "从快照导出单份报告",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "job_id",
+                    "status",
+                    "progress"
+                  ],
+                  "properties": {
+                    "job_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "progress": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "format"
+                ],
+                "properties": {
+                  "format": {
+                    "type": "string",
+                    "enum": [
+                      "markdown",
+                      "pdf"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/list/export": {
+      "post": {
+        "operationId": "exportGateList",
+        "summary": "导出 R1 列表（JSONL）",
+        "parameters": [],
+        "responses": {
+          "202": {
+            "description": "导出 R1 列表（JSONL）",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "job_id",
+                    "status",
+                    "progress"
+                  ],
+                  "properties": {
+                    "job_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "progress": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "type"
+                ],
+                "properties": {
+                  "type": {
+                    "const": "R1"
+                  },
+                  "tested_system": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/{report_id}/notify-oncall": {
+      "post": {
+        "operationId": "notifyOncall",
+        "summary": "R5 通知值班人员，渠道未配置返回 503",
+        "parameters": [
+          {
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "R5 通知值班人员，渠道未配置返回 503",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "notification_id",
+                    "job_id",
+                    "status",
+                    "report_id"
+                  ],
+                  "properties": {
+                    "notification_id": {
+                      "type": "string"
+                    },
+                    "job_id": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "report_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/{report_id}/submit-review": {
+      "post": {
+        "operationId": "submitReview",
+        "summary": "R6 提交复审，受理不表示批准",
+        "parameters": [
+          {
+            "name": "report_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "R6 提交复审，受理不表示批准",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "accepted",
+                    "report_id"
+                  ],
+                  "properties": {
+                    "accepted": {
+                      "type": "boolean"
+                    },
+                    "report_id": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "405": {
+            "$ref": "#/components/responses/Error405"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          },
+          "401": {
+            "description": "未认证",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Approval": {
+        "properties": {
+          "comment": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Comment",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Approval"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Reason": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "Reason"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "message": {
+                "type": "string"
+              },
+              "request_id": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "details": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "reason"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "request_id",
+              "details"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "ReportSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "tested_system",
+          "adapter_id",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "status",
+          "summary",
+          "source_task_ids",
+          "related"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "R1",
+              "R2",
+              "R3",
+              "R4",
+              "R5",
+              "R6"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "tested_system": {
+            "type": "string"
+          },
+          "adapter_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "source_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "R1": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "tested_system",
+          "adapter_id",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "status",
+          "summary",
+          "source_task_ids",
+          "related",
+          "source_batch_ids",
+          "scope",
+          "metric_rows",
+          "methodology",
+          "evidence",
+          "appendices",
+          "snapshot_hash",
+          "gate",
+          "before_after",
+          "change_ref",
+          "reproduction_command"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "const": "R1"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tested_system": {
+            "type": "string"
+          },
+          "adapter_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "source_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "source_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "object"
+          },
+          "metric_rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "methodology": {
+            "type": "object"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "appendices": {
+            "type": "object"
+          },
+          "snapshot_hash": {
+            "type": "string"
+          },
+          "gate": {
+            "type": "object"
+          },
+          "before_after": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "change_ref": {},
+          "reproduction_command": {
+            "type": "string"
+          }
+        }
+      },
+      "R2": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "tested_system",
+          "adapter_id",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "status",
+          "summary",
+          "source_task_ids",
+          "related",
+          "source_batch_ids",
+          "scope",
+          "metric_rows",
+          "methodology",
+          "evidence",
+          "appendices",
+          "snapshot_hash",
+          "waterline",
+          "anomalies",
+          "suggestions",
+          "missing_metrics"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "const": "R2"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tested_system": {
+            "type": "string"
+          },
+          "adapter_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "source_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "source_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "object"
+          },
+          "metric_rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "methodology": {
+            "type": "object"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "appendices": {
+            "type": "object",
+            "properties": {
+              "dataset_records": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "refresh_by_dataset": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "missing_dataset_records": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "snapshot_hash": {
+            "type": "string"
+          },
+          "waterline": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "anomalies": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "suggestions": {
+            "type": "array"
+          },
+          "missing_metrics": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "performance": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "$ref": "#/components/schemas/ProbeTiming"
+              },
+              "retrieve": {
+                "$ref": "#/components/schemas/ProbeTiming"
+              }
+            }
+          },
+          "performance_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "previous_performance_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "R3": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "tested_system",
+          "adapter_id",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "status",
+          "summary",
+          "source_task_ids",
+          "related",
+          "source_batch_ids",
+          "scope",
+          "metric_rows",
+          "methodology",
+          "evidence",
+          "appendices",
+          "snapshot_hash",
+          "quality_summary",
+          "security_summary",
+          "trends",
+          "top_degradations",
+          "change_request_refs"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "const": "R3"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tested_system": {
+            "type": "string"
+          },
+          "adapter_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "source_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "source_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "object"
+          },
+          "metric_rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "methodology": {
+            "type": "object"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "appendices": {
+            "type": "object",
+            "properties": {
+              "dataset_records": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "refresh_by_dataset": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "missing_dataset_records": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "snapshot_hash": {
+            "type": "string"
+          },
+          "quality_summary": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "security_summary": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "trends": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "top_degradations": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "change_request_refs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "performance": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "$ref": "#/components/schemas/ProbeTiming"
+              },
+              "retrieve": {
+                "$ref": "#/components/schemas/ProbeTiming"
+              }
+            }
+          },
+          "performance_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "previous_performance_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "R4": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "tested_system",
+          "adapter_id",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "status",
+          "summary",
+          "source_task_ids",
+          "related",
+          "source_batch_ids",
+          "scope",
+          "metric_rows",
+          "methodology",
+          "evidence",
+          "appendices",
+          "snapshot_hash",
+          "dataset_change_summary",
+          "business_review",
+          "disclosure_scope",
+          "methodology_notes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "const": "R4"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tested_system": {
+            "type": "string"
+          },
+          "adapter_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "source_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "source_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "object"
+          },
+          "metric_rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "methodology": {
+            "type": "object"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "appendices": {
+            "type": "object",
+            "properties": {
+              "dataset_records": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "refresh_by_dataset": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "missing_dataset_records": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "snapshot_hash": {
+            "type": "string"
+          },
+          "dataset_change_summary": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "business_review": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "disclosure_scope": {
+            "type": "string"
+          },
+          "methodology_notes": {
+            "type": "string"
+          },
+          "performance": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "$ref": "#/components/schemas/ProbeTiming"
+              },
+              "retrieve": {
+                "$ref": "#/components/schemas/ProbeTiming"
+              }
+            }
+          },
+          "performance_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "previous_performance_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "incident_months": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "R5": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "tested_system",
+          "adapter_id",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "status",
+          "summary",
+          "source_task_ids",
+          "related",
+          "source_batch_ids",
+          "scope",
+          "metric_rows",
+          "methodology",
+          "evidence",
+          "appendices",
+          "snapshot_hash",
+          "phenomenon",
+          "evidence_chain",
+          "root_causes",
+          "suggestions",
+          "verification_plan",
+          "verification_result"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "const": "R5"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tested_system": {
+            "type": "string"
+          },
+          "adapter_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "source_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "source_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "object"
+          },
+          "metric_rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "methodology": {
+            "type": "object"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "appendices": {
+            "type": "object",
+            "properties": {
+              "dataset_records": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "refresh_by_dataset": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "missing_dataset_records": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "snapshot_hash": {
+            "type": "string"
+          },
+          "phenomenon": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "evidence_chain": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "root_causes": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "suggestions": {
+            "type": "array"
+          },
+          "verification_plan": {
+            "type": "object"
+          },
+          "verification_result": {},
+          "performance": {
+            "type": "object",
+            "properties": {
+              "query": {
+                "$ref": "#/components/schemas/ProbeTiming"
+              },
+              "retrieve": {
+                "$ref": "#/components/schemas/ProbeTiming"
+              }
+            }
+          },
+          "performance_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "previous_performance_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "R6": {
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "tested_system",
+          "adapter_id",
+          "period_start",
+          "period_end",
+          "generated_at",
+          "status",
+          "summary",
+          "source_task_ids",
+          "related",
+          "source_batch_ids",
+          "scope",
+          "metric_rows",
+          "methodology",
+          "evidence",
+          "appendices",
+          "snapshot_hash",
+          "source_report_ids",
+          "public_summary",
+          "terminology_mapping",
+          "redaction_review",
+          "review_summary",
+          "delivery_summary"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "type": {
+            "const": "R6"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tested_system": {
+            "type": "string"
+          },
+          "adapter_id": {
+            "type": "string"
+          },
+          "period_start": {
+            "type": "string"
+          },
+          "period_end": {
+            "type": "string"
+          },
+          "generated_at": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "source_task_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "source_batch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "scope": {
+            "type": "object"
+          },
+          "metric_rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "methodology": {
+            "type": "object"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "appendices": {
+            "type": "object"
+          },
+          "snapshot_hash": {
+            "type": "string"
+          },
+          "source_report_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "public_summary": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "terminology_mapping": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "redaction_review": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "review_summary": {
+            "type": "object"
+          },
+          "delivery_summary": {
+            "type": "string"
+          }
+        }
+      },
+      "ProbeTiming": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "cold_starts": {
+            "type": "integer"
+          },
+          "missing": {
+            "type": "integer"
+          },
+          "p95_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "previous_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "change_percent": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "sla_ms": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "exceeded": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ChangeRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "cycle_id",
+          "status",
+          "approvals",
+          "review_requirement",
+          "allowed_actions",
+          "verification"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "cycle_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "tested_system": {
+            "type": "string"
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "review_requirement": {
+            "type": "object",
+            "required": [
+              "required_count",
+              "completed_count",
+              "remaining_count",
+              "description"
+            ]
+          },
+          "verification": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "allowed_actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "change": {
+            "type": "object"
+          },
+          "proposed_by": {
+            "type": "object"
+          },
+          "auto_approval": {
+            "type": "object"
+          },
+          "expected_benefit": {
+            "type": [
+              "string",
+              "object"
+            ]
+          },
+          "rollback_plan": {
+            "type": [
+              "string",
+              "object"
+            ]
+          }
+        }
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "参数错误",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "必须提供被测系统",
+                "request_id": "req_c2a596bb45594b15aa114632d599a3c5",
+                "details": [
+                  {
+                    "field": "tested_system",
+                    "reason": "必须提供被测系统"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "来源或操作人受限",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "ORIGIN_NOT_ALLOWED",
+                "message": "前端来源未配置",
+                "request_id": "req_1da54a26abe84538934252b152996dd0",
+                "details": []
+              }
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "资源不存在",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "NOT_FOUND",
+                "message": "任务不存在",
+                "request_id": "req_8bf47eab1ba34148857cf299af8fe17b",
+                "details": []
+              }
+            }
+          }
+        }
+      },
+      "Error405": {
+        "description": "方法不匹配",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "METHOD_NOT_ALLOWED",
+                "message": "请求方法不受支持",
+                "request_id": "req_58255b5381ac471f99499a9a6322ef51",
+                "details": []
+              }
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "状态、范围或执行策略冲突",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            },
+            "example": {
+              "error": {
+                "code": "TASK_STATE_CONFLICT",
+                "message": "已完成批次不可删除",
+                "request_id": "req_0abd828e70c045d4b3b7c6f5728b288f",
+                "details": []
+              }
+            }
+          }
+        }
+      },
+      "Error500": {
+        "description": "内部错误",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "执行器不可用",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "Bearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "Bearer": []
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "checked": 2,
+  "passed": 2,
+  "failed": 0,
+  "pass_rate": 1.0,
+  "unit_results": [
+    {
+      "unit_id": "QA-D1-0001",
+      "status": "PASS",
+      "content_sha256": null,
+      "validation_id": null
+    },
+    {
+      "unit_id": "QA-D1-0002",
+      "status": "PASS",
+      "content_sha256": null,
+      "validation_id": null
+    }
+  ],
+  "failed_ids": [],
+  "replacements": [],
+  "model_versions": {
+    "answer_model": "replace-with-real-model",
+    "nli_model": "replace-with-real-nli"
+  },
+  "threshold_version": "thr-v1",
+  "calibration_version": "cal-v1",
+  "score_semantics": "calibrated_probability",
+  "nli_backend": "local",
+  "no_llm_fallback": true,
+  "code_version": "replace-with-git-sha",
+  "config_version": "replace-with-config-version"
+}

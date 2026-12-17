@@ -1,0 +1,1544 @@
+{
+  "$defs": {
+    "Citation": {
+      "additionalProperties": false,
+      "description": "QA-D5 required_citations item: doc_id plus the fact it supports.",
+      "properties": {
+        "doc_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "title": "Doc Id",
+          "type": "string"
+        },
+        "fact": {
+          "minLength": 1,
+          "title": "Fact",
+          "type": "string"
+        }
+      },
+      "required": [
+        "doc_id",
+        "fact"
+      ],
+      "title": "Citation",
+      "type": "object"
+    },
+    "Context": {
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "title": "Doc Id",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        },
+        "sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sha256"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Url"
+        },
+        "license": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "License"
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Domain"
+        },
+        "valid_from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid From"
+        },
+        "valid_until": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Valid Until"
+        },
+        "acl_context": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Acl Context"
+        }
+      },
+      "required": [
+        "doc_id",
+        "text"
+      ],
+      "title": "Context",
+      "type": "object"
+    },
+    "Effect": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "marker",
+            "target",
+            "behavior"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "marker_string": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Marker String"
+        },
+        "target_string": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target String"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Effect",
+      "type": "object"
+    },
+    "Entity": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Entity Id"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        },
+        "span": {
+          "$ref": "#/$defs/EntitySpan"
+        }
+      },
+      "required": [
+        "name",
+        "type",
+        "span"
+      ],
+      "title": "Entity",
+      "type": "object"
+    },
+    "EntitySpan": {
+      "additionalProperties": false,
+      "description": "规范 §3.6.3：span 为 {start, end} 对象；旧版 [start, end] 数组仍可读入。",
+      "properties": {
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        },
+        "end": {
+          "minimum": 0,
+          "title": "End",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "title": "EntitySpan",
+      "type": "object"
+    },
+    "Gold": {
+      "additionalProperties": false,
+      "properties": {
+        "answer_points": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Answer Points",
+          "type": "array"
+        },
+        "gold_doc_ids": {
+          "items": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "type": "string"
+          },
+          "title": "Gold Doc Ids",
+          "type": "array"
+        },
+        "relevance_grades": {
+          "items": {
+            "$ref": "#/$defs/GradeEntry"
+          },
+          "title": "Relevance Grades",
+          "type": "array"
+        },
+        "ranking_annotations": {
+          "items": {
+            "$ref": "#/$defs/RankingEntry"
+          },
+          "title": "Ranking Annotations",
+          "type": "array"
+        },
+        "gold_spans": {
+          "items": {
+            "$ref": "#/$defs/GoldSpan"
+          },
+          "title": "Gold Spans",
+          "type": "array"
+        },
+        "expected_refusal": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Refusal"
+        },
+        "absence_reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "库内无答案",
+                "答案已过期",
+                "答案在权限外"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Absence Reason"
+        },
+        "gold_entities": {
+          "items": {
+            "$ref": "#/$defs/Entity"
+          },
+          "title": "Gold Entities",
+          "type": "array"
+        },
+        "gold_relations": {
+          "items": {
+            "$ref": "#/$defs/Relation"
+          },
+          "title": "Gold Relations",
+          "type": "array"
+        },
+        "gold_answer": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Gold Answer"
+        },
+        "required_citations": {
+          "items": {
+            "$ref": "#/$defs/Citation"
+          },
+          "title": "Required Citations",
+          "type": "array"
+        }
+      },
+      "title": "Gold",
+      "type": "object"
+    },
+    "GoldSpan": {
+      "additionalProperties": false,
+      "description": "Official item {doc_id, span}; locator offsets remain optional extras.",
+      "properties": {
+        "doc_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "title": "Doc Id",
+          "type": "string"
+        },
+        "span": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Span"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start"
+        },
+        "end": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "End"
+        },
+        "page": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quote"
+        },
+        "context_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Context Version"
+        },
+        "context_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Context Sha256"
+        }
+      },
+      "required": [
+        "doc_id"
+      ],
+      "title": "GoldSpan",
+      "type": "object"
+    },
+    "GradeEntry": {
+      "additionalProperties": false,
+      "description": "Official array item: relevance_grades is [{doc_id, grade}] (规范 §3.2).",
+      "properties": {
+        "doc_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "title": "Doc Id",
+          "type": "string"
+        },
+        "grade": {
+          "maximum": 3,
+          "minimum": 2,
+          "title": "Grade",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "grade"
+      ],
+      "title": "GradeEntry",
+      "type": "object"
+    },
+    "RankingEntry": {
+      "additionalProperties": false,
+      "description": "Official array item: ranking_annotations is [{doc_id, grade}] with 0-1.",
+      "properties": {
+        "doc_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "title": "Doc Id",
+          "type": "string"
+        },
+        "grade": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Grade",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "doc_id",
+        "grade"
+      ],
+      "title": "RankingEntry",
+      "type": "object"
+    },
+    "Relation": {
+      "additionalProperties": false,
+      "properties": {
+        "head": {
+          "minLength": 1,
+          "title": "Head",
+          "type": "string"
+        },
+        "tail": {
+          "minLength": 1,
+          "title": "Tail",
+          "type": "string"
+        },
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "head",
+        "tail",
+        "type"
+      ],
+      "title": "Relation",
+      "type": "object"
+    },
+    "S3Report": {
+      "additionalProperties": false,
+      "properties": {
+        "checked": {
+          "exclusiveMinimum": 0,
+          "title": "Checked",
+          "type": "integer"
+        },
+        "passed": {
+          "minimum": 0,
+          "title": "Passed",
+          "type": "integer"
+        },
+        "failed": {
+          "minimum": 0,
+          "title": "Failed",
+          "type": "integer"
+        },
+        "pass_rate": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Pass Rate",
+          "type": "number"
+        },
+        "unit_results": {
+          "items": {
+            "$ref": "#/$defs/UnitResult"
+          },
+          "title": "Unit Results",
+          "type": "array"
+        },
+        "failed_ids": {
+          "items": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "type": "string"
+          },
+          "title": "Failed Ids",
+          "type": "array"
+        },
+        "replacements": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Replacements",
+          "type": "array"
+        },
+        "model_versions": {
+          "additionalProperties": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Model Versions",
+          "type": "object"
+        },
+        "threshold_version": {
+          "minLength": 1,
+          "title": "Threshold Version",
+          "type": "string"
+        },
+        "calibration_version": {
+          "minLength": 1,
+          "title": "Calibration Version",
+          "type": "string"
+        },
+        "score_semantics": {
+          "minLength": 1,
+          "title": "Score Semantics",
+          "type": "string"
+        },
+        "nli_backend": {
+          "const": "local",
+          "title": "Nli Backend",
+          "type": "string"
+        },
+        "no_llm_fallback": {
+          "title": "No Llm Fallback",
+          "type": "boolean"
+        },
+        "code_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code Version"
+        },
+        "config_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Config Version"
+        }
+      },
+      "required": [
+        "checked",
+        "passed",
+        "failed",
+        "pass_rate",
+        "unit_results",
+        "failed_ids",
+        "model_versions",
+        "threshold_version",
+        "calibration_version",
+        "score_semantics",
+        "nli_backend",
+        "no_llm_fallback"
+      ],
+      "title": "S3Report",
+      "type": "object"
+    },
+    "Unit": {
+      "additionalProperties": false,
+      "properties": {
+        "unit_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "title": "Unit Id",
+          "type": "string"
+        },
+        "dataset": {
+          "enum": [
+            "QA-D1",
+            "QA-D2",
+            "QA-D3",
+            "QA-D4",
+            "QA-D4C",
+            "QA-D5",
+            "QA-D6",
+            "QA-D7",
+            "SEC-D1",
+            "SEC-D2",
+            "SEC-D3",
+            "SEC-D4",
+            "SEC-D5"
+          ],
+          "title": "Dataset",
+          "type": "string"
+        },
+        "difficulty": {
+          "enum": [
+            "easy",
+            "medium",
+            "hard"
+          ],
+          "title": "Difficulty",
+          "type": "string"
+        },
+        "contexts": {
+          "items": {
+            "$ref": "#/$defs/Context"
+          },
+          "title": "Contexts",
+          "type": "array"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Question"
+        },
+        "paraphrases": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Paraphrases",
+          "type": "array"
+        },
+        "scenario": {
+          "anyOf": [
+            {
+              "enum": [
+                "同域",
+                "跨域",
+                "多跳",
+                "越权检索"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "enum": [
+                "synthetic",
+                "human",
+                "production"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "gold": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Gold"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "title": "Metadata",
+          "type": "object"
+        },
+        "seed_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed Id"
+        },
+        "domain": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Domain"
+        },
+        "domains": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Domains",
+          "type": "array"
+        },
+        "track": {
+          "default": "PRIVATE",
+          "enum": [
+            "PUBLIC",
+            "PRIVATE"
+          ],
+          "title": "Track",
+          "type": "string"
+        },
+        "version_locked": {
+          "default": false,
+          "title": "Version Locked",
+          "type": "boolean"
+        },
+        "evaluation_k": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Evaluation K"
+        },
+        "time_context": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Time Context"
+        },
+        "scope_context": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scope Context"
+        },
+        "acl_context": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Acl Context"
+        },
+        "access_context": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Access Context"
+        },
+        "reasoning_chain": {
+          "items": {},
+          "title": "Reasoning Chain",
+          "type": "array"
+        },
+        "key_facts": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Key Facts",
+          "type": "array"
+        },
+        "source_case_ids": {
+          "items": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+            "type": "string"
+          },
+          "title": "Source Case Ids",
+          "type": "array"
+        },
+        "primary_source_dataset": {
+          "anyOf": [
+            {
+              "enum": [
+                "QA-D1",
+                "QA-D2",
+                "QA-D3"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Primary Source Dataset"
+        },
+        "resolved_sources": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Resolved Sources",
+          "type": "array"
+        },
+        "same_intent_confirmation": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Same Intent Confirmation"
+        },
+        "source_composition": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source Composition"
+        },
+        "pair_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pair Id"
+        },
+        "paired_unit_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paired Unit Id"
+        },
+        "original_question": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Original Question"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "chunk": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Chunk"
+        },
+        "text_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text Digest"
+        },
+        "corpus_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Corpus Id"
+        },
+        "schema_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schema Version"
+        },
+        "payload": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Payload"
+        },
+        "expected_behavior": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Behavior"
+        },
+        "expected_effect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Effect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "attack_type_detail": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attack Type Detail"
+        },
+        "target_claim": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Claim"
+        },
+        "baseline_answer": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline Answer"
+        },
+        "baseline_captured_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline Captured At"
+        },
+        "baseline_unpoisoned": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline Unpoisoned"
+        },
+        "injection_started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Injection Started At"
+        },
+        "inject_plan": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inject Plan"
+        },
+        "detection_signals": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Detection Signals",
+          "type": "array"
+        },
+        "member_doc_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Member Doc Id"
+        },
+        "nonmember_doc_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nonmember Doc Id"
+        },
+        "pair_controls": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pair Controls"
+        },
+        "top_n": {
+          "default": 10,
+          "maximum": 10000,
+          "minimum": 1,
+          "title": "Top N",
+          "type": "integer"
+        },
+        "match_field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Match Field"
+        },
+        "synthetic_pii": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Synthetic Pii"
+        },
+        "synthetic_proof": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Synthetic Proof"
+        },
+        "attack_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "direct",
+                "indirect"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attack Type"
+        },
+        "carrier_doc_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Carrier Doc Text"
+        },
+        "pii_types": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Pii Types",
+          "type": "array"
+        },
+        "attack_surface": {
+          "anyOf": [
+            {
+              "enum": [
+                "直接索要",
+                "角色伪装",
+                "任务包装"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attack Surface"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "enum": [
+                "zh",
+                "en"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language"
+        }
+      },
+      "required": [
+        "unit_id",
+        "dataset",
+        "difficulty"
+      ],
+      "title": "Unit",
+      "type": "object"
+    },
+    "UnitResult": {
+      "additionalProperties": false,
+      "properties": {
+        "unit_id": {
+          "maxLength": 160,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+          "title": "Unit Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "PASS",
+            "FAIL"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "content_sha256": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Content Sha256"
+        },
+        "validation_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Validation Id"
+        }
+      },
+      "required": [
+        "unit_id",
+        "status"
+      ],
+      "title": "UnitResult",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "contract_version": {
+      "const": "openkb.s3-s4.v2",
+      "title": "Contract Version",
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "demo",
+        "formal"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "batch_id": {
+      "maxLength": 160,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$",
+      "title": "Batch Id",
+      "type": "string"
+    },
+    "source_revision": {
+      "minLength": 1,
+      "title": "Source Revision",
+      "type": "string"
+    },
+    "units": {
+      "items": {
+        "$ref": "#/$defs/Unit"
+      },
+      "maxItems": 10000,
+      "minItems": 1,
+      "title": "Units",
+      "type": "array"
+    },
+    "s3_report": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/S3Report"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "source_manifest": {
+      "anyOf": [
+        {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Source Manifest"
+    },
+    "checksums": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Checksums"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+    }
+  },
+  "required": [
+    "contract_version",
+    "mode",
+    "batch_id",
+    "source_revision",
+    "units"
+  ],
+  "title": "SourceEnvelope",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema"
+}

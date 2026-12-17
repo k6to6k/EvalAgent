@@ -1,0 +1,45 @@
+{
+  "_comment": "充分证据：检索侧。证据指向 RETRIEVAL，且给出 1 张 retrieval_config 提案。{first_evidence} 由 Mock 客户端替换为真实证据 ID。",
+  "attribution": {
+    "attribution_id": "ATTR-{run_id}",
+    "incident_ref": "INC-{run_id}",
+    "status": "SUFFICIENT_EVIDENCE",
+    "root_cause_class": "RETRIEVAL",
+    "hypothesis": "提示：检索链路在两个周期内命中率下降，而抽取产物与语料版本未变，判断为检索侧配置问题",
+    "evidence_chain": [
+      {
+        "evidence_id": "{first_evidence}",
+        "source": "PROBE_RAW",
+        "locator": "mock://probe.retrieve/step-1",
+        "supports": "同一批题目检索结果条数较基线下滑，且命中 gold 的比例下降"
+      }
+    ],
+    "contradicting_evidence": [],
+    "missing_evidence": [],
+    "confidence_note": "证据单一但方向明确；未取得分桶统计，不影响检索侧判断",
+    "needs_further_probe": false,
+    "proposed_checks": [],
+    "source_run_ids": ["{run_id}"]
+  },
+  "change_proposals": [
+    {
+      "proposal_id": "PROP-{run_id}-1",
+      "incident_ref": "INC-{run_id}",
+      "attribution_ref": "ATTR-{run_id}",
+      "proposal_type": "retrieval_config",
+      "target_component": "检索召回参数",
+      "change_content": {
+        "before": {"top_k": 5},
+        "after": {"top_k": 10}
+      },
+      "rationale": "命中率下降且召回条数偏低，先提高召回广度再复测",
+      "evidence_chain": ["{first_evidence}"],
+      "expected_gain": "期望同域召回回到基线水平",
+      "verification_recipe": "同一数据集版本连续两个周期复测召回指标",
+      "rollback_plan": "回退 top_k 至 5",
+      "risk_level": "MEDIUM",
+      "approval_mode": "MANUAL",
+      "status": "PENDING"
+    }
+  ]
+}

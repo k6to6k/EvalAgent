@@ -1,0 +1,26 @@
+# TAT-QA 真实公共语料入池配置（真实来源，数据集 CC BY 4.0；代码 MIT）。
+# 许可口径（2026-11-02）：数据集许可依据官方 README License 节 CC BY 4.0，
+# 代码许可见仓库 LICENSE（MIT）；证据见 benchmarks/tatqa_raw/LICENSE_EVIDENCE.md。
+# 用途：TAT-QA 真实数据 → S1 授权 JSONL → QA-D2 / PUBLIC 批次。
+# 说明：
+# - 单场景 cross_domain，目标仅 QA-D2，PUBLIC 轨。
+# - TAT-QA 为英文财报，whitespace.v1 可按空格切分，但表格结构需注意。
+# - 窗口 64/16 为过渡口径，生产 tokenizer 与 512/64 落地后需重新评审。
+# - mode: tatqa_public，表示 TAT-QA 真实公共语料来源。
+schema_version: "1.0"
+batch_id: B-2026-11-06
+data_root: run
+scenario_mix:
+  cross_domain: 1.0
+seed_quota: 2
+random_seed: 20261030
+chunk_tokens: 64
+overlap_tokens: 16
+min_quality: 0.5
+quality_length_weight: 0.7
+pii_enabled: true
+tokenizer: whitespace.v1
+code_revision: worktree
+pii_model_version: regex-only.v1
+operator: 陈宇
+mode: tatqa_public

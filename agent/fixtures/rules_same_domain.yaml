@@ -1,0 +1,37 @@
+# =============================================================================
+# 预览服务专用示例规则：同域 recall 连续下滑
+# -----------------------------------------------------------------------------
+# ⚠️ 本文件是**示例配置**，仅服务于「同域召回下滑」预览场景，不构成正式劣化阈值。
+#    依据 EvalAgent 设计方案 v3.0 §2.4.1 第 2 条：示例阈值不自动视为正式触发条件。
+#
+# 为什么单独一份：
+#   config/rules/example_rules.yaml 里的 EX-003（recall_in_domain）刻意保持
+#   enabled=false，用于验证「只执行已启用规则」（tests/unit/evolve/test_rules.py）。
+#   预览要演示「同域召回下滑 → 形成结论 → 产出提案」这条成功链路，就必须有一份
+#   真正启用 recall_in_domain 的规则。为不破坏上述回归测试，这里独立成文件，
+#   仅由 app.py 的 SCENARIOS 注册表内部引用，不暴露给前端。
+#
+#   is_example=true 让 Mock 运行（ctx.is_mock=True）可以照常使用；
+#   真实运行会因 is_example 被感知阶段拒绝（RULE_CONFIG_ERROR），符合设计要求。
+# =============================================================================
+
+rules_version: "0.1-example-same-domain"
+is_example: true
+
+rules:
+  - rule_id: FX-001
+    rule_version: "0.1"
+    source: "示例：同域 recall@k 连续下滑，仅用于预览演示，非正式阈值"
+    applies_to:
+      metric_ids: ["recall_in_domain"]
+      scenarios: ["same_domain"]
+    window:
+      periods: 3
+    threshold:
+      type: down_by_pp
+      value: 5
+    preconditions:
+      min_sample_size: 200
+      same_dataset_version: true
+    action: create_incident
+    enabled: true

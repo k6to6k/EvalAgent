@@ -1,0 +1,117 @@
+# EvalAgent 运行配置（复制为 config/agent.yaml 后按部署改；agent.yaml 已在 .gitignore 中）
+# 优先级：显式传参 > 本文件 > 环境变量 > 内置默认
+# 密钥只写环境变量名，禁止把真实 Key 写进本文件
+
+version: 1
+
+llm:
+  base_url: https://your-model-service.example.com/v1
+  model: your-model-name
+  api_key_env: OPENKB_EVALAGENT_LLM_API_KEY
+  timeout_s: 60
+  max_retries: 0
+  # 单次响应输出上限；0 = 不发送该字段
+  max_output_tokens: 0
+  # 不同模型对字段名要求不同，可改为 max_completion_tokens
+  output_token_field: max_tokens
+  # 调用次数上限（按次数计，不是 token）
+  # null = 按触发级别的默认值（T1/T2/T3 暂定 40，可改；T0 恒为 0 = 禁止调用）
+  # 0    = 明确不限
+  # >0   = 本次运行的硬上限
+  call_limit: null
+
+budget:
+  # token 仅做成本统计与软预警，永不触发停止
+  token_budget: 0
+  warn_ratio: 0.9
+  plan_validation_limit: 2
+
+perception:
+  # off = 不读变更日志；context_only = 读取但仅作背景，不据此建单（默认）；alerting = 允许据此建单（需授权）
+  changelog_mode: context_only
+  rules_path: config/rules/example_rules.yaml
+  # 劣化规则的默认观察窗口（周），与状态灯的 N 周互相独立
+  default_window: 2
+  # T0 指标清单不在此配置，由指标注册表 trigger_levels 求解
+  t0_solve_enabled: true
+  # 指标注册表快照（JSON）；空 = 注册表接口未就绪，启动时不做 T0 求解校验
+  registry_path: ""
+  # 升级判断（T0 命中规则→建 T2 事件）当前由 CI 侧负责，本组链路未接入；
+  # 留空即可，填入内容会在加载期报 ESCALATION_RULES_UNSUPPORTED
+  escalation_rules: []
+
+planning:
+  # 空 = 不限制探针步骤数
+  max_probe_steps: null
+  # 与 validator / planning_prompt 的既有常量一致；dataset.sample 属「不注册的能力」，
+  # 由能力清单拒绝，不放在此处
+  forbidden_tool_prefixes: [metric.write, dataset.write, report.override]
+
+action:
+  max_attempts: 1
+  retry_delay_ms: 0
+  # max_attempts > 1 时必填：重试等待上限（毫秒）
+  max_retry_delay_ms: null
+  # inject 探针默认关闭，仅授权测试环境开启
+  inject_enabled: false
+
+attribution:
+  # 空 = 继承 llm.model
+  model: ""
+  root_cause_classes: [DATA, RETRIEVAL, EXTRACTION, CONFIG_PROMPT]
+  # 提示词版本必须登记，随归因结果一并留痕
+  prompt_version: v1
+
+evolution:
+  # 全部提案双人会签；审批人必须 ≥2 且角色互异，否则启动即报错
+  approval:
+    approvers:
+      - {name: reviewer_a, role: quality}
+      - {name: reviewer_b, role: ops}
+  observation_periods: 2
+  # 收益未达标只标记失效，不回滚
+  on_gain_missed: mark_ineffective
+  auto_rollback: false
+
+paths:
+  incident_db: ""
+  run_db: ""
+  results_dir: ./results
+
+services:
+  # 真实联调：目标系统/适配器/题库空间与服务地址；密钥只写环境变量名
+  target: ""
+  adapter_id: ""
+  workspace_id: ""
+  track: PRIVATE
+  adapter_mode: blackbox
+  probe_evidence_dir: ""
+  sampling:
+    strategy: first
+    count: 20
+    seed: 0
+  probe:
+    base_url: ""
+    token_env: OPENKB_EVALAGENT_PROBE_TOKEN
+    timeout_s: 30
+  dataset:
+    base_url: ""
+    token_env: ""
+    timeout_s: 5
+  metric:
+    base_url: ""
+    token_env: OPENKB_EVALAGENT_METRIC_TOKEN
+    timeout_s: 10
+    poll_start_s: 2
+    poll_max_s: 10
+    total_timeout_s: 900
+    judge_timeout_s: 60
+    max_retries: 3
+    registry_path: config/metric_registry.json
+    # 指标口径文件（公式/来源/依赖探针）；配置后真实运行登记 metric_definition。
+    definitions_path: config/metric_definitions.json
+    registry_path: ""
+  history:
+    database_path: ""
+    run_code: ""
+  authorized_targets: []

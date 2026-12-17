@@ -1,0 +1,21 @@
+# 部署环境依赖（preview.py = 真实服务 + 内联控制台）
+#
+# 与 pyproject.toml 的分工：这里只装"跑起来要的那一部分"。
+#   pip install -e .            # 本地开发完整依赖（含 pytest/mypy/ruff 等 dev 组）
+#   pip install -r requirements.txt   # 部署环境
+#
+# 不含 torch / sentence-transformers：dense 检索要 bge-base-zh-v1.5（391 MB）+ torch（约 2 GB），
+# 部署镜像装不下。缺模型时 preview.py 自动切 bm25（纯词法，只需要 numpy），
+# 检索 / 问答 / 探针 / 控制台全部可用，/health 与启动日志会写明实际用的检索器。
+# 需要 dense 时：装上 torch 与 transformers，把模型放到 models/bge-base-zh-v1.5/ 即可自动启用。
+fastapi>=0.110,<1
+uvicorn>=0.27,<1
+starlette>=0.36,<1
+pydantic>=2.5,<3
+numpy>=1.24,<3
+httpx>=0.26,<1
+requests>=2.28,<3
+pyyaml>=6,<7
+
+# 仅 preview_snapshot.py（离线快照回放，不连真后端）需要，正常部署可删
+flask>=2.2,<4

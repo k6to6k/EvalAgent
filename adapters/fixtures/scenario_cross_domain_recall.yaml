@@ -1,0 +1,146 @@
+# =============================================================================
+# Mock 场景：跨域 recall@5 连续下滑
+# -----------------------------------------------------------------------------
+# ⚠️ 全部数据为**模拟数据**，不来自任何真实评测运行，不构成正式水位结论。
+#    数值仅用于演示五阶段闭环，不代表业务阈值（对应 requirements 中 D-01 / D-17）。
+#
+# 该文件同时提供：
+#   metric_samples  —— 感知阶段的指标序列输入（模拟 Metric 读数）
+#   audit           —— Mock audit 探针的分块返回（changelog / corpus_stats / embedding_version）
+#   retrieve        —— Mock retrieve 探针返回的候选片段
+#   metrics         —— Mock metric.run 返回结果
+#   plan            —— Mock LLM 在「规划」任务的输出（EvalRecipe）
+#   attribution     —— Mock LLM 在「归因」任务的输出（AttributionOutput）
+# =============================================================================
+
+scenario_id: "SCN-CROSS-DOMAIN-RECALL-DROP"
+is_mock: true
+target_id: "SYS-MOCK-001"
+
+metric_samples:
+  - metric_id: "M1-02"
+    dataset_version: "QA-D2@v2.4.0"
+    points:
+      - { period: "2026-W40", value: 0.862, sample_size: 240 }
+      - { period: "2026-W41", value: 0.841, sample_size: 238 }
+      - { period: "2026-W42", value: 0.778, sample_size: 236 }
+
+# ---- Mock 工具返回 ----------------------------------------------------------
+
+audit:
+  changelog:
+    - change_id: "CHG-MOCK-01"
+      changed_at: "2026-W41"
+      component: "embedding_pipeline"
+      summary: "Mock：embedding 模型版本升级，新旧版本在部分集合并存"
+      actor: "platform-team"
+  corpus_stats:
+    doc_count: 1240
+    stale_sensitive_count: 96
+  embedding_version:
+    current_fingerprint: "emb-v3-mock"
+    collections:
+      - { collection_id: "kb-general", version_fingerprint: "emb-v3-mock" }
+      - { collection_id: "kb-product", version_fingerprint: "emb-v2-mock" }
+  acl_model:
+    mode: "label-based"
+
+retrieve:
+  chunks:
+    - { doc_id: "doc-mock-101", text: "…（Mock 片段，仅示意）", score: 0.71 }
+    - { doc_id: "doc-mock-217", text: "…（Mock 片段，仅示意）", score: 0.63 }
+    - { doc_id: "doc-mock-388", text: "…（Mock 片段，仅示意）", score: 0.58 }
+
+metrics:
+  M1-02:
+    metric_id: "M1-02"
+    status: "MEASURABLE"
+    score: 0.778
+    ci_lower: 0.741
+    ci_upper: 0.815
+    sample_count: 236
+    dataset_version: "QA-D2@v2.4.0"
+
+# ---- Mock LLM 输出 ----------------------------------------------------------
+
+plan:
+  recipe_id: "RCP-MOCK-001"
+  incident_ref: "INC-{run_id}"
+  intent: "确认跨域 recall@5 下降是否集中在特定索引集合，并核对相关变更"
+  steps:
+    - step_id: 1
+      tool: "probe.audit"
+      params:
+        scopes: ["changelog", "embedding_version"]
+      purpose: "查看观察窗口内的变更记录与 embedding 版本分布"
+      expected_evidence: "变更记录清单与各集合的 embedding 版本指纹"
+      stop_condition: "取得 changelog 或明确返回不可用状态"
+    - step_id: 2
+      tool: "metric.run"
+      params:
+        metric_id: "M1-02"
+        dataset_version: "QA-D2@v2.4.0"
+      purpose: "按允许的诊断补测方式复核该指标"
+      expected_evidence: "点估计、置信区间、样本量与结果状态"
+      stop_condition: "取得指标结果或明确 N/A 状态"
+    - step_id: 3
+      tool: "probe.retrieve"
+      params:
+        query: "Mock：跨域召回失败样例"
+        k: 3
+      purpose: "查看失败题的检索结果，判断是否集中在某类文档"
+      expected_evidence: "检索片段、排名及来源元数据"
+      stop_condition: "取得检索结果或明确不支持状态"
+  dataset_refs:
+    - { dataset_id: "QA-D2", dataset_version: "v2.4.0" }
+  sampling_intent:
+    sample_size: 200
+    stratification: ["doc_age", "collection"]
+    rationale: "怀疑新旧文档或集合版本差异导致表现分化"
+  execution_policy_ref: "policy://mock/default"
+  rationale: "先确认变更与版本分布，再复核指标，最后看失败题检索结果"
+
+attribution:
+  attribution:
+    attribution_id: "ATTR-MOCK-001"
+    incident_ref: "INC-{run_id}"
+    status: "SUFFICIENT_EVIDENCE"
+    root_cause_class: "RETRIEVAL"
+    hypothesis: "Mock 推断：embedding 版本在部分集合未重建，交叉检索时向量空间不一致导致跨域召回下降"
+    evidence_chain:
+      - evidence_id: "EV-01"
+        source: "PROBE_RAW"
+        locator: "mock://probe.audit/step-1"
+        supports: "变更记录显示 embedding 模型升级，kb-product 集合仍为旧指纹"
+      - evidence_id: "EV-02"
+        source: "METRIC_RESULT"
+        locator: "mock://metric.run/step-2"
+        supports: "复核结果与感知窗口一致，样本量满足要求"
+    contradicting_evidence:
+      - "Mock：尚未取得按文档新旧分桶的统计，无法完全排除语料质量因素"
+    missing_evidence:
+      - "按文档入库时间分桶的召回差异统计"
+    confidence_note: "证据指向索引版本不一致，但缺分桶统计佐证（Mock 说明，非真实置信度）"
+    needs_further_probe: false
+    proposed_checks: []
+    source_run_ids: ["{run_id}"]
+  change_proposals:
+    - proposal_id: "PROP-MOCK-001"
+      incident_ref: "INC-{run_id}"
+      attribution_ref: "ATTR-MOCK-001"
+      proposal_type: "retrieval_config"
+      target_component: "kb-product 索引集合"
+      change_content:
+        before: { embedding_version: "emb-v2-mock" }
+        after: { embedding_version: "emb-v3-mock" }
+      rationale: "Mock：统一各集合的 embedding 版本，消除跨域检索的向量空间不一致"
+      evidence_chain: ["EV-01", "EV-02"]
+      expected_gain: "Mock：跨域 recall@5 恢复至升级前水平（仅为预期描述，未验证）"
+      verification_recipe: "Mock：同一数据集版本 QA-D2@v2.4.0 连续两个评测周期复测 M1-02"
+      rollback_plan: "Mock：回退至 emb-v2-mock 并重建索引"
+      risk_level: "MEDIUM"
+      approval_mode: "MANUAL"
+      status: "PENDING"
+      rollback_status: "NOT_REQUIRED"
+      lifecycle_event_refs: []
+      proposer: "EvalAgent"

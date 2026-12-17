@@ -1,0 +1,12 @@
+# 本地提交前钩子:让门禁问题在本地早暴露(CI 五门禁见 .gitlab-ci.yml)
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.1.9
+    hooks:
+      - id: ruff
+        args: [--fix]
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v1.8.0
+    hooks:
+      - id: mypy
+        files: ^src/

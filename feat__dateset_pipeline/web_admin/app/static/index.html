@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OpenKB-Eval 数据集管理平台</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar" id="sidebar">
+      <button class="brand" data-nav="dashboard" aria-label="返回总览驾驶舱"><span class="brand-mark">O</span><span><strong>OpenKB Eval</strong><small>数据集管理平台</small></span></button>
+      <div class="nav-label">数据生产工作台</div>
+      <nav id="navigation" aria-label="主导航">
+        <button class="nav-item active" data-nav="dashboard"><span>◫</span>总览驾驶舱</button>
+        <button class="nav-item" data-nav="datasets"><span>▤</span>数据集管理</button>
+        <button class="nav-item" data-nav="versions"><span>↕</span>版本与批次</button>
+        <button class="nav-item" data-nav="batches"><span>▣</span>批次与隔离仓<span class="nav-badge" id="quarantine-badge" hidden></span></button>
+      </nav>
+      <div class="sidebar-foot"><span class="live-dot"></span><span id="connection-state">正在连接后端</span><small>所有变更通过新批次或新版本留痕</small></div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><button class="mobile-menu" id="mobile-menu" aria-label="展开导航">☰</button><div id="breadcrumb">数据生产 / 总览驾驶舱</div><div class="top-actions"><button class="icon-button" id="refresh" title="刷新数据">↻</button><span class="role">林业森<small>数据治理员</small></span><span class="avatar">林</span></div></header>
+      <div id="notice" class="notice" role="status" hidden></div>
+      <div id="content" class="content"><div class="loading"><span class="spinner"></span>正在读取真实数据…</div></div>
+    </main>
+  </div>
+  <dialog id="form-dialog"><form id="dialog-form"><div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" class="close" id="dialog-close" aria-label="关闭">×</button></div><div id="dialog-body"></div><p class="form-error" id="form-error" hidden></p><div class="dialog-actions"><button type="button" class="button secondary" id="dialog-cancel">取消</button><button type="submit" class="button primary" id="dialog-submit">确认</button></div></form></dialog>
+  <script src="/static/app.js"></script>
+</body>
+</html>

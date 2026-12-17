@@ -1,0 +1,7 @@
+{
+  "name": "QA-D5",
+  "n_cases": 40,
+  "sha256": "926932977856ecc8e6a227c31ebf2977abf6d64f0568eaf6892fad8941fbbc86",
+  "purpose": "问答质量：答案正确性 / 相关性 / 忠实度",
+  "gold_rule": "key_facts 取自 gold 文档正文完整句，可逐句核对"
+}

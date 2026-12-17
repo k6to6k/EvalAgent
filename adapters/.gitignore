@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.idea/
+.mypy_cache/
+.ruff_cache/
+
+# 运行时数据（体积大，按 docs 里的脚本重建）
+kb/
+models/
+data/raw/
+*.npy
+*.faiss
+
+# 评测运行产物（报告样例保留在 eval/benchmarks/）
+eval/logs/
+eval/results/
+eval/runs/
+eval/conformance/
+eval/changelog/
+eval/blackbox/
+eval/metrics/
+# 智能体接口产物（2026-11-21）
+eval/snapshots/
+eval/proposals/
+eval/cases/
+eval/reports/
+eval/subsets/
+
+# 需求提取中间产物 / 备份
+_extracted/
+_backup/
+qa_batches/
+
+# 日志与临时文件
+*.log
+/_*.log
+/_*.py
+
+# 语料交付包（含正文，按 docs/S1语料交付包_说明.md 重新导出）
+deliverables/
+_export/
+
+# 内部开发文档：仅保留在本地，禁止上传到任何远端分支
+docs/evolve/

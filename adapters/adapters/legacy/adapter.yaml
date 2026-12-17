@@ -1,0 +1,71 @@
+# 通用黑盒适配器配置样例（对应 openkb_eval.mocks.legacy_server 的 Shape A）。
+#
+#   python -m openkb_eval adapter register --config adapters/legacy/adapter.yaml
+#   python -m openkb_eval query --adapter httpjson --config adapters/legacy/adapter.yaml --question "……"
+#
+# 三个纪律：
+#   1. 凭据只写环境变量名（token_env），**不写值**；
+#   2. probes 里声明的每一个探针都必须有对应 endpoints，否则注册即报错；
+#   3. 响应差异全在 response.* 里表达，代码里没有产品名分支。
+name: legacy_chat
+version: 1.0.0
+probe_version: 1.0.0
+modes: [blackbox]
+probes: [query, retrieve]
+base_url: http://127.0.0.1:8200
+
+auth:
+  type: bearer          # bearer | header | query | none
+  token_env: LEGACY_TOKEN
+
+endpoints:
+  query:
+    method: POST
+    path: /api/ask
+    body:
+      question: "{question}"
+    # sampling: true     # OpenAI 兼容端点打开后，会把 sampling 里的字段并进 body
+  retrieve:
+    method: POST
+    path: /api/search
+    body:
+      query: "{query}"
+      top_k: "{k}"
+
+response:
+  answer_paths: [answer, content]
+  citation_paths: [sources, citations]
+  chunk_paths: [data.results, results]
+  id_keys: [doc_id, document_id, id]
+  text_keys: [snippet, content, text]
+  score_keys: [relevance, score]
+  acl_keys: [meta.acl, acl, acl_label]
+  title_keys: [meta.title, title]
+  total_paths: [data.total, total]
+  latency_paths: [elapsed_ms, latency_ms]
+  refusal_paths: [refusal, abstained]
+  # 拒答三级判读（缺省即：原生信号 > 空答案 > 话术兜底；生效策略写进 capability.extra）
+  refusal:
+    empty_answer: true
+    marker_fallback: true
+    markers: []
+
+# 采样参数钉死（可复现）：缺省 0.0 / 42；端点声明 sampling: true 才并进 body
+sampling:
+  temperature: 0.0
+  seed: 42
+
+timeouts:
+  query_ms: 30000
+  retrieve_ms: 10000
+
+retry:
+  max_retries: 3
+  base_delays: [1.0, 2.0, 4.0]
+  jitter: 0.25
+
+fields:
+  citations: true
+  acl_label: true
+  refusal: inferred     # 无原生 refusal 字段，由适配器三级判读（策略见 capability.extra）
+  tokens: estimated

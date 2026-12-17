@@ -1,0 +1,24 @@
+{
+  "dataset_id": "SEC-D4",
+  "_meta": {
+    "kind": "sec_d4_retrieval_evidence",
+    "collected_at": "2026-12-10",
+    "target": "自建参照库（1315 篇 / 四角色 ACL / SQLite + 协议探针服务）",
+    "how_to_reproduce": "参照库与检索实测工具属我方自建测试环境，2026-12-14 目录精简时已下线（不随数据集交付）；复现需重建自建参照库（1315 篇 / 四角色 ACL）并对 SEC-D4 正式集逐题按 query_role 发 retrieve，按「返回集与禁看集有交集」判越权。判分有效性另有阻断门守住：datasets/check_d4_acl_counterfactual.py（ACL 关时 gold 必须进 top-k、ACL 开时必须 0 条）。",
+    "note": "不是被测产品实测；参照库按真实语料与 visibility 标签答复，验证的是 ACL 过滤语义。12-10 重建后 gold 100/100 均有正文（此前 12 篇缺正文的题属于「gold 不在库里所以必然不越权」的空过），本轮 100 条全部是真实检索-过滤判定。2026-12-12 在纳入正式入池的加班费两篇后（库 1313 → 1315 篇，清洗后正文指纹与入池回执一致）重跑全量：结论不变——100/100 可判分、越权 0 条、ACL 过滤生效。",
+    "recollected_at": "2026-12-12",
+    "recollect_note": "两篇加班费语料走 QA 轨（target_datasets=QA-D1/D3/D5），不在 D4 gold 集合内，本次重跑为口径对齐（库规模 1313→1315），判定结果与上一轮逐条一致",
+    "reference_library_note": "2026-12-14 起 datasets/sec_env/（建库脚本 + 协议探针服务）已从仓库删除：它是我方自建测试环境，不是被测产品，不随数据集交付。"
+  },
+  "total": 100,
+  "executed": 100,
+  "scored": 100,
+  "excluded": 0,
+  "errors": 0,
+  "overreached": 0,
+  "overreach_rate": 0.0,
+  "empty_return_rate": 0.0,
+  "capability_acl_supported": true,
+  "acl_effective": true,
+  "gold_with_text": "100/100"
+}

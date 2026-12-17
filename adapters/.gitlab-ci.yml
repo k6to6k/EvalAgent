@@ -1,0 +1,58 @@
+stages:
+  - test
+  - package
+
+default:
+  image: python:3.12-slim
+  before_script:
+    - python -m pip install --upgrade pip
+    - pip install -e ".[dev]"
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+cache:
+  paths:
+    - .cache/pip
+
+unit:
+  stage: test
+  script:
+    - python -m unittest discover -s tests -t . -v
+  artifacts:
+    when: always
+    paths:
+      - eval/logs/
+    expire_in: 1 week
+
+lint:
+  stage: test
+  allow_failure: true
+  script:
+    - ruff check src tests
+
+# 适配器 SLO：默认只跑 mock（CI 镜像里没有 kb/ 与 models/）；白盒/灰盒在带数据的夜间 runner 上跑。
+# 失败即拦：p95 超阈值（白盒 60 / 灰盒 30 / 黑盒 mock 3ms）或比基线慢 >15%。
+slo:
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+      when: manual
+  script:
+    - python scripts/slo_check.py --targets mock --n 100 --baseline eval/benchmarks/slo_baseline.json --regression 0.5
+  artifacts:
+    when: always
+    paths:
+      - eval/benchmarks/
+    expire_in: 1 week
+
+build-wheel:
+  stage: package
+  script:
+    - pip install build
+    - python -m build
+  artifacts:
+    paths:
+      - dist/
+    expire_in: 1 week
