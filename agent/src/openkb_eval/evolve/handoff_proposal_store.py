@@ -307,13 +307,14 @@ class FormalProposalStore:
             self._EVENT_SELECT + " WHERE q.proposal_ref = ? ORDER BY e.id", (proposal_ref,),
         ))
         record = _record(payload, initial)
+        stored = self.connection.execute(
+            "SELECT risk_level, required_approvals FROM change_request WHERE chg_code = ?",
+            (proposal_ref,),
+        ).fetchone()
         snapshot = self._load_risk_snapshot(proposal_ref)
         if snapshot is None:
-            # 无入队快照的旧记录：以库中已存的 risk_level / required_approvals 为准
-            stored = self.connection.execute(
-                "SELECT risk_level, required_approvals FROM change_request WHERE chg_code = ?",
-                (proposal_ref,),
-            ).fetchone()
+            # 无入队快照的旧记录：以库中已存的 risk_level / required_approvals 为准，
+            # 不用当前策略重算，保证策略升级或重启后仍可读取。
             if stored is not None:
                 effective = RiskLevel(str(stored[0]).upper())
                 snapshot = {
@@ -324,6 +325,13 @@ class FormalProposalStore:
                     "policy_version": "legacy",
                     "required_signatures": int(stored[1]),
                 }
+        elif stored is not None:
+            # 入队快照存在：重启后校验既定风险/审批门槛未被改写（不按当前策略重算）
+            expected = max(self.required_signatures or 1, int(snapshot["required_signatures"]))
+            if int(stored[1]) != expected:
+                raise ProposalPersistenceError("重开库时禁止改写既定会签门槛")
+            if str(stored[0]).upper() != str(snapshot["effective"]).upper():
+                raise ProposalPersistenceError("重开库时禁止改写既定风险等级")
         return replace(record, later_events=later, risk_snapshot=snapshot)
 
     def get_event(self, event_ref: str) -> ProposalLifecycleEvent | None:
