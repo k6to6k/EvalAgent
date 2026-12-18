@@ -21,6 +21,7 @@ from openkb_eval.evolve.evolution_runtime import EvolutionRuntime
 from openkb_eval.evolve.proposal_lifecycle import ApprovalDecision, ProposalLifecycleError
 from openkb_eval.evolve.proposal_store import ProposalRecord
 from openkb_eval.evolve.risk_policy import evaluate, restore_snapshot
+from openkb_eval.evolve.verification_summary import verification_summary as _verification_summary
 
 
 class ChangeRequestApiError(Exception):
@@ -112,9 +113,6 @@ def _error_status(code: str) -> int:
 
 def _http_error(exc: ProposalLifecycleError) -> NoReturn:
     raise ChangeRequestApiError(_error_status(exc.error_code), exc.error_code, str(exc))
-
-
-from openkb_eval.evolve.verification_summary import verification_summary as _verification_summary
 
 
 def _api_status(record: ProposalRecord) -> str:

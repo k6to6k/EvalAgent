@@ -35,7 +35,8 @@ def verification_summary(record: ProposalRecord) -> dict[str, object] | None:
     observation_ev = find("OBSERVATION")
     verdict_ev = find("VERDICT")
 
-    # 真实任务号：TASK 事件的 task_id；无 TASK 时回退 OBSERVATION.batch.task_id（不拿 request_id 冒充）
+    # 真实任务号：TASK 事件的 task_id；无 TASK 时回退 OBSERVATION.batch.task_id
+    #（不拿 request_id 冒充）
     task_id: str | None = None
     if task_ev is not None:
         task_id = task_ev.detail.get("task_id")

@@ -274,13 +274,15 @@ class FormalProposalStore:
 
     def _save_risk_snapshot(self, proposal_ref: str, snapshot: dict[str, object]) -> None:
         self.connection.execute(
-            "INSERT OR REPLACE INTO handoff_proposal_risk (proposal_ref, decision_json) VALUES (?, ?)",
+            "INSERT OR REPLACE INTO handoff_proposal_risk (proposal_ref, decision_json) "
+            "VALUES (?, ?)",
             (proposal_ref, _json(snapshot)),
         )
 
     def _load_risk_snapshot(self, proposal_ref: str) -> dict[str, object] | None:
         row = self.connection.execute(
-            "SELECT decision_json FROM handoff_proposal_risk WHERE proposal_ref = ?", (proposal_ref,),
+            "SELECT decision_json FROM handoff_proposal_risk WHERE proposal_ref = ?",
+            (proposal_ref,),
         ).fetchone()
         return json.loads(row[0]) if row is not None else None
 

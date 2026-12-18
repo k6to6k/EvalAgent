@@ -323,8 +323,12 @@ class SqliteProposalStore:
                     self._insert_event(event, sequence=0)
                     frozen = risk_snapshot(evaluate_risk(submission.proposal))
                     self._conn.execute(
-                        "INSERT INTO proposal_risk_snapshot (proposal_ref, decision_json) VALUES (?, ?)",
-                        (proposal_ref, json.dumps(frozen, ensure_ascii=True, allow_nan=False, sort_keys=True)),
+                        "INSERT INTO proposal_risk_snapshot (proposal_ref, decision_json) "
+                        "VALUES (?, ?)",
+                        (
+                            proposal_ref,
+                            json.dumps(frozen, ensure_ascii=True, allow_nan=False, sort_keys=True),
+                        ),
                     )
                     results.append(ProposalEnqueueResult(
                         replace(_record(payload, event), risk_snapshot=frozen), created=True,
@@ -351,7 +355,8 @@ class SqliteProposalStore:
         if not history or history[0].event_type != "QUEUED_FOR_APPROVAL":
             raise ProposalPersistenceError("提案缺少入队事件")
         row = self._conn.execute(
-            "SELECT decision_json FROM proposal_risk_snapshot WHERE proposal_ref = ?", (proposal_ref,),
+            "SELECT decision_json FROM proposal_risk_snapshot WHERE proposal_ref = ?",
+            (proposal_ref,),
         ).fetchone()
         frozen = json.loads(row[0]) if row is not None else None
         return replace(_record(payload, history[0]), later_events=history[1:], risk_snapshot=frozen)

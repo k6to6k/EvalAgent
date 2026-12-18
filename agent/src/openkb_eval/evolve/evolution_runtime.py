@@ -324,7 +324,9 @@ class EvolutionRuntime:
             "proposal_ref": proposal_ref,
             "tested_system": record.submission.target_id,
             "phenomenon": [proposal.rationale],
-            "evidence_chain": [{"evidence_id": evidence_id} for evidence_id in proposal.evidence_chain],
+            "evidence_chain": [
+                {"evidence_id": evidence_id} for evidence_id in proposal.evidence_chain
+            ],
             "root_causes": None,  # A 侧归因未接入 → awaiting_agent
             "suggestions": None,
             "verification_plan": {

@@ -17,13 +17,13 @@ from openkb_eval.core.models import (
     StageName,
 )
 from openkb_eval.evolve.context import RunContext
-from openkb_eval.evolve.risk_policy import evaluate
 from openkb_eval.evolve.proposal_store import (
     InMemoryProposalStore,
     ProposalPersistenceError,
     ProposalStore,
     ProposalSubmission,
 )
+from openkb_eval.evolve.risk_policy import evaluate
 from openkb_eval.evolve.stages.base import StageOutcome
 from openkb_eval.evolve.validator import AttributionValidator
 
@@ -218,9 +218,10 @@ class EvolutionStage:
             decisions.append(EvolutionDecision(
                 queued.proposal_id, submission.proposal.status.value, queued.status.value,
                 record.event.event_type if result.created else "REPLAYED",
-                f"进入人工审批队列；风险={evaluation.effective.value}（声明={evaluation.declared.value}，"
-                f"命中={evaluation.matched_rule}，会签={evaluation.required_signatures}，"
-                f"策略={evaluation.policy_version}）" if result.created else "回读已入队的提案和事件",
+                f"进入人工审批队列；风险={evaluation.effective.value}"
+                f"（声明={evaluation.declared.value}，命中={evaluation.matched_rule}，"
+                f"会签={evaluation.required_signatures}，策略={evaluation.policy_version}）"
+                if result.created else "回读已入队的提案和事件",
             ))
 
         if rejected:
