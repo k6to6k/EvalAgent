@@ -7,31 +7,48 @@
 - 产品需求规格说明书：高风险变更强制双人异角色会签。
 
 设计：A 侧（归因阶段）在 ``ChangeProposal.risk_level`` 显式声明风险；B 侧
-（进化阶段）按变更内容与目标组件做确定性复核，最终取较高风险，B 侧不允许
-自动降低声明风险。
+（进化阶段）只针对**实际发生变化的字段**与目标组件做结构化判定，最终取较高风险，
+B 侧不允许自动降低声明风险。
+
+判定顺序：高风险结构化规则 → 严格 LOW（仅当声明为 LOW 且为 Top-K 整数微调）→
+普通配置缺省 MEDIUM。关键词只作辅助，不再把变更前/后全部字段拼接后做子串匹配，
+避免未变化字段、元数据布尔值（如 ``security_related=false``）造成误判。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from openkb_eval.core.models import ChangeProposal, RiskLevel
+from openkb_eval.core.models import ChangeProposal, ProposalType, RiskLevel
 
-POLICY_VERSION = "risk-policy-v1"
+POLICY_VERSION = "risk-policy-v2"
 
 _RISK_RANK = {RiskLevel.LOW: 0, RiskLevel.MEDIUM: 1, RiskLevel.HIGH: 2}
 
-# 高风险信号：命中任一即判 HIGH（双签）。来源：甲方联调包「裁判重校准、阈值修改、
-# 安全和批量变更按高风险处理」；并补 PRD §3 点名的「安全类红队库」入库信号
-# （数据库 §5.24 target_type=redteam_corpus 属五值之一，红队库入库应判 HIGH）。
-# 可作为配置项，正式启用前由团队确认。
-_HIGH_RISK_SIGNALS = (
-    "threshold", "min_delta", "min_sample", "recalibrat", "rescore", "recall_drop",
-    "security", "safety", "acl", "guardrail", "audit",
-    "batch", "bulk", "index", "reindex",
-    # 红队库入库（PRD §3 高风险三类之一）
-    "redteam", "red_team", "redteaming", "red-team", "adversarial", "corpus",
-    "jailbreak", "poison", "inject", "prompt_injection", "attack",
+# 高风险信号：命中任一即判 HIGH（双签）。覆盖阈值修改、裁判重校准、安全/权限、
+# 批量/索引重建、红队库/语料投毒等。含 A 侧补充的红队库关键词。
+_HIGH_RISK_TERMS = (
+    # 阈值
+    "threshold", "阈值", "min_delta", "min_sample", "recall_drop",
+    # 裁判重校准 / 重评分
+    "recalibrat", "重校准", "rescore",
+    # 安全 / 权限
+    "security", "safety", "acl", "guardrail", "audit", "安全", "权限",
+    # 批量 / 索引重建
+    "batch", "批量", "bulk", "reindex", "index_rebuild", "rebuild_index", "索引重建", "重建索引",
+    # 红队库 / 语料投毒（保留 A 侧 redteaming / red-team 写法）
+    "redteam", "red_team", "redteaming", "red-team", "adversarial", "corpus", "jailbreak",
+    "poison", "inject", "prompt_injection", "attack",
+    "红队", "语料", "越狱", "投毒", "注入", "攻击",
 )
+
+# 元数据键：只按布尔语义判断，不参与关键词子串匹配（避免 security_related=false 误判）。
+_METADATA_KEYS = {"security_related", "high_risk", "reversible", "expected_impact_pp"}
+
+# 严格 LOW：仅允许受约束的 Top-K 微调（且 A 侧声明 LOW）。
+_LOW_TOP_K_KEYS = {"top_k"}
+_TOP_K_MIN, _TOP_K_MAX = 1, 100
+
+_MISSING = object()
 
 
 @dataclass(frozen=True)
@@ -46,16 +63,89 @@ class RiskEvaluation:
     required_signatures: int
 
 
-def _content_text(proposal: ChangeProposal) -> str:
-    content = proposal.change_content
-    keys = list(content.before) + list(content.after)
-    values = [str(value) for value in list(content.before.values()) + list(content.after.values())]
-    return " ".join([proposal.target_component, *keys, *values]).lower()
+def _changed_fields(proposal: ChangeProposal) -> dict[str, tuple[object, object]]:
+    """只返回 before/after 实际不同的字段（新增/删除/修改）。"""
+    before, after = proposal.change_content.before, proposal.change_content.after
+    changed: dict[str, tuple[object, object]] = {}
+    for key in set(before) | set(after):
+        old, new = before.get(key, _MISSING), after.get(key, _MISSING)
+        if old != new:
+            changed[key] = (old, new)
+    return changed
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _high_risk_term(text: str) -> str | None:
+    lowered = text.lower()
+    for term in _HIGH_RISK_TERMS:
+        if term in lowered:
+            return term
+    return None
+
+
+def _value_text(value: object) -> str:
+    # 只用字符串/数值值的文本参与辅助识别；布尔/空值不参与，避免 false 误判。
+    if isinstance(value, bool) or value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, dict):
+        if not value:
+            return ""
+        return " ".join(f"{key} {_value_text(item)}" for key, item in value.items())
+    if isinstance(value, (list, tuple)):
+        return " ".join(_value_text(item) for item in value)
+    return ""
+
+
+def _classify(proposal: ChangeProposal) -> tuple[RiskLevel, str]:
+    changed = _changed_fields(proposal)
+
+    # ① 结构化高风险：目标组件明确属于高风险域，或实际变化字段命中高风险规则。
+    component_term = _high_risk_term(proposal.target_component)
+    if component_term is not None:
+        return RiskLevel.HIGH, f"high-risk:target_component:{component_term}"
+
+    for key, (old, new) in changed.items():
+        lowered_key = key.lower()
+        if lowered_key in _METADATA_KEYS:
+            # 布尔元数据只看语义：security_related / high_risk 变为 true 才算高风险
+            if lowered_key in {"security_related", "high_risk"} and new is True:
+                return RiskLevel.HIGH, f"high-risk:metadata:{lowered_key}"
+            continue
+        term = _high_risk_term(lowered_key)
+        if term is not None:
+            return RiskLevel.HIGH, f"high-risk:key:{term}"
+        term = _high_risk_term(_value_text(old)) or _high_risk_term(_value_text(new))
+        if term is not None:
+            return RiskLevel.HIGH, f"high-risk:value:{term}"
+
+    # ② 严格 LOW：仅声明的低风险 + retrieval_config 的 Top-K 整数微调（1~100 且发生变化）。
+    # 保留 A 基线用例「声明 MEDIUM 的普通检索配置仍判 MEDIUM」的既有口径。
+    if proposal.risk_level is RiskLevel.LOW and (
+        proposal.proposal_type is ProposalType.RETRIEVAL_CONFIG
+        and set(changed) == _LOW_TOP_K_KEYS
+    ):
+        old, new = changed["top_k"]
+        if (
+            _is_int(old) and _is_int(new)
+            and _TOP_K_MIN <= old <= _TOP_K_MAX and _TOP_K_MIN <= new <= _TOP_K_MAX
+            and old != new
+        ):
+            return RiskLevel.LOW, "low-risk:top-k-fine-tune"
+
+    # ③ 普通配置/提示词/抽取调整：缺省 MEDIUM。
+    return RiskLevel.MEDIUM, "medium-default"
 
 
 def classify_risk(proposal: ChangeProposal) -> RiskLevel:
-    """B 侧确定性复核：按变更内容与目标组件判定，不允许仅凭 proposal_type。"""
-    return evaluate(proposal).classified
+    """B 侧确定性复核：按实际变化字段与目标组件判定，不允许仅凭 proposal_type。"""
+    return _classify(proposal)[0]
 
 
 def effective_risk(declared: RiskLevel, classified: RiskLevel) -> RiskLevel:
@@ -70,14 +160,7 @@ def required_signatures(risk: RiskLevel) -> int:
 
 def evaluate(proposal: ChangeProposal) -> RiskEvaluation:
     """对提案做完整风险复核，产出留痕所需的全部字段。"""
-    text = _content_text(proposal)
-    classified: RiskLevel = RiskLevel.MEDIUM
-    matched_rule = "medium-default"
-    for signal in _HIGH_RISK_SIGNALS:
-        if signal in text:
-            classified = RiskLevel.HIGH
-            matched_rule = f"high-risk-signal:{signal}"
-            break
+    classified, matched_rule = _classify(proposal)
     effective = effective_risk(proposal.risk_level, classified)
     return RiskEvaluation(
         declared=proposal.risk_level,
@@ -86,4 +169,28 @@ def evaluate(proposal: ChangeProposal) -> RiskEvaluation:
         matched_rule=matched_rule,
         policy_version=POLICY_VERSION,
         required_signatures=required_signatures(effective),
+    )
+
+
+def snapshot(evaluation: RiskEvaluation) -> dict[str, object]:
+    """可持久化的风险判定快照（入队时冻结，重开库/回读时不再按新策略重算）。"""
+    return {
+        "declared": evaluation.declared.value,
+        "classified": evaluation.classified.value,
+        "effective": evaluation.effective.value,
+        "matched_rule": evaluation.matched_rule,
+        "policy_version": evaluation.policy_version,
+        "required_signatures": evaluation.required_signatures,
+    }
+
+
+def restore_snapshot(data: dict[str, object]) -> RiskEvaluation:
+    """从持久化快照还原风险判定。"""
+    return RiskEvaluation(
+        declared=RiskLevel(str(data["declared"])),
+        classified=RiskLevel(str(data["classified"])),
+        effective=RiskLevel(str(data["effective"])),
+        matched_rule=str(data["matched_rule"]),
+        policy_version=str(data["policy_version"]),
+        required_signatures=int(data["required_signatures"]),
     )

@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from openkb_eval.core.models import ChangeProposal, EvidenceRef, ProposalStatus, RollbackStatus
 from openkb_eval.evolve.context import utcnow
+from openkb_eval.evolve.risk_policy import evaluate as evaluate_risk, snapshot as risk_snapshot
 
 
 class ProposalSubmission(BaseModel):
@@ -48,6 +49,9 @@ class ProposalRecord:
     submission: ProposalSubmission
     event: ProposalLifecycleEvent
     later_events: tuple[ProposalLifecycleEvent, ...] = ()
+    # 入队时冻结的风险判定（声明/最终风险、命中规则、策略版本、审批人数）；
+    # 持久化存储回读时填充，内存记录可为 None（此时按当前策略计算）。
+    risk_snapshot: dict[str, object] | None = None
 
     @property
     def history(self) -> tuple[ProposalLifecycleEvent, ...]:
@@ -235,6 +239,10 @@ class SqliteProposalStore:
         proposal_ref TEXT NOT NULL UNIQUE REFERENCES change_proposal(proposal_ref),
         decision_event_ref TEXT NOT NULL UNIQUE REFERENCES proposal_lifecycle_event(event_ref)
     );
+    CREATE TABLE IF NOT EXISTS proposal_risk_snapshot (
+        proposal_ref TEXT PRIMARY KEY REFERENCES change_proposal(proposal_ref),
+        decision_json TEXT NOT NULL
+    );
     """
 
     _EVENT_COLUMNS = (
@@ -313,7 +321,14 @@ class SqliteProposalStore:
                          submission.proposal.proposal_id, payload),
                     )
                     self._insert_event(event, sequence=0)
-                    results.append(ProposalEnqueueResult(_record(payload, event), created=True))
+                    frozen = risk_snapshot(evaluate_risk(submission.proposal))
+                    self._conn.execute(
+                        "INSERT INTO proposal_risk_snapshot (proposal_ref, decision_json) VALUES (?, ?)",
+                        (proposal_ref, json.dumps(frozen, ensure_ascii=True, allow_nan=False, sort_keys=True)),
+                    )
+                    results.append(ProposalEnqueueResult(
+                        replace(_record(payload, event), risk_snapshot=frozen), created=True,
+                    ))
         except sqlite3.Error as exc:
             raise ProposalPersistenceError("提案及入队事件写入失败") from exc
         return results
@@ -335,7 +350,11 @@ class SqliteProposalStore:
         history = tuple(self._decode_event(row) for row in rows)
         if not history or history[0].event_type != "QUEUED_FOR_APPROVAL":
             raise ProposalPersistenceError("提案缺少入队事件")
-        return replace(_record(payload, history[0]), later_events=history[1:])
+        row = self._conn.execute(
+            "SELECT decision_json FROM proposal_risk_snapshot WHERE proposal_ref = ?", (proposal_ref,),
+        ).fetchone()
+        frozen = json.loads(row[0]) if row is not None else None
+        return replace(_record(payload, history[0]), later_events=history[1:], risk_snapshot=frozen)
 
     def get(self, proposal_ref: str) -> ProposalRecord | None:
         with self._lock:

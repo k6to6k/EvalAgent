@@ -20,10 +20,7 @@ from openkb_eval.core.models import ProposalStatus, ProposalType, RiskLevel, Rol
 from openkb_eval.evolve.evolution_runtime import EvolutionRuntime
 from openkb_eval.evolve.proposal_lifecycle import ApprovalDecision, ProposalLifecycleError
 from openkb_eval.evolve.proposal_store import ProposalRecord
-from openkb_eval.evolve.risk_policy import (
-    evaluate,
-    required_signatures as policy_signatures,
-)
+from openkb_eval.evolve.risk_policy import evaluate, restore_snapshot
 
 
 class ChangeRequestApiError(Exception):
@@ -117,67 +114,7 @@ def _http_error(exc: ProposalLifecycleError) -> NoReturn:
     raise ChangeRequestApiError(_error_status(exc.error_code), exc.error_code, str(exc))
 
 
-def _verification_summary(record: ProposalRecord) -> dict[str, object] | None:
-    """按当前复测周期分事件提取关联信息，避免跨周期混用。
-
-    撤销后会自动派发恢复复测，产生新的 cycle_id（rollback:*）；原收益判定属于
-    旧周期，通过 record.status 与 history 体现，不混入本摘要。
-    """
-    events = [
-        event for event in record.history
-        if event.event_type == "VERIFICATION" and event.detail is not None
-    ]
-    if not events:
-        return None
-
-    # 当前周期：最后一个 REQUEST 的 cycle_id；无 REQUEST 时取最后一个事件
-    requests = [event for event in events if event.detail.get("phase") == "REQUEST"]
-    current_cycle = (
-        requests[-1].detail.get("cycle_id") if requests else events[-1].detail.get("cycle_id")
-    )
-    in_cycle = [event for event in events if event.detail.get("cycle_id") == current_cycle]
-
-    def find(phase: str):
-        return next(
-            (event for event in reversed(in_cycle) if event.detail.get("phase") == phase), None
-        )
-
-    plan_ev = find("PLAN")
-    request_ev = find("REQUEST")
-    task_ev = find("TASK")
-    observation_ev = find("OBSERVATION")
-    verdict_ev = find("VERDICT")
-
-    # 真实任务号：TASK 事件的 task_id；无 TASK 时回退 OBSERVATION.batch.task_id
-    task_id: str | None = None
-    if task_ev is not None:
-        task_id = task_ev.detail.get("task_id")
-    elif observation_ev is not None and isinstance(observation_ev.detail.get("batch"), dict):
-        task_id = observation_ev.detail["batch"].get("task_id")
-
-    summary: dict[str, object] = {
-        "request_id": request_ev.detail.get("request_id") if request_ev else None,
-        "task_id": task_id,
-        "rollback_ref": request_ev.detail.get("rollback_ref") if request_ev else None,
-        "cycle_id": current_cycle,
-    }
-
-    if verdict_ev is not None:
-        summary["phase"] = "VERDICT"
-        summary["verdict"] = verdict_ev.resulting_status
-        summary["reason"] = verdict_ev.detail.get("reason")
-    elif observation_ev is not None:
-        summary["phase"] = "OBSERVATION"
-    elif task_ev is not None:
-        summary["phase"] = "TASK"
-    elif request_ev is not None:
-        summary["phase"] = "REQUEST"
-    elif plan_ev is not None:
-        summary["phase"] = "PLAN"
-    else:
-        summary["phase"] = "REQUEST"
-
-    return summary
+from openkb_eval.evolve.verification_summary import verification_summary as _verification_summary
 
 
 def _api_status(record: ProposalRecord) -> str:
@@ -211,8 +148,11 @@ def _to_change_request(record: ProposalRecord, *, required_signatures: int = 1) 
         }
         for event in record.history
     ]
-    evaluation = evaluate(proposal)
-    required = max(required_signatures, policy_signatures(evaluation.effective))
+    if record.risk_snapshot is not None:
+        evaluation = restore_snapshot(record.risk_snapshot)
+    else:
+        evaluation = evaluate(proposal)
+    required = max(required_signatures, evaluation.required_signatures)
     completed = sum(1 for item in approvals if item["decision"] == "APPROVE")
     api_status = _api_status(record)
     allowed = {
@@ -262,11 +202,13 @@ def _to_change_request(record: ProposalRecord, *, required_signatures: int = 1) 
     auto_approval = _auto_approval(record)
     if auto_approval is not None:
         result["auto_approval"] = auto_approval
-    # 撤销状态与恢复复测派发状态（回滚成功但未派发时，前端据此提示待补发）
+    # 撤销状态与恢复复测派发状态（区分未派发/结果未知/已派发，不误报）
     if record.rollback_status in (RollbackStatus.SUCCEEDED, RollbackStatus.IN_PROGRESS):
+        retest_state = _rollback_retest_state(record)
         result["rollback"] = {
             "status": record.rollback_status.value,
-            "retest_dispatched": _rollback_retest_cycle(record) is not None,
+            "retest_dispatched": retest_state["dispatched"],
+            "retest_status": retest_state["status"],
         }
     return result
 
@@ -291,15 +233,58 @@ def _ensure_managed_type(record: ProposalRecord) -> None:
         )
 
 
-def _rollback_retest_cycle(record: ProposalRecord) -> str | None:
-    """返回撤销后自动派发的恢复复测周期 cycle_id；未派发返回 None。"""
+def _rollback_retest_state(record: ProposalRecord) -> dict[str, object]:
+    """恢复复测的真实派发状态。
+
+    只有拿到真实 task_id（TASK 事件或观测批次中的 task_id）才算已派发；
+    请求已登记但提交结果未知（SUBMISSION_UNKNOWN）不能报已派发。
+    """
+    request_ev = None
     for event in reversed(record.history):
         if (
             event.event_type == "VERIFICATION" and event.detail is not None
-            and event.detail.get("rollback_ref")
+            and event.detail.get("phase") == "REQUEST" and event.detail.get("rollback_ref")
         ):
-            return event.detail.get("cycle_id")
-    return None
+            request_ev = event
+            break
+    if request_ev is None:
+        return {"status": "NOT_DISPATCHED", "dispatched": False, "cycle_id": None, "task_id": None}
+    cycle_id = request_ev.detail.get("cycle_id")
+    in_cycle = [
+        event for event in record.history
+        if event.event_type == "VERIFICATION" and event.detail is not None
+        and event.detail.get("cycle_id") == cycle_id
+    ]
+    task_id = None
+    for event in in_cycle:
+        if event.detail.get("phase") == "TASK" and event.detail.get("task_id"):
+            task_id = event.detail["task_id"]
+    observations = [event for event in in_cycle if event.detail.get("phase") == "OBSERVATION"]
+    latest_obs = observations[-1] if observations else None
+    if latest_obs is not None and task_id is None:
+        batch = latest_obs.detail.get("batch")
+        if isinstance(batch, dict) and batch.get("task_id"):
+            task_id = batch["task_id"]
+    has_verdict = any(event.detail.get("phase") == "VERDICT" for event in in_cycle)
+    if has_verdict:
+        status = "COMPLETED"
+    elif task_id:
+        status = "DISPATCHED"
+    elif latest_obs is not None and "SUBMISSION_UNKNOWN" in (latest_obs.detail.get("issues") or []):
+        status = "SUBMISSION_UNKNOWN"
+    else:
+        status = "SUBMISSION_UNKNOWN"
+    return {
+        "status": status,
+        "dispatched": bool(task_id),
+        "cycle_id": cycle_id,
+        "task_id": task_id,
+    }
+
+
+def _rollback_retest_cycle(record: ProposalRecord) -> str | None:
+    """返回撤销后自动派发的恢复复测周期 cycle_id；未派发返回 None。"""
+    return _rollback_retest_state(record)["cycle_id"]
 
 
 def _last_rollback_ref(record: ProposalRecord) -> str:
@@ -428,6 +413,12 @@ def build_change_request_router(
             runtime.verification.request_rollback_retest(
                 change_id, actor_id=actor, rollback_ref=rollback_ref, reason=body.reason,
             )
+            state = _rollback_retest_state(_record(change_id))
+            if state["status"] == "SUBMISSION_UNKNOWN" and state["cycle_id"]:
+                # 复用同一请求号向外部查询/幂等恢复已登记任务，避免重复创建
+                runtime.verification.refresh_retest(
+                    change_id, actor_id=actor, cycle_id=state["cycle_id"],
+                )
         except ProposalLifecycleError as exc:
             raise _http_error(exc) from exc
         return _render(_record(change_id))

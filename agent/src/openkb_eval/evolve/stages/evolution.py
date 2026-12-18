@@ -17,6 +17,7 @@ from openkb_eval.core.models import (
     StageName,
 )
 from openkb_eval.evolve.context import RunContext
+from openkb_eval.evolve.risk_policy import evaluate
 from openkb_eval.evolve.proposal_store import (
     InMemoryProposalStore,
     ProposalPersistenceError,
@@ -156,6 +157,9 @@ class EvolutionStage:
                 errors.append("approval_mode 当前只接受 MANUAL")
             if proposal.lifecycle_event_refs or proposal.rollback_status is not RollbackStatus.NOT_REQUIRED:
                 errors.append("新提案不得预填生命周期事件或回滚操作状态")
+            if proposal.proposal_type is ProposalType.TARGET_DATA:
+                # 甲方对接口径：管理端变更单只接受配置、规则和提示词类变更，数据类变更不入此流程
+                errors.append("数据类变更不进入管理端审批流程")
             target = (ctx.target_id, proposal.proposal_type, proposal.target_component)
             if self.authorized_targets is None:
                 authorized = ctx.is_mock
@@ -210,10 +214,13 @@ class EvolutionStage:
                 "event_ref": record.event.event_ref,
                 "created": result.created,
             })
+            evaluation = evaluate(submission.proposal)
             decisions.append(EvolutionDecision(
                 queued.proposal_id, submission.proposal.status.value, queued.status.value,
                 record.event.event_type if result.created else "REPLAYED",
-                "进入人工审批队列" if result.created else "回读已入队的提案和事件",
+                f"进入人工审批队列；风险={evaluation.effective.value}（声明={evaluation.declared.value}，"
+                f"命中={evaluation.matched_rule}，会签={evaluation.required_signatures}，"
+                f"策略={evaluation.policy_version}）" if result.created else "回读已入队的提案和事件",
             ))
 
         if rejected:
