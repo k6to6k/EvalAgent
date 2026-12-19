@@ -10,9 +10,13 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
 
-from openkb_eval.core.models import AttributionStatus, ProposalType, RollbackStatus
+from openkb_eval.core.models import AttributionStatus, ProposalType, RiskLevel, RollbackStatus
 from openkb_eval.evolve.context import RunContext, utcnow
-from openkb_eval.evolve.risk_policy import evaluate, required_signatures as policy_signatures
+from openkb_eval.evolve.risk_policy import (
+    evaluate,
+    required_signatures as policy_signatures,
+    snapshot as risk_snapshot,
+)
 from openkb_eval.evolve.proposal_store import (
     EvolutionArchive,
     ProposalEnqueueResult,
@@ -106,6 +110,10 @@ class FormalProposalStore:
         """CREATE TABLE IF NOT EXISTS handoff_proposal_event_detail (
             event_id INTEGER PRIMARY KEY REFERENCES proposal_lifecycle_event(id) ON DELETE CASCADE,
             detail_json TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS handoff_proposal_risk (
+            proposal_ref TEXT PRIMARY KEY REFERENCES handoff_proposal_draft(proposal_ref),
+            decision_json TEXT NOT NULL
         )""",
     )
     _EVENT_SELECT = """
@@ -260,7 +268,23 @@ class FormalProposalStore:
             "(proposal_id, proposal_ref, event_ref, occurred_at) VALUES (?, ?, ?, ?)",
             (cursor.lastrowid, proposal_ref, event.event_ref, event.occurred_at.isoformat()),
         )
-        return record
+        frozen = risk_snapshot(risk)
+        self._save_risk_snapshot(proposal_ref, frozen)
+        return replace(record, risk_snapshot=frozen)
+
+    def _save_risk_snapshot(self, proposal_ref: str, snapshot: dict[str, object]) -> None:
+        self.connection.execute(
+            "INSERT OR REPLACE INTO handoff_proposal_risk (proposal_ref, decision_json) "
+            "VALUES (?, ?)",
+            (proposal_ref, _json(snapshot)),
+        )
+
+    def _load_risk_snapshot(self, proposal_ref: str) -> dict[str, object] | None:
+        row = self.connection.execute(
+            "SELECT decision_json FROM handoff_proposal_risk WHERE proposal_ref = ?",
+            (proposal_ref,),
+        ).fetchone()
+        return json.loads(row[0]) if row is not None else None
 
     @staticmethod
     def _event(row: tuple[str, str, str, str, str, str, str, str | None]) -> ProposalLifecycleEvent:
@@ -284,7 +308,33 @@ class FormalProposalStore:
         later = tuple(self._event(row) for row in self.connection.execute(
             self._EVENT_SELECT + " WHERE q.proposal_ref = ? ORDER BY e.id", (proposal_ref,),
         ))
-        return replace(_record(payload, initial), later_events=later)
+        record = _record(payload, initial)
+        stored = self.connection.execute(
+            "SELECT risk_level, required_approvals FROM change_request WHERE chg_code = ?",
+            (proposal_ref,),
+        ).fetchone()
+        snapshot = self._load_risk_snapshot(proposal_ref)
+        if snapshot is None:
+            # 无入队快照的旧记录：以库中已存的 risk_level / required_approvals 为准，
+            # 不用当前策略重算，保证策略升级或重启后仍可读取。
+            if stored is not None:
+                effective = RiskLevel(str(stored[0]).upper())
+                snapshot = {
+                    "declared": record.submission.proposal.risk_level.value,
+                    "classified": effective.value,
+                    "effective": effective.value,
+                    "matched_rule": "legacy-stored",
+                    "policy_version": "legacy",
+                    "required_signatures": int(stored[1]),
+                }
+        elif stored is not None:
+            # 入队快照存在：重启后校验既定风险/审批门槛未被改写（不按当前策略重算）
+            expected = max(self.required_signatures or 1, int(snapshot["required_signatures"]))
+            if int(stored[1]) != expected:
+                raise ProposalPersistenceError("重开库时禁止改写既定会签门槛")
+            if str(stored[0]).upper() != str(snapshot["effective"]).upper():
+                raise ProposalPersistenceError("重开库时禁止改写既定风险等级")
+        return replace(record, later_events=later, risk_snapshot=snapshot)
 
     def get_event(self, event_ref: str) -> ProposalLifecycleEvent | None:
         row = self.connection.execute(

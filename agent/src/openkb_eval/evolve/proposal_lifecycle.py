@@ -277,14 +277,21 @@ class ProposalLifecycleService:
             else:
                 # 风险分级审批：A 侧声明风险 + B 侧确定性复核取较高值，
                 # 高风险双签、中/低风险单签；全局配置仅作会签人数下限。
-                risk = effective_risk(
-                    record.submission.proposal.risk_level,
-                    classify_risk(record.submission.proposal),
-                )
-                required = max(
-                    self._required_signatures or 1,
-                    policy_signatures(risk),
-                )
+                # 入队已冻结风险判定时使用冻结快照，不随当前策略变化。
+                if record.risk_snapshot is not None:
+                    required = max(
+                        self._required_signatures or 1,
+                        int(record.risk_snapshot["required_signatures"]),
+                    )
+                else:
+                    risk = effective_risk(
+                        record.submission.proposal.risk_level,
+                        classify_risk(record.submission.proposal),
+                    )
+                    required = max(
+                        self._required_signatures or 1,
+                        policy_signatures(risk),
+                    )
                 if required >= 2 and any(event.detail and event.detail["role"] == role for event in approvals):
                     raise ProposalLifecycleError("APPROVAL_ROLE_CONFLICT", "会签需要不同审批角色")
                 to_status = (

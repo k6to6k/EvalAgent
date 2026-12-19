@@ -23,6 +23,7 @@ from openkb_eval.evolve.proposal_store import (
 from openkb_eval.evolve.proposal_verification import ProposalVerificationService
 from openkb_eval.evolve.stages.evolution import EvolutionStage
 from openkb_eval.evolve.verification_metric import VerificationMetricBatch, VerificationRequest
+from openkb_eval.evolve.verification_summary import verification_summary
 
 if TYPE_CHECKING:
     from openkb_eval.evolve.sqlite_repository import EvaluationRepository
@@ -305,6 +306,36 @@ class EvolutionRuntime:
             {"id": record.proposal_ref, "status": record.standard_status}
             for record in self.proposal_store.list_for_run(run_id)
         ]
+
+    def attribution_report(self, proposal_ref: str) -> dict[str, object]:
+        """R5 异常归因数据出口（智能体组提供归因叙述与建议）。
+
+        返回六项数据中的 B 侧可提供部分：
+        ``phenomenon`` / ``evidence_chain`` / ``verification_plan`` /
+        ``verification_result``；``root_causes`` / ``suggestions`` 由 A 侧归因提供，
+        未提供时返回 ``None``（报告侧标记 ``awaiting_agent``，不生成虚构根因）。
+        """
+        record = self.proposal_store.get(proposal_ref)
+        if record is None:
+            raise ProposalLifecycleError("PROPOSAL_NOT_FOUND", "找不到指定提案")
+        proposal = record.submission.proposal
+        verification = verification_summary(record)  # 与管理端 API 共用同一复测摘要逻辑
+        return {
+            "proposal_ref": proposal_ref,
+            "tested_system": record.submission.target_id,
+            "phenomenon": [proposal.rationale],
+            "evidence_chain": [
+                {"evidence_id": evidence_id} for evidence_id in proposal.evidence_chain
+            ],
+            "root_causes": None,  # A 侧归因未接入 → awaiting_agent
+            "suggestions": None,
+            "verification_plan": {
+                "recipe": proposal.verification_recipe,
+                "expected_gain": proposal.expected_gain,
+                "rollback_plan": proposal.rollback_plan,
+            },
+            "verification_result": verification,
+        }
 
     def close(self) -> None:
         self._resources.close()
