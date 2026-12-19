@@ -217,6 +217,7 @@ def _auto_approval(record: ProposalRecord) -> dict[str, object] | None:
 
 
 _MANAGED_PROPOSAL_TYPES = frozenset({
+    ProposalType.TARGET_DATA,
     ProposalType.RETRIEVAL_CONFIG,
     ProposalType.EXTRACTION_CONFIG,
     ProposalType.PROMPT_CONFIG,
@@ -224,10 +225,14 @@ _MANAGED_PROPOSAL_TYPES = frozenset({
 
 
 def _ensure_managed_type(record: ProposalRecord) -> None:
-    """管理端变更单只接受配置/提示词类变更；数据类变更（含历史/直接写库）禁止继续审批实施。"""
+    """管理端变更单接受四类提案（数据/检索/抽取/配置），与 REQ-F-07 归因「四类之一」对齐。
+
+    数据类变更同样进入人工审批流程；其风险由 risk_policy 分级（红队库/语料投毒等判 HIGH 双签），
+    而非在类型层面一票否决。
+    """
     if record.submission.proposal.proposal_type not in _MANAGED_PROPOSAL_TYPES:
         raise ChangeRequestApiError(
-            409, "PROPOSAL_TYPE_NOT_MANAGED", "数据类变更不进入管理端审批流程",
+            409, "PROPOSAL_TYPE_NOT_MANAGED", "不支持的提案类型",
         )
 
 
