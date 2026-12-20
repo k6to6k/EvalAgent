@@ -1,9 +1,16 @@
-"""管理端 change-requests HTTP 接口（对齐 management_openapi.json 契约）。
+""".. deprecated:: 方案A
+
+管理端 change-requests HTTP 接口（对齐 management_openapi.json 契约）——**已废弃**。
 
 端点与请求/响应按对接包 `management_openapi.json` 的 `/api/v1/change-requests/*` 冻结：
 approve / reject / retest / revoke / detail / list。鉴权与授权由宿主注入（见
 ``build_change_request_router`` 的 ``actor_header``），本模块只把已认证的 actor_id
 传给 B 侧生命周期服务，并把 ``ProposalLifecycleError`` 映射为标准 HTTP 状态码。
+
+本模块已被 ``management/api.py``（FastAPI 路由层）取代：变更单 6 端点统一走
+``management/service.py`` 的 ``list/get/approve/reject/revoke/retest_change_request``，
+路径对齐甲方文档（无 ``/list`` / ``/detail`` 后缀）。本文件仅保留作历史对照，
+不再维护、不再作为对外入口。
 """
 
 from __future__ import annotations

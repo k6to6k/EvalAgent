@@ -5,10 +5,11 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from openkb_eval.core.agent_settings import Approver
 from openkb_eval.evolve.approval_guard import ApprovalRoster
-from openkb_eval.evolve.management import ManagementService, create_app
+from openkb_eval.evolve.management import ManagementService, create_management_app
 
 NOW = "2026-12-15T00:00:00+00:00"
 
@@ -62,8 +63,8 @@ def env(tmp_path: Path):
     )
     c.commit()
     holder = {"who": None}
-    app = create_app(svc, identity=lambda: holder["who"])
-    client = app.test_client()
+    app = create_management_app(svc, identity=lambda: holder["who"])
+    client = TestClient(app)
 
     def act(name: str, role: str = "operator") -> None:
         holder["who"] = (name, role)
@@ -76,14 +77,14 @@ def test_revoke_requires_reason_and_records_action(env):
     svc, client, act, calls = env
     act("alice")
     missing = client.post("/api/v1/change-requests/CHG-1/revoke", json={})
-    assert missing.status_code == 400 and missing.get_json()["code"] == 1002
+    assert missing.status_code == 400 and missing.json()["code"] == 1002
 
     accepted = client.post("/api/v1/change-requests/CHG-1/revoke", json={"reason": "配置回退"})
     assert accepted.status_code == 202
-    assert accepted.get_json()["data"]["run_code"] == "RUN-CHG-1-revoke"
+    assert accepted.json()["data"]["run_code"] == "RUN-CHG-1-revoke"
     assert calls == [("alice", "CHG-1", "revoke:CHG-1")]
 
-    detail = client.get("/api/v1/change-requests/CHG-1").get_json()["data"]
+    detail = client.get("/api/v1/change-requests/CHG-1").json()["data"]
     assert detail["rollback_status"] == "ROLLED_BACK"
     assert detail["allowed_actions"] == ["retest"]
     assert detail["actions"][0]["reason"] == "配置回退"
@@ -94,12 +95,12 @@ def test_retest_requires_successful_revoke(env):
     svc, client, act, _ = env
     act("alice")
     blocked = client.post("/api/v1/change-requests/CHG-1/retest", json={"reason": "复测"})
-    assert blocked.status_code == 409 and blocked.get_json()["code"] in (2021, 2043)
+    assert blocked.status_code == 409 and blocked.json()["code"] in (2021, 2043)
 
     client.post("/api/v1/change-requests/CHG-1/revoke", json={"reason": "配置回退"})
     accepted = client.post("/api/v1/change-requests/CHG-1/retest", json={"reason": "恢复后复测"})
     assert accepted.status_code == 202
-    detail = client.get("/api/v1/change-requests/CHG-1").get_json()["data"]
+    detail = client.get("/api/v1/change-requests/CHG-1").json()["data"]
     assert detail["verification"]["reason"] == "恢复后复测"
     assert detail["verification"]["run_code"] == "RUN-CHG-1-retest"
 
@@ -129,5 +130,5 @@ def test_change_actions_require_host_identity(env):
     svc, client, act, calls = env
     denied = client.post("/api/v1/change-requests/CHG-1/revoke", json={"reason": "x"},
                          headers={"X-User": "alice"})
-    assert denied.status_code == 401 and denied.get_json()["code"] == 1003
+    assert denied.status_code == 401 and denied.json()["code"] == 1003
     assert calls == []

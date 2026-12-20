@@ -28,6 +28,7 @@ stats = ["numpy", "scipy"]          # metrics/stats 统计口径启用
 judge = ["openai>=1.0"]             # LLM 裁判默认不装:核心指标不使用 LLM 判分
 bench = ["ir-measures"]             # BEIR 基准复跑、标准 IR 指标对拍
 preview = ["flask>=2.2,<4"]         # app.py 只读预览服务（与 requirements.txt 一致）
+api = ["fastapi>=0.110,<1", "uvicorn[standard]>=0.29,<1"]  # Web 管理端 FastAPI 服务（management/api.py）
 dev = [
     "pytest>=7.4",
     "pytest-cov>=4.1",

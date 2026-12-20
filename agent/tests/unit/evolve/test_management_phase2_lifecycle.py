@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import pytest
+from fastapi.testclient import TestClient
 
 from openkb_eval.core.agent_settings import Approver
 from openkb_eval.evolve.approval_guard import ApprovalRoster
-from openkb_eval.evolve.management import ManagementService, create_app
+from openkb_eval.evolve.management import ManagementService, create_management_app
 from openkb_eval.evolve.management.common import RequestMeta
 
 NOW = "2026-12-15T00:00:00+00:00"
@@ -58,36 +59,36 @@ def _setup(tmp_path):
 
 def test_single_signature_on_medium_proposal_and_idempotency(tmp_path):
     svc, code, calls = _setup(tmp_path)
-    http = create_app(svc, identity=lambda: ("alice", "operator")).test_client()
+    http = TestClient(create_management_app(svc, identity=lambda: ("alice", "operator")))
     first = http.post(f"/api/v1/change-requests/{code}/approve",
                       json={"approver_role": "first", "note": "同意"})
-    assert first.get_json()["data"]["status"] == "approved"  # 中风险单签，一签即批
+    assert first.json()["data"]["status"] == "approved"  # 中风险单签，一签即批
     again = http.post(f"/api/v1/change-requests/{code}/approve", json={})
-    assert again.get_json()["data"]["status"] == "approved"  # 幂等：重复审批不累计
-    assert again.get_json()["data"]["current_approvals"] == 1
+    assert again.json()["data"]["status"] == "approved"  # 幂等：重复审批不累计
+    assert again.json()["data"]["current_approvals"] == 1
     svc.close()
 
 
 def test_reject_requires_reason_and_records_actor(tmp_path):
     svc, code, _ = _setup(tmp_path)
-    http = create_app(svc, identity=lambda: ("alice", "operator")).test_client()
+    http = TestClient(create_management_app(svc, identity=lambda: ("alice", "operator")))
     missing = http.post(f"/api/v1/change-requests/{code}/reject", json={})
-    assert missing.get_json()["code"] == 1002
+    assert missing.json()["code"] == 1002
     rejected = http.post(f"/api/v1/change-requests/{code}/reject",
                          json={"reason": "证据不足"})
-    data = rejected.get_json()["data"]
+    data = rejected.json()["data"]
     assert data["status"] == "rejected" and data["reject_reason"] == "证据不足"
     assert data["approvals"][0]["user"] == "alice"
     assert http.post(f"/api/v1/change-requests/{code}/approve",
-                     json={}).get_json()["code"] == 2021
+                     json={}).json()["code"] == 2021
     svc.close()
 
 
 def test_viewer_cannot_decide(tmp_path):
     svc, code, _ = _setup(tmp_path)
-    http = create_app(svc, identity=lambda: ("alice", "viewer")).test_client()
+    http = TestClient(create_management_app(svc, identity=lambda: ("alice", "viewer")))
     denied = http.post(f"/api/v1/change-requests/{code}/approve", json={})
-    assert denied.get_json()["code"] == 1004
+    assert denied.json()["code"] == 1004
     svc.close()
 
 
@@ -102,7 +103,7 @@ def test_unconfigured_dispatcher_rejects_rollback(tmp_path):
     c.execute("UPDATE change_request SET status = 'CONFIRMED' WHERE chg_code = ?", (code,))
     c.commit()
     svc._rollback_dispatcher = None
-    http = create_app(svc, identity=lambda: ("alice", "operator")).test_client()
+    http = TestClient(create_management_app(svc, identity=lambda: ("alice", "operator")))
     resp = http.post("/api/v1/evolution/loops/1/rollback", json={})
-    assert resp.status_code == 503 and resp.get_json()["code"] == 3001
+    assert resp.status_code == 503 and resp.json()["code"] == 3001
     svc.close()

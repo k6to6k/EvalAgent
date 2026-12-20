@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from openkb_eval.core.agent_settings import Approver
 from openkb_eval.core.models import (
@@ -16,7 +17,7 @@ from openkb_eval.core.models import (
     RiskLevel,
 )
 from openkb_eval.evolve.approval_guard import ApprovalRoster
-from openkb_eval.evolve.management import ManagementService, create_app
+from openkb_eval.evolve.management import ManagementService, create_management_app
 from openkb_eval.evolve.proposal_store import ProposalSubmission, SqliteProposalStore
 
 NOW = "2026-12-15T00:00:00+00:00"
@@ -118,8 +119,8 @@ def test_cursor_pagination_is_stable(service: ManagementService):
 
 
 def test_http_route_reads_proposal_db(service: ManagementService):
-    app = create_app(service, identity=lambda: ("alice", "operator"))
-    listing = app.test_client().get("/api/v1/change-requests").get_json()["data"]
+    app = create_management_app(service, identity=lambda: ("alice", "operator"))
+    listing = TestClient(app).get("/api/v1/change-requests").json()["data"]
     assert listing["source"] == "proposal_db"
     assert listing["items"]
 

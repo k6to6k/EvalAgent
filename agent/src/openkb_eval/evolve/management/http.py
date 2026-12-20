@@ -1,9 +1,13 @@
-"""Web 管理端第一阶段 HTTP 适配层（Flask 蓝图）。
+""".. deprecated:: 方案A
+
+Web 管理端第一阶段 HTTP 适配层（Flask 蓝图）——**已废弃**。
 
 依据：《OpenKB-Eval_Web管理端接口设计说明书.md》§2（前缀、包络、请求头）
 及 §6/§10/§11/§4（接口路径）。
 
-本模块独立于 ``app.py`` 的只读预览服务；挂载时使用 ``/api/v1`` 前缀。
+本模块已被 ``management/api.py``（FastAPI 路由层）取代，作为唯一对外路由层；
+请改用 ``management/api_app.py`` 的 ``create_management_app``。本文件仅保留作
+历史对照，不再维护、不再作为对外入口。
 """
 
 from __future__ import annotations

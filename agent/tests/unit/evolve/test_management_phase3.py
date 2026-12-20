@@ -5,8 +5,9 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
-from openkb_eval.evolve.management import ManagementService, create_app
+from openkb_eval.evolve.management import ManagementService, create_management_app
 
 NOW = "2026-12-15T00:00:00+00:00"
 
@@ -79,7 +80,7 @@ def service(tmp_path: Path):
 
 @pytest.fixture
 def client(service: ManagementService):
-    return create_app(service, identity=lambda: ("reviewer", "operator")).test_client()
+    return TestClient(create_management_app(service, identity=lambda: ("reviewer", "operator")))
 
 
 def _chat(client, message, page_context=None):
@@ -89,19 +90,19 @@ def _chat(client, message, page_context=None):
 
 def test_page_context_and_message_required(client):
     missing_ctx = client.post("/api/v1/assistant/copilot/chat", json={"message": "你好"})
-    assert missing_ctx.get_json()["code"] == 1002
+    assert missing_ctx.json()["code"] == 1002
     missing_msg = client.post("/api/v1/assistant/copilot/chat",
                               json={"message": "", "page_context": {"page": "runs"}})
-    assert missing_msg.get_json()["code"] == 1002
+    assert missing_msg.json()["code"] == 1002
     no_page = client.post("/api/v1/assistant/copilot/chat",
                           json={"message": "你好", "page_context": {}})
-    assert no_page.get_json()["code"] == 1002
+    assert no_page.json()["code"] == 1002
 
 
 def test_metric_definition_question(client):
     resp = _chat(client, "跨域 recall 怎么算的",
                  {"page": "metric_detail", "metric_code": "recall_cross_domain"})
-    data = resp.get_json()["data"]
+    data = resp.json()["data"]
     assert data["intent"] == "metric_definition"
     assert "命中题数 / 总题数" in data["reply"]
     assert data["needs_confirmation"] is False
@@ -111,22 +112,22 @@ def test_metric_definition_question(client):
 def test_dataset_version_lookup(client):
     resp = _chat(client, "QA-D2 现在是什么版本？",
                  {"page": "metric_detail", "metric_code": "recall_cross_domain"})
-    data = resp.get_json()["data"]
+    data = resp.json()["data"]
     assert data["intent"] == "lookup"
     assert "v2.4.0" in data["reply"]
     assert "PRIVATE" in data["reply"]
 
 
 def test_run_event_report_change_lookup(client):
-    assert "completed" in _chat(client, "看下 RUN-20260928-0087 状态").get_json()["data"]["reply"]
-    assert "低于目标线" in _chat(client, "EVT-20260929-012").get_json()["data"]["reply"]
-    assert "已归因" in _chat(client, "R5-20260914-02").get_json()["data"]["reply"]
-    data = _chat(client, "CHG-20261028-017 现在什么状态").get_json()["data"]
+    assert "completed" in _chat(client, "看下 RUN-20260928-0087 状态").json()["data"]["reply"]
+    assert "低于目标线" in _chat(client, "EVT-20260929-012").json()["data"]["reply"]
+    assert "已归因" in _chat(client, "R5-20260914-02").json()["data"]["reply"]
+    data = _chat(client, "CHG-20261028-017 现在什么状态").json()["data"]
     assert "0/2" in data["reply"] and "high" in data["reply"]
 
 
 def test_unknown_identifier_is_reported_not_faked(client):
-    data = _chat(client, "QA-D9 是什么版本").get_json()["data"]
+    data = _chat(client, "QA-D9 是什么版本").json()["data"]
     assert data["intent"] == "lookup"
     assert "未找到" in data["reply"]
 
@@ -152,7 +153,7 @@ def test_write_commands_require_confirmation(client, service):
          "export_cases", "/api/v1/metrics/recall_cross_domain/export", "POST"),
     ]
     for message, ctx, intent, endpoint, method in cases:
-        data = _chat(client, message, ctx).get_json()["data"]
+        data = _chat(client, message, ctx).json()["data"]
         assert data["intent"] == intent, message
         assert data["needs_confirmation"] is True, message
         pending = data["pending_action"]
@@ -166,14 +167,14 @@ def test_write_commands_require_confirmation(client, service):
 
 
 def test_write_without_required_id_asks_for_it(client):
-    data = _chat(client, "帮我回滚", {"page": "evolution"}).get_json()["data"]
+    data = _chat(client, "帮我回滚", {"page": "evolution"}).json()["data"]
     assert data["intent"] == "rollback"
     assert data["needs_confirmation"] is False
     assert "loop" in data["reply"].lower() or "循环" in data["reply"]
 
 
 def test_viewer_can_chat_but_cannot_prepare_write(service):
-    viewer = create_app(service, identity=lambda: ("reviewer", "viewer")).test_client()
+    viewer = TestClient(create_management_app(service, identity=lambda: ("reviewer", "viewer")))
     assert _chat(viewer, "跨域 recall 口径").status_code == 200
     denied = viewer.post("/api/v1/assistant/copilot/chat", headers={"X-Role": "admin"},
                          json={"message": "启动评测", "page_context": {"page": "runs"}})
@@ -181,15 +182,15 @@ def test_viewer_can_chat_but_cannot_prepare_write(service):
 
 
 def test_identity_workspace_and_route_segments(client, service):
-    anonymous = create_app(service).test_client()
+    anonymous = TestClient(create_management_app(service))
     body = {"message": "启动评测", "page_context": {"page": "runs"}}
     assert anonymous.post("/api/v1/assistant/copilot/chat", json=body,
                           headers={"X-User": "reviewer"}).status_code == 401
     assert client.post("/api/v1/assistant/copilot/chat", json=body,
                        headers={"X-Workspace-Id": "2"}).status_code == 403
-    other = create_app(service, prefix="/test/v1",
-                       identity=lambda: ("reviewer", "operator")).test_client()
-    data = other.post("/test/v1/assistant/copilot/chat", json=body).get_json()["data"]
+    other = TestClient(create_management_app(service, prefix="/test/v1",
+                       identity=lambda: ("reviewer", "operator")))
+    data = other.post("/test/v1/assistant/copilot/chat", json=body).json()["data"]
     assert data["pending_action"]["endpoint"] == "/test/v1/runs"
     assert data["pending_action"]["required_fields"] == ["adapter_id", "dataset_ids", "level"]
     assert _chat(client, "删除批次", {"page": "runs", "run_id": "../events"}).status_code == 400
@@ -197,10 +198,10 @@ def test_identity_workspace_and_route_segments(client, service):
 
 def test_explicit_identifier_takes_priority_and_no_action_on_negation(client):
     ctx = {"page": "runs", "run_id": "RUN-OTHER"}
-    pending = _chat(client, "暂停RUN-20260928-0087", ctx).get_json()["data"]["pending_action"]
+    pending = _chat(client, "暂停RUN-20260928-0087", ctx).json()["data"]["pending_action"]
     assert pending["endpoint"] == "/api/v1/runs/RUN-20260928-0087/pause"
     for message in ("不要暂停RUN-20260928-0087", "暂停还是删除RUN-20260928-0087"):
-        assert "pending_action" not in _chat(client, message, ctx).get_json()["data"]
+        assert "pending_action" not in _chat(client, message, ctx).json()["data"]
 
 
 def test_metric_result_is_read_from_visible_run_only(client, service):
@@ -210,10 +211,10 @@ def test_metric_result_is_read_from_visible_run_only(client, service):
                "0.7, 'green', 100, 30, '{}', ?)", (NOW,))
     db.commit()
     ctx = {"page": "metric_detail", "metric_code": "recall_cross_domain", "run_id": "RUN-20260928-0087"}
-    data = _chat(client, "这批指标结果", ctx).get_json()["data"]
+    data = _chat(client, "这批指标结果", ctx).json()["data"]
     assert data["intent"] == "metric_result" and "失败 30" in data["reply"]
-    assert "命中题数" in _chat(client, "怎么算", ctx).get_json()["data"]["reply"]
+    assert "命中题数" in _chat(client, "怎么算", ctx).json()["data"]["reply"]
     db.execute("UPDATE management_run_meta SET deleted_at = ? WHERE run_id = 1", (NOW,))
     db.commit()
-    assert "未找到" in _chat(client, "这批指标结果", ctx).get_json()["data"]["reply"]
-    assert "未找到" in _chat(client, "RUN-20260928-0087").get_json()["data"]["reply"]
+    assert "未找到" in _chat(client, "这批指标结果", ctx).json()["data"]["reply"]
+    assert "未找到" in _chat(client, "RUN-20260928-0087").json()["data"]["reply"]

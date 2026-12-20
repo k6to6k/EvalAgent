@@ -5,10 +5,11 @@ import json
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from openkb_eval.core.agent_settings import Approver
 from openkb_eval.evolve.approval_guard import ApprovalRoster
-from openkb_eval.evolve.management import ManagementService, create_app
+from openkb_eval.evolve.management import ManagementService, create_management_app
 
 NOW = "2026-12-15T00:00:00+00:00"
 
@@ -105,22 +106,22 @@ def service(tmp_path: Path):
 @pytest.fixture
 def client(service: ManagementService):
     holder = {"who": None}
-    app = create_app(service, identity=lambda: holder["who"])
+    app = create_management_app(service, identity=lambda: holder["who"])
 
     def set_actor(name, role="operator"):
         holder["who"] = (name, role)
 
-    return app.test_client(), set_actor
+    return TestClient(app), set_actor
 
 
 def test_list_and_detail_change_requests(client):
     http, _ = client
-    listing = http.get("/api/v1/change-requests").get_json()["data"]
+    listing = http.get("/api/v1/change-requests").json()["data"]
     assert listing["pending_count"] == 1
-    detail = http.get("/api/v1/change-requests/CHG-HIGH-1").get_json()["data"]
+    detail = http.get("/api/v1/change-requests/CHG-HIGH-1").json()["data"]
     assert detail["change"]["detail"] == "v1 -> v2"
     assert detail["rollback_plan"] == "回退至 v1 配置"
-    assert http.get("/api/v1/change-requests/NOPE").get_json()["code"] == 2001
+    assert http.get("/api/v1/change-requests/NOPE").json()["code"] == 2001
 
 
 def test_approval_requires_host_identity_and_lifecycle(client):
@@ -128,11 +129,11 @@ def test_approval_requires_host_identity_and_lifecycle(client):
     # 客户端自报身份头不作为审批人；无宿主身份返回 1003
     denied = http.post("/api/v1/change-requests/CHG-HIGH-1/approve",
                        json={"approver_role": "first"}, headers={"X-User": "alice"})
-    assert denied.status_code == 401 and denied.get_json()["code"] == 1003
+    assert denied.status_code == 401 and denied.json()["code"] == 1003
     set_actor("alice")
     unknown = http.post("/api/v1/change-requests/CHG-HIGH-1/approve", json={})
     # 没有可核验的提案生命周期时拒绝审批
-    assert unknown.get_json()["code"] == 2021
+    assert unknown.json()["code"] == 2021
 
 
 def test_rollback_requires_authorized_dispatcher(client, service):
@@ -140,7 +141,7 @@ def test_rollback_requires_authorized_dispatcher(client, service):
     set_actor("alice")
     # 没有归档提案的回滚方案
     no_plan = http.post("/api/v1/evolution/loops/LOOP-1/rollback", json={})
-    assert no_plan.status_code == 409 and no_plan.get_json()["code"] == 2042
+    assert no_plan.status_code == 409 and no_plan.json()["code"] == 2042
     c = service.connection
     c.execute(
         """INSERT INTO evolution_archive(loop_id, proposal_id, verdict, improvement_path,
@@ -152,7 +153,7 @@ def test_rollback_requires_authorized_dispatcher(client, service):
     c.commit()
     accepted = http.post("/api/v1/evolution/loops/LOOP-1/rollback", json={})
     assert accepted.status_code == 202
-    assert accepted.get_json()["data"]["rollback_run_id"] == "ROLLBACK-CHG-HIGH-1"
+    assert accepted.json()["data"]["rollback_run_id"] == "ROLLBACK-CHG-HIGH-1"
     # 未注入执行器时不接受回滚
     bare = ManagementService(service.database.with_name("bare.sqlite"))
     bare.close()
@@ -161,18 +162,18 @@ def test_rollback_requires_authorized_dispatcher(client, service):
 
 def test_reports_projection_and_evidence(client):
     http, _ = client
-    summary = http.get("/api/v1/reports/summary").get_json()["data"]
+    summary = http.get("/api/v1/reports/summary").json()["data"]
     assert {item["type"] for item in summary["items"]} >= {"R1", "R2", "R3", "R4", "R5", "R6"}
     r5 = next(item for item in summary["items"] if item["type"] == "R5")
     assert r5["total"] == 1 and r5["latest"]["report_id"] == "R5-1"
-    listing = http.get("/api/v1/reports?type=R5").get_json()["data"]
+    listing = http.get("/api/v1/reports?type=R5").json()["data"]
     assert listing["total"] == 1
-    detail = http.get("/api/v1/reports/R5-1").get_json()["data"]
+    detail = http.get("/api/v1/reports/R5-1").json()["data"]
     assert detail["type"] == "R5" and detail["phenomenon"] == "跨域 recall 下降"
     assert detail["evidence_chain"] == [{"id": "E1", "desc": "metric"}]
     assert detail["root_cause"]["class"] == "retrieval"
     assert detail["root_cause"]["detail"] == "索引配置不一致"
-    evidence = http.get("/api/v1/reports/R5-1/evidence/E1").get_json()["data"]
+    evidence = http.get("/api/v1/reports/R5-1/evidence/E1").json()["data"]
     assert evidence["id"] == "E1" and evidence["kind"] == "metric"
-    assert http.get("/api/v1/reports/NOPE").get_json()["code"] == 2001
-    assert http.get("/api/v1/reports/R5-1/evidence/NOPE").get_json()["code"] == 2001
+    assert http.get("/api/v1/reports/NOPE").json()["code"] == 2001
+    assert http.get("/api/v1/reports/R5-1/evidence/NOPE").json()["code"] == 2001

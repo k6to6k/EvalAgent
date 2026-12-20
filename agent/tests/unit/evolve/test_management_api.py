@@ -8,7 +8,9 @@ from threading import Barrier
 
 import pytest
 
-from openkb_eval.evolve.management import ManagementService, create_app
+from fastapi.testclient import TestClient
+
+from openkb_eval.evolve.management import ManagementService, create_management_app
 from openkb_eval.evolve.management.common import request_meta
 
 NOW = "2026-12-15T00:00:00+00:00"
@@ -63,7 +65,7 @@ def service(tmp_path: Path):
 
 @pytest.fixture
 def client(service: ManagementService):
-    return create_app(service).test_client()
+    return TestClient(create_management_app(service))
 
 
 def _post(client, path, payload, headers=None):
@@ -72,46 +74,46 @@ def _post(client, path, payload, headers=None):
 
 def test_common_envelope_and_role(client):
     resp = client.get("/api/v1/evolution/loops/current")
-    body = resp.get_json()
+    body = resp.json()
     assert resp.status_code == 200
     assert body["code"] == 0 and body["message"] == "ok" and "request_id" in body
     assert "data" in body
     resp = client.get("/api/v1/events", headers={"X-Role": "admin", "X-Request-Id": "req_x"})
     assert resp.headers["X-Request-Id"] == "req_x"
-    assert resp.get_json()["request_id"] == "req_x"
+    assert resp.json()["request_id"] == "req_x"
     # 非法角色 1002
     bad = client.get("/api/v1/events", headers={"X-Role": "root"})
-    assert bad.status_code == 400 and bad.get_json()["code"] == 1002
+    assert bad.status_code == 400 and bad.json()["code"] == 1002
     # viewer 不得写
     denied = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T1",
     }, headers={"X-Role": "viewer"})
-    assert denied.status_code == 403 and denied.get_json()["code"] == 1004
+    assert denied.status_code == 403 and denied.json()["code"] == 1004
 
 
 def test_create_run_validation_and_idempotency(client, service):
     missing = _post(client, "/api/v1/runs", {"adapter_id": "ADP-001", "dataset_ids": [],
                                              "level": "T1"})
-    assert missing.status_code == 400 and missing.get_json()["code"] == 1002
+    assert missing.status_code == 400 and missing.json()["code"] == 1002
     pending = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-PENDING", "dataset_ids": ["QA-D2"], "level": "T1",
     })
-    assert pending.status_code == 409 and pending.get_json()["code"] == 2011
+    assert pending.status_code == 409 and pending.json()["code"] == 2011
     bad_level = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T9",
     })
-    assert bad_level.get_json()["code"] == 1002
+    assert bad_level.json()["code"] == 1002
     unknown = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-404", "dataset_ids": ["QA-D2"], "level": "T1",
     })
-    assert unknown.status_code == 404 and unknown.get_json()["code"] == 2001
+    assert unknown.status_code == 404 and unknown.json()["code"] == 2001
 
     first = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T1",
         "report_format": "markdown",
     })
     assert first.status_code == 202
-    data = first.get_json()["data"]
+    data = first.json()["data"]
     assert data["run_id"].startswith("RUN-") and data["status"] == "queued"
     assert data["scoped_metrics"] == 1 and data["scoped_datasets"] == 1
     # 同适配器同级别 60s 内重复提交 → 幂等返回既有 run_id
@@ -119,14 +121,14 @@ def test_create_run_validation_and_idempotency(client, service):
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T1",
     })
     assert second.status_code == 202
-    assert second.get_json()["data"]["run_id"] == data["run_id"]
+    assert second.json()["data"]["run_id"] == data["run_id"]
     # X-Idempotency-Key 跨级别也返回同一 run
     third = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T1",
     }, headers={"X-Idempotency-Key": "idem-1"})
-    assert third.get_json()["data"]["run_id"] == data["run_id"]
+    assert third.json()["data"]["run_id"] == data["run_id"]
 
-    detail = client.get(f"/api/v1/runs/{data['run_id']}").get_json()["data"]
+    detail = client.get(f"/api/v1/runs/{data['run_id']}").json()["data"]
     assert detail["counts"]["total"] == 1
     assert detail["metrics"][0] == {"metric_code": "recall_cross_domain", "state": "queued"}
     assert detail["waiting_reason"]
@@ -137,27 +139,27 @@ def test_t2_run_executes_runner_and_exposes_logs(client):
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T2",
     })
     assert resp.status_code == 202
-    data = resp.get_json()["data"]
+    data = resp.json()["data"]
     run_id = data["run_id"]
     assert data["status"] == "completed"
-    detail = client.get(f"/api/v1/runs/{run_id}").get_json()["data"]
+    detail = client.get(f"/api/v1/runs/{run_id}").json()["data"]
     assert detail["status"] == "completed" and detail["progress"] == 1.0
     assert detail["counts"]["completed"] == 1
     assert detail["duration"] is not None
-    logs = client.get(f"/api/v1/runs/{run_id}/logs").get_json()["data"]
+    logs = client.get(f"/api/v1/runs/{run_id}/logs").json()["data"]
     assert logs["next_seq"] >= 1
     assert logs["items"][0]["seq"] == 1
     after = logs["next_seq"]
-    tail = client.get(f"/api/v1/runs/{run_id}/logs?after_seq={after}").get_json()["data"]
+    tail = client.get(f"/api/v1/runs/{run_id}/logs?after_seq={after}").json()["data"]
     assert tail["items"] == [] and tail["next_seq"] == after
     warned = client.get(f"/api/v1/runs/{run_id}/logs?only_warning=true&after_seq=0")
-    assert all(item["level"] in ("warn", "error") for item in warned.get_json()["data"]["items"])
+    assert all(item["level"] in ("warn", "error") for item in warned.json()["data"]["items"])
 
-    current = client.get("/api/v1/runs/current").get_json()["data"]
+    current = client.get("/api/v1/runs/current").json()["data"]
     assert isinstance(current["runs"], list)
-    listing = client.get("/api/v1/runs?mode=manual&time_range=all").get_json()["data"]
+    listing = client.get("/api/v1/runs?mode=manual&time_range=all").json()["data"]
     assert listing["total"] == 1 and listing["items"][0]["run_id"] == run_id
-    history = client.get("/api/v1/runs/history").get_json()["data"]
+    history = client.get("/api/v1/runs/history").json()["data"]
     assert history["total"] == 1 and history["items"][0]["run_id"] == run_id
     assert history["items"][0]["duration"] is not None
 
@@ -165,54 +167,54 @@ def test_t2_run_executes_runner_and_exposes_logs(client):
 def test_pause_resume_delete_rules(client):
     run_id = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T1",
-    }).get_json()["data"]["run_id"]
+    }).json()["data"]["run_id"]
     paused = client.post(f"/api/v1/runs/{run_id}/pause")
-    assert paused.status_code == 200 and paused.get_json()["data"]["status"] == "paused"
+    assert paused.status_code == 200 and paused.json()["data"]["status"] == "paused"
     resumed = client.post(f"/api/v1/runs/{run_id}/resume")
-    assert resumed.get_json()["data"]["status"] == "queued"
+    assert resumed.json()["data"]["status"] == "queued"
     # 非 paused 不可恢复
     again = client.post(f"/api/v1/runs/{run_id}/resume")
-    assert again.status_code == 409 and again.get_json()["code"] == 2021
+    assert again.status_code == 409 and again.json()["code"] == 2021
 
     deleted = client.delete(f"/api/v1/runs/{run_id}")
-    assert deleted.status_code == 200 and deleted.get_json()["data"]["deleted"] is True
+    assert deleted.status_code == 200 and deleted.json()["data"]["deleted"] is True
     gone = client.get(f"/api/v1/runs/{run_id}")
-    assert gone.status_code == 404 and gone.get_json()["code"] == 2001
+    assert gone.status_code == 404 and gone.json()["code"] == 2001
 
     done = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T2",
-    }).get_json()["data"]["run_id"]
+    }).json()["data"]["run_id"]
     # 终态：不可暂停、不可删除
     pause = client.post(f"/api/v1/runs/{done}/pause")
-    assert pause.status_code == 409 and pause.get_json()["code"] == 2021
+    assert pause.status_code == 409 and pause.json()["code"] == 2021
     delete = client.delete(f"/api/v1/runs/{done}")
-    assert delete.status_code == 409 and delete.get_json()["code"] == 2022
+    assert delete.status_code == 409 and delete.json()["code"] == 2022
 
 
 def test_events_filter_detail_and_close_requires_verification(client, service):
     run_id = _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T2",
-    }).get_json()["data"]["run_id"]
-    listing = client.get("/api/v1/events?level=T2&status=analyzing").get_json()["data"]
+    }).json()["data"]["run_id"]
+    listing = client.get("/api/v1/events?level=T2&status=analyzing").json()["data"]
     assert listing["total"] == 1
     item = listing["items"][0]
     assert item["metric_code"] == "recall_cross_domain"
     assert item["breach"]["desc"] and item["metric_name"] == "跨域 recall@5"
     event_id = item["event_id"]
 
-    detail = client.get(f"/api/v1/events/{event_id}").get_json()["data"]
+    detail = client.get(f"/api/v1/events/{event_id}").json()["data"]
     assert detail["target"] is not None and detail["created_at"]
     assert detail["breach"]["rule"]
 
     blocked = client.post(f"/api/v1/events/{event_id}/ack", json={"action": "close"})
-    assert blocked.status_code == 409 and blocked.get_json()["code"] == 2041
+    assert blocked.status_code == 409 and blocked.json()["code"] == 2041
     bad_action = client.post(f"/api/v1/events/{event_id}/ack", json={"action": "open"})
-    assert bad_action.status_code == 400 and bad_action.get_json()["code"] == 1002
+    assert bad_action.status_code == 400 and bad_action.json()["code"] == 1002
 
     c = service.connection
     c.execute("UPDATE event SET verification_run_id = run_id WHERE event_code = ?", (event_id,))
     c.commit()
-    assert client.post(f"/api/v1/events/{event_id}/ack", json={"action": "close"}).get_json()["code"] == 2041
+    assert client.post(f"/api/v1/events/{event_id}/ack", json={"action": "close"}).json()["code"] == 2041
     retest_id = c.execute(
         "INSERT INTO run(run_code, adapter_id, adapter_code_snapshot, adapter_name_snapshot, "
         "level, trigger_mode, status, created_at) "
@@ -224,12 +226,12 @@ def test_events_filter_detail_and_close_requires_verification(client, service):
     c.commit()
     closed = client.post(f"/api/v1/events/{event_id}/ack",
                          json={"action": "close", "note": "证伪窗口已通过"})
-    assert closed.status_code == 200 and closed.get_json()["data"]["status"] == "closed"
-    after = client.get(f"/api/v1/events/{event_id}").get_json()["data"]
+    assert closed.status_code == 200 and closed.json()["data"]["status"] == "closed"
+    after = client.get(f"/api/v1/events/{event_id}").json()["data"]
     assert after["status"] == "closed" and after["closed_at"]
     # 重复关闭幂等
     repeat = client.post(f"/api/v1/events/{event_id}/ack", json={"action": "close"})
-    assert repeat.status_code == 200 and repeat.get_json()["data"]["status"] == "closed"
+    assert repeat.status_code == 200 and repeat.json()["data"]["status"] == "closed"
     # 非法筛选参数
     assert client.get("/api/v1/events?status=unknown").status_code == 400
 
@@ -238,7 +240,7 @@ def test_evolution_loops_current_list_and_archive(client, service):
     _post(client, "/api/v1/runs", {
         "adapter_id": "ADP-001", "dataset_ids": ["QA-D2"], "level": "T2",
     })
-    current = client.get("/api/v1/evolution/loops/current").get_json()["data"]
+    current = client.get("/api/v1/evolution/loops/current").json()["data"]
     assert current["loop_id"].startswith("#")
     assert current["level"] == "T2"
     assert [s["stage"] for s in current["stages"]] == [1, 2, 3, 4, 5]
@@ -247,10 +249,10 @@ def test_evolution_loops_current_list_and_archive(client, service):
     assert "llm_calls" in current["agent_stats"]
     assert current["guardrails"]
 
-    loops = client.get("/api/v1/evolution/loops").get_json()["data"]
+    loops = client.get("/api/v1/evolution/loops").json()["data"]
     assert loops["total"] == 1 and loops["items"][0]["stages"]
 
-    archive = client.get("/api/v1/evolution/archive").get_json()["data"]
+    archive = client.get("/api/v1/evolution/archive").json()["data"]
     assert archive["summary"]["total_loops"] == 1
     assert archive["summary"]["closed"] == 0
     assert archive["items"] == []
@@ -267,7 +269,7 @@ def test_evolution_loops_current_list_and_archive(client, service):
          NOW, NOW, NOW),
     )
     c.commit()
-    archive = client.get("/api/v1/evolution/archive").get_json()["data"]
+    archive = client.get("/api/v1/evolution/archive").json()["data"]
     assert archive["summary"]["closed"] == 1
     assert archive["items"][0]["verdict"] == "收益成立"
     assert archive["items"][0]["gain_pp"] == 7.0
@@ -275,13 +277,13 @@ def test_evolution_loops_current_list_and_archive(client, service):
 
 def test_unknown_route_and_pagination_limits(client):
     resp = client.get("/api/v1/not-there")
-    assert resp.status_code == 404 and resp.get_json()["code"] == 2001
+    assert resp.status_code == 404 and resp.json()["code"] == 2001
     resp = client.get("/api/v1/runs?limit=0")
-    assert resp.status_code == 400 and resp.get_json()["code"] == 1002
+    assert resp.status_code == 400 and resp.json()["code"] == 1002
     resp = client.get("/api/v1/runs?limit=201")
-    assert resp.get_json()["code"] == 1002
+    assert resp.json()["code"] == 1002
     resp = client.get("/api/v1/runs?offset=-1")
-    assert resp.get_json()["code"] == 1002
+    assert resp.json()["code"] == 1002
 
 
 def test_request_meta_defaults():
@@ -298,10 +300,10 @@ def test_enqueue_deduplicates_across_connections_and_survives_reopen(service):
 
     def submit(instance):
         barrier.wait(timeout=5)
-        with create_app(instance).test_client() as http:
+        with TestClient(create_management_app(instance)) as http:
             result = http.post("/api/v1/runs", json=payload)
             assert result.status_code == 202
-            return result.get_json()["data"]["run_id"]
+            return result.json()["data"]["run_id"]
 
     with ManagementService(service.database) as second, ThreadPoolExecutor(2) as workers:
         first_work = workers.submit(submit, service)
@@ -309,7 +311,7 @@ def test_enqueue_deduplicates_across_connections_and_survives_reopen(service):
         run_id = first_work.result(timeout=10)
         assert second_work.result(timeout=10) == run_id
     with ManagementService(service.database) as restarted:
-        http = create_app(restarted).test_client()
-        assert http.get("/api/v1/runs").get_json()["data"]["total"] == 1
-        assert http.get(f"/api/v1/runs/{run_id}").get_json()["data"]["status"] == "queued"
-        assert http.get(f"/api/v1/runs/{run_id}/logs").get_json()["data"]["next_seq"] == 1
+        http = TestClient(create_management_app(restarted))
+        assert http.get("/api/v1/runs").json()["data"]["total"] == 1
+        assert http.get(f"/api/v1/runs/{run_id}").json()["data"]["status"] == "queued"
+        assert http.get(f"/api/v1/runs/{run_id}/logs").json()["data"]["next_seq"] == 1
