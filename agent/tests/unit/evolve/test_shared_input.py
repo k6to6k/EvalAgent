@@ -178,7 +178,7 @@ def test_cli_exports_scope_data_and_global_fallback(shared, tmp_path):
     result = CliRunner().invoke(app, ["demo", "--shared", str(path), "--shared-run", anchor,
                                       "--rules", str(rules), "--result-json", str(output), "--mock"])
     assert result.exit_code == 2, result.output  # Observation, not a recognized failure of the CLI.
-    payload = json.loads(output.read_text())
+    payload = json.loads(output.read_text(encoding="utf-8"))
     assert payload["shared"]["points"][0]["effective_target"]["source"] == "global"
     assert payload["shared"]["assessment"]["outcome"] == "RESULT_NOT_READY"
     assert payload["calls"]["llm_calls"] == 0

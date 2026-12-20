@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from openkb_eval.core.errors import ConfigError
-from openkb_eval.core.models import AgentRunLog, ProposalStatus, ProposalType, StageName
+from openkb_eval.core.models import AgentRunLog, ProposalStatus, ProposalType, StageName, change_component
 from openkb_eval.core.persistence import SqliteRunLogStore
-from openkb_eval.evolve.config_executor import JsonConfigExecutor
+from openkb_eval.evolve.change_executor import ChangeExecutor
 from openkb_eval.evolve.proposal_lifecycle import (
     ImplementationReceipt, ImplementationRequest, ProposalLifecycleError, ProposalLifecycleService,
     RollbackReceipt, RollbackRequest, _rollback_events,
@@ -111,7 +111,7 @@ class EvolutionRuntime:
         required_signatures: int | None = None,
         approval_role: Callable[[str, ProposalSubmission], str | None] | None = None,
         rollback: EvolutionRollbackProvider | None = None,
-        config_executor: JsonConfigExecutor | None = None,
+        config_executor: ChangeExecutor | None = None,
         authorize_rollback_request: Callable[[RollbackRequest, ProposalSubmission], bool] | None = None,
         rollback_retest_actor: str | None = None,
         rollback_period: timedelta = timedelta(days=1),
@@ -174,7 +174,7 @@ class EvolutionRuntime:
         source = registered.record.submission
         request = ImplementationRequest(
             proposal_ref, request_id, actor_id, source.target_id,
-            source.proposal.target_component, source.is_mock,
+            change_component(source.proposal.proposal_type), source.is_mock,
         )
         plan = next((
             item.detail["plan"] for item in registered.record.later_events

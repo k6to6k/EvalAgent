@@ -12,7 +12,7 @@ from pydantic import (
     AwareDatetime, BaseModel, ConfigDict, StrictBool, StringConstraints, ValidationError, model_validator,
 )
 
-from openkb_eval.core.models import ProposalStatus, RollbackStatus
+from openkb_eval.core.models import ProposalStatus, RollbackStatus, change_component
 from openkb_eval.evolve.context import utcnow
 from openkb_eval.evolve.proposal_store import (
     ProposalEventResult,
@@ -381,7 +381,7 @@ class ProposalLifecycleService:
 
         request = ImplementationRequest(
             proposal_ref, request_id, actor_id, record.submission.target_id,
-            record.submission.proposal.target_component, record.submission.is_mock,
+            change_component(record.submission.proposal.proposal_type), record.submission.is_mock,
         )
         receipt: ImplementationReceipt | None = None
         detail: dict[str, object] | None = None
@@ -444,7 +444,7 @@ class ProposalLifecycleService:
             applied_event, applied = _applied_implementation(record)
             request = RollbackRequest(
                 proposal_ref, request_id, applied_event.event_ref, authorization_ref, actor_id,
-                record.submission.target_id, record.submission.proposal.target_component,
+                record.submission.target_id, change_component(record.submission.proposal.proposal_type),
                 record.submission.is_mock, applied.after_version, applied.before_version,
             )
             if (
@@ -526,7 +526,7 @@ class ProposalLifecycleService:
             if (
                 receipt.implementation_event_ref != applied_event.event_ref
                 or receipt.target_id != record.submission.target_id
-                or receipt.target_component != record.submission.proposal.target_component
+                or receipt.target_component != change_component(record.submission.proposal.proposal_type)
                 or receipt.is_mock != record.submission.is_mock or receipt.executor_id != actor_id
                 or receipt.before_version != applied.after_version
                 or not earliest <= receipt.executed_at <= utcnow()

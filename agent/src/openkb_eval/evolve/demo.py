@@ -47,6 +47,7 @@ from openkb_eval.core.errors import ConfigError
 from openkb_eval.core.models import AgentRunTerminalState, RunSources, StageName, TriggerLevel, TriggerType
 from openkb_eval.core.persistence import DuplicateRunLogError, RunLogStore
 from openkb_eval.core.registry import ToolRegistry
+from openkb_eval.evolve.change_executor import ChangeExecutor
 from openkb_eval.evolve.dataset_catalog import (
     AccessBoundary,
     DatasetCatalogItem,
@@ -485,6 +486,7 @@ def run_demo(
     shared: tuple[Path, str] | None = None,
     mock: bool | None = None,
     stage_observer: Callable[[StageName, int], None] | None = None,
+    change_executor: ChangeExecutor | None = None,
 ) -> AgentRunResult:
     """使用同一 Runner 跑 Mock 五阶段或显式选用 P0 验证模式。
 
@@ -633,6 +635,7 @@ def run_demo(
                 EvolutionRuntime(
                     run_db,
                     approval_role=roster.role_of if roster is not None else None,
+                    config_executor=change_executor,
                     # 会签人数交由 risk_policy 风险分级判定（不传固定双签门槛）。
                 )
             )

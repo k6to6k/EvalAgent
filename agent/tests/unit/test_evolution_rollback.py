@@ -8,9 +8,8 @@ from typing import Literal
 
 import pytest
 
-from openkb_eval.core.models import DatasetRef, MetricResultStatus, ProposalStatus, ProposalType, RollbackStatus
-from openkb_eval.evolve import config_executor, proposal_lifecycle, proposal_verification
-from openkb_eval.evolve.config_executor import JsonConfigExecutor
+from openkb_eval.core.models import DatasetRef, MetricResultStatus, ProposalStatus, ProposalType, RollbackStatus, change_component
+from openkb_eval.evolve import proposal_lifecycle, proposal_verification
 from openkb_eval.evolve.context import utcnow
 from openkb_eval.evolve.evolution_runtime import EvolutionRuntime, RollbackOutcome
 from openkb_eval.evolve.proposal_lifecycle import (
@@ -78,7 +77,8 @@ class OfflineHost:
     def authorize_request(self, request: RollbackRequest, source: ProposalSubmission) -> bool:
         return (
             self.authorize_executor(request.executor_id, source)
-            and request.authorization_ref == "local-authority" and request.target_component == "search"
+            and request.authorization_ref == "local-authority"
+            and request.target_component == change_component(source.proposal.proposal_type)
         )
 
     def authorize_rollback(self, actor_id: str, source: ProposalSubmission, receipt: RollbackReceipt) -> bool:
@@ -151,7 +151,6 @@ def host(monkeypatch: pytest.MonkeyPatch) -> OfflineHost:
     host = OfflineHost()
     monkeypatch.setattr(proposal_lifecycle, "utcnow", lambda: host.now)
     monkeypatch.setattr(proposal_verification, "utcnow", lambda: host.now)
-    monkeypatch.setattr(config_executor, "utcnow", lambda: host.now)
     return host
 
 
@@ -216,53 +215,6 @@ def test_rollback_restores_target_then_dispatches_once_using_locked_baseline(
         history = runtime.trace_run("SIM").proposals[0].record.history
         assert sum(event.event_type == "VERIFICATION" and event.detail["phase"] == "REQUEST" for event in history) == 1
         assert len(host.rollbacks) == len(host.retests) == 1
-
-
-@pytest.mark.parametrize("drift", [False, True, "before_apply"])
-def test_bound_config_executor_checks_versions_and_recovers_receipts(tmp_path, host, drift):
-    config = tmp_path / "retrieval.json"
-    initial = {"setting": "one", "unrelated": 42}
-    config.write_text(json.dumps(initial), encoding="utf-8")
-    executor = JsonConfigExecutor(
-        config, "target", "search", ProposalType.RETRIEVAL_CONFIG, frozenset({"setting"}), is_mock=True,
-    )
-    host.baseline = host.baseline.model_copy(update={"system_version": executor.current_version()})
-
-    def reopen():
-        return EvolutionRuntime(
-            tmp_path / "run.sqlite", authorization=host, config_executor=executor, metric=host,
-            required_signatures=2, authorize_rollback_request=host.authorize_request,
-            rollback_retest_actor="scheduler",
-        )
-
-    with reopen() as runtime:
-        ref = runtime.proposal_store.enqueue([_submission()])[0].record.proposal_ref
-        runtime.lifecycle.record_approval(ref, actor_id="reviewer", decision=ApprovalDecision.APPROVE)
-        with pytest.raises(ProposalLifecycleError):
-            runtime.apply_config(ref, actor_id="executor", request_id="apply")
-        runtime.lifecycle.record_approval(ref, actor_id="ops", decision=ApprovalDecision.APPROVE)
-        _freeze(runtime, ref)
-        if drift == "before_apply":
-            config.write_text(json.dumps({**initial, "unrelated": 43}), encoding="utf-8")
-            refused = runtime.apply_config(ref, actor_id="executor", request_id="stale")
-            assert refused.event.detail["status"] == "FAILED"
-            assert refused.record.status is ProposalStatus.APPROVED
-            assert json.loads(config.read_text()) == {**initial, "unrelated": 43}
-            assert not host.retests
-            return
-        applied = runtime.apply_config(ref, actor_id="executor", request_id="apply")
-        assert applied.record.status is ProposalStatus.APPLIED
-        assert json.loads(config.read_text()) == {**initial, "setting": "two"}
-        if drift:
-            config.write_text(json.dumps({**initial, "unrelated": 43}), encoding="utf-8")
-        result = _undo(runtime, ref)
-        assert result.rollback.record.rollback_status is (
-            RollbackStatus.FAILED if drift else RollbackStatus.SUCCEEDED
-        )
-    with reopen() as runtime:
-        assert _undo(runtime, ref).rollback.event == result.rollback.event
-        assert len(host.retests) == (0 if drift else 1)
-        assert json.loads(config.read_text()) == ({**initial, "unrelated": 43} if drift else initial)
 
 
 @pytest.mark.parametrize(("periods", "gain", "automatic"), [(2, 0.8, False), (3, 0.5, True), (2, 0.5, False)])

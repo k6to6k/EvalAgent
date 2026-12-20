@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -30,7 +31,7 @@ from openkb_eval.evolve.management.service import ManagementService
 
 
 def _make_request_meta(
-    identity: Callable[[], tuple[str, str] | None] | None,
+    identity: Callable[..., tuple[str, str] | None] | None,
 ) -> Callable[[Request], RequestMeta]:
     """构造 FastAPI 依赖：从请求头 + 宿主身份回调构造 ``RequestMeta``。
 
@@ -38,13 +39,16 @@ def _make_request_meta(
     1. 先用协议层 ``request_meta`` 解析请求头（角色、请求号、幂等键、工作区）；
     2. 若宿主提供了 ``identity``，调用它拿「已认证身份」，校验后写入
        ``meta.user`` / ``meta.role``（防客户端冒充审批人）。
+
+    ``identity`` 可声明为无参（``lambda: (name, role)``）或接收 ``Request``
+    （``lambda request: ...``，便于按请求头切换身份）。此处按参数个数自动适配。
     """
 
     def _request_meta(request: Request) -> RequestMeta:
         # FastAPI 的 Headers 是大小写不敏感的多值映射，转成普通 dict 传给协议层。
         meta = request_meta({key: value for key, value in request.headers.items()})
         if identity is not None:
-            verified = identity()
+            verified = _invoke_identity(identity, request)
             if verified is not None:
                 actor, role = verified
                 if not isinstance(actor, str) or not actor.strip() or role not in VALID_ROLES:
@@ -54,6 +58,24 @@ def _make_request_meta(
         return meta
 
     return _request_meta
+
+
+def _invoke_identity(
+    identity: Callable[..., tuple[str, str] | None], request: Request,
+) -> tuple[str, str] | None:
+    """按回调签名调用 ``identity``：接受 ``Request`` 时传请求，否则无参调用。"""
+    try:
+        sig = inspect.signature(identity)
+    except (TypeError, ValueError):
+        # 内建/无法反射的回调（如 functools.partial）按无参调用兜底。
+        return identity()
+    positional = [
+        p for p in sig.parameters.values()
+        if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+    ]
+    if any(p.kind is p.VAR_POSITIONAL for p in sig.parameters.values()):
+        return identity(request)
+    return identity(request) if positional else identity()
 
 
 def _to_response(result: Response) -> JSONResponse:
@@ -153,7 +175,7 @@ def create_router(
     service: ManagementService,
     *,
     prefix: str = "/api/v1",
-    identity: Callable[[], tuple[str, str] | None] | None = None,
+    identity: Callable[..., tuple[str, str] | None] | None = None,
 ) -> APIRouter:
     """创建挂载到 ``/api/v1`` 的管理端 FastAPI 路由。
 

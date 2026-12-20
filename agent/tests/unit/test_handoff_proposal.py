@@ -375,7 +375,7 @@ def test_lifecycle_retests_rollback_and_second_archive_conflict(
     receipt = RollbackReceipt(
         implementation_event_ref=applied[first.proposal_ref].event.event_ref,
         authorization_ref="mock-authorization", receipt_ref="mock-rollback",
-        executor_id="executor", target_id="target", target_component="search",
+        executor_id="executor", target_id="target", target_component="target",
         is_mock=True, status="SUCCEEDED", before_version="v2", after_version="v1", executed_at=now,
     )
     undone = lifecycle.record_rollback(first.proposal_ref, actor_id="executor", receipt=receipt)

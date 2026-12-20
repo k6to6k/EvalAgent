@@ -125,6 +125,26 @@ class ProposalType(str, Enum):
     PROMPT_CONFIG = "prompt_config"
 
 
+#: 四类提案类型 → 三类变更对象（§3.4.8）的领域映射。
+#: 变更对象是「评测系统自身可回滚状态」的组件名（执行器路由键），与业务层的
+#: ``ChangeProposal.target_component``（如 ``hnu_grad.retrieval``）是两套命名空间：
+#: 前者决定「改哪类对象」，后者只是展示用「被测系统的哪个组件」。
+_PROPOSAL_TYPE_COMPONENT = {
+    ProposalType.TARGET_DATA: "redteam",
+    ProposalType.RETRIEVAL_CONFIG: "target",
+    ProposalType.EXTRACTION_CONFIG: "target",
+    ProposalType.PROMPT_CONFIG: "judge",
+}
+
+
+def change_component(proposal_type: ProposalType) -> str:
+    """把提案类型归一化为三类变更对象的组件名（执行器路由键）。"""
+    try:
+        return _PROPOSAL_TYPE_COMPONENT[proposal_type]
+    except KeyError:
+        raise ValueError(f"未知提案类型: {proposal_type!r}") from None
+
+
 class RiskLevel(str, Enum):
     """§8.1.5 ``ChangeProposal.risk_level``；§6.3.3 审批分级。"""
 
@@ -694,6 +714,7 @@ __all__ = [
     "AttributionOutput",
     "AttributionStatus",
     "ChangeContent",
+    "change_component",
     "ChangeProposal",
     "DatasetRef",
     "EvalRecipe",

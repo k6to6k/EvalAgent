@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
 <title>进化中心 · OpenKB-Eval</title>
 <style>
 :root{
@@ -241,7 +242,11 @@ a{color:inherit;text-decoration:none}
           <label class="sel-lbl" for="sys-sel">被测系统</label>
           <select id="sys-sel" aria-label="选择被测系统"><option>全部系统</option></select>
         </div>
-        <div class="avatar">陈</div>
+        <div class="selector">
+          <label class="sel-lbl" for="user-sel">当前审批人</label>
+          <select id="user-sel" aria-label="选择当前审批人"></select>
+        </div>
+        <div class="avatar" id="avatar">陈</div>
       </div>
     </div>
 
@@ -268,7 +273,7 @@ a{color:inherit;text-decoration:none}
 
       <!-- Tab 区域 -->
       <div class="tab-bar" role="tablist">
-        <button class="tab" data-tab="queue" role="tab" aria-selected="false">变更单审批<span class="cnt" id="cnt-queue">0</span></button>
+        <button class="tab" data-tab="queue" role="tab" aria-selected="false">变更单<span class="cnt" id="cnt-queue">0</span></button>
         <button class="tab on" data-tab="evt" role="tab" aria-selected="true">实时活动</button>
         <button class="tab" data-tab="arch" role="tab" aria-selected="false">进化档案</button>
       </div>
@@ -295,11 +300,17 @@ a{color:inherit;text-decoration:none}
 <script>
 // ===== 基础配置 =====
 const API_BASE = '/api/v1';
-// 身份注入由后端 demo identity 提供；这里不再发 X-User（防客户端冒充）。
-const HEADERS = { 'X-Role': 'operator' };
+// 身份注入由后端 demo identity 提供：后端按 X-Demo-User 请求头切换审批人
+// （仅本地演示；正式部署由宿主可信认证中间件注入，不读此头）。
+const APPROVERS = ['reviewer_a', 'reviewer_b'];
+let CURRENT_USER = APPROVERS[0];
+// X-Role 仍由协议层要求；审批人身份由 X-Demo-User 头传给后端 demo identity。
+function HEADERS() {
+  return { 'X-Role': 'operator', 'X-Demo-User': CURRENT_USER };
+}
 
 let CURRENT = null;   // /evolution/loops/current 的 data
-let PENDING = [];     // /change-requests 的待审批 items
+let CHANGES = [];     // /change-requests 的全部 items（含待审批/已生效/已撤销）
 let ARCHIVE = null;   // /evolution/archive 的 data
 
 // ===== 工具函数 =====
@@ -325,7 +336,7 @@ function toast(msg, isErr) {
 }
 async function api(path, opts) {
   opts = opts || {};
-  const headers = Object.assign({ 'Content-Type': 'application/json' }, HEADERS, opts.headers || {});
+  const headers = Object.assign({ 'Content-Type': 'application/json' }, HEADERS(), opts.headers || {});
   const res = await fetch(API_BASE + path, Object.assign({ headers }, opts));
   let body;
   try { body = await res.json(); } catch (e) { body = { code: -1, message: '响应非 JSON' }; }
@@ -424,9 +435,10 @@ function renderHero() {
 
 function renderApproveSide() {
   const el = document.getElementById('hero-approve');
-  const n = PENDING.length;
-  const high = PENDING.filter(c => c.risk_level === 'high').length;
-  const mid = PENDING.filter(c => c.risk_level === 'medium').length;
+  const pending = CHANGES.filter(c => c.status === 'pending' || c.status === 'partially_approved');
+  const n = pending.length;
+  const high = pending.filter(c => c.risk_level === 'high').length;
+  const mid = pending.filter(c => c.risk_level === 'medium').length;
   el.innerHTML = `
     <div class="ha-num">${n}<small>张待审批</small></div>
     <div class="ha-desc">${high ? high + ' 高风险' : ''}${high && mid ? ' · ' : ''}${mid ? mid + ' 中风险' : ''}${n===0 ? '当前无待审批变更' : ''}<br>批准前 Agent 不会执行任何变更</div>
@@ -447,40 +459,75 @@ function renderLastSide() {
     <div class="hl-desc">${esc(last.path || '')}</div>`;
 }
 
-// ===== 变更单审批 Tab =====
+// ===== 变更单 Tab =====
 const RISK_LABEL = { high: '高风险 · 强制人批', medium: '中风险 · 强制人批', low: '低风险 · 已放行' };
 const RISK_CSS = { high: 'risk-high', medium: 'risk-mid', low: 'risk-low' };
+const STATUS_LABEL = {
+  pending: '待审批', partially_approved: '待会签', approved: '已批准',
+  APPLIED: '已生效', VERIFYING: '复测中', CONFIRMED: '已确认', EXPIRED: '已失效',
+  rejected: '已驳回', REJECTED: '已驳回', deferred: '已延后',
+  ROLLED_BACK: '已撤销',
+};
+const STATUS_CSS = {
+  pending: 'badge-gray', partially_approved: 'badge-gray', approved: 'badge-green',
+  APPLIED: 'badge-green', VERIFYING: 'badge-gray', CONFIRMED: 'badge-green', EXPIRED: 'badge-gray',
+  rejected: 'badge-gray', REJECTED: 'badge-gray', deferred: 'badge-gray',
+};
 
 function renderQueue() {
   const list = document.getElementById('queue-list');
+  const pending = CHANGES.filter(c => c.status === 'pending' || c.status === 'partially_approved');
   const badge = document.getElementById('nav-badge');
-  badge.textContent = PENDING.length;
-  document.getElementById('cnt-queue').textContent = PENDING.length;
-  if (!PENDING.length) {
-    list.innerHTML = `<div class="empty-state"><div class="es-ic">✅</div><div class="es-t">暂无待审批变更单</div><div class="es-g">Agent 起草的变更会出现在这里，等待人工审批</div></div>`;
+  badge.textContent = pending.length;
+  document.getElementById('cnt-queue').textContent = pending.length;
+  if (!CHANGES.length) {
+    list.innerHTML = `<div class="empty-state"><div class="es-ic">✅</div><div class="es-t">暂无变更单</div><div class="es-g">Agent 起草的变更会出现在这里，等待人工审批</div></div>`;
     return;
   }
-  list.innerHTML = PENDING.map(renderChgCard).join('');
+  // 待审批在前，已生效/历史在后。
+  const ordered = [].concat(
+    CHANGES.filter(c => c.status === 'pending' || c.status === 'partially_approved'),
+    CHANGES.filter(c => !(c.status === 'pending' || c.status === 'partially_approved')),
+  );
+  list.innerHTML = ordered.map(renderChgCard).join('');
   // 绑定事件
-  PENDING.forEach(function(c) {
+  ordered.forEach(function(c) {
     const key = c.chg_id;
     const card = document.getElementById('chg-' + key);
     if (!card) return;
-    card.querySelector('[data-approve]').addEventListener('click', () => doApprove(key));
-    card.querySelector('[data-reject]').addEventListener('click', function() {
-      const box = card.querySelector('.rej-box');
-      box.hidden = false;
-      box.querySelector('input').focus();
+    const approveBtn = card.querySelector('[data-approve]');
+    if (approveBtn) approveBtn.addEventListener('click', () => doApprove(key));
+    const rejectBtn = card.querySelector('[data-reject]');
+    if (rejectBtn) rejectBtn.addEventListener('click', function() {
+      openReasonBox(card, '驳回理由（必填，全程留痕）', (reason) => doReject(key, reason));
     });
-    card.querySelector('[data-rejok]').addEventListener('click', function() {
-      const box = card.querySelector('.rej-box');
-      const inp = box.querySelector('input');
-      const err = box.querySelector('.rej-err');
-      if (!inp.value.trim()) { err.hidden = false; return; }
-      err.hidden = true;
-      doReject(key, inp.value.trim());
+    const revokeBtn = card.querySelector('[data-revoke]');
+    if (revokeBtn) revokeBtn.addEventListener('click', function() {
+      openReasonBox(card, '撤销原因（必填，全程留痕）', (reason) => doRevoke(key, reason));
+    });
+    const retestBtn = card.querySelector('[data-retest]');
+    if (retestBtn) retestBtn.addEventListener('click', function() {
+      openReasonBox(card, '复测原因（必填，全程留痕）', (reason) => doRetest(key, reason));
     });
   });
+}
+
+// 统一的「原因填写」弹层：卡片底部展开输入框，确认后回调。
+function openReasonBox(card, placeholder, onConfirm) {
+  const box = card.querySelector('.rej-box');
+  const inp = box.querySelector('input');
+  const err = box.querySelector('.rej-err');
+  const okBtn = box.querySelector('[data-rejok]');
+  box.hidden = false;
+  inp.placeholder = placeholder;
+  inp.value = '';
+  err.hidden = true;
+  inp.focus();
+  okBtn.onclick = function() {
+    if (!inp.value.trim()) { err.hidden = false; return; }
+    err.hidden = true;
+    onConfirm(inp.value.trim());
+  };
 }
 
 function renderChgCard(c) {
@@ -491,32 +538,66 @@ function renderChgCard(c) {
   const title = c.title || '（无标题）';
   const summary = c.summary || '（无摘要）';
   const target = c.target_name || '';
+  const status = c.status || '';
+  const statusLabel = STATUS_LABEL[status] || status;
+  const statusCss = STATUS_CSS[status] || 'badge-gray';
+  const allowed = c.allowed_actions || [];
+  // 撤销成功后 rollback_status = ROLLED_BACK，此时只允许复测。
+  const rolledBack = c.rollback_status === 'ROLLED_BACK';
+  const canApprove = allowed.indexOf('approve') >= 0;
+  const canReject = allowed.indexOf('reject') >= 0;
+  const canRevoke = allowed.indexOf('revoke') >= 0;
+  const canRetest = allowed.indexOf('retest') >= 0;
+
+  let actions = '';
+  if (canApprove) {
+    actions += `<button class="btn-approve" data-approve>${needCS && done > 0 ? '第二人签署' : '批准'}</button>`;
+  }
+  if (canReject) {
+    actions += `<button class="btn-reject" data-reject>驳回</button>`;
+  }
+  if (canRevoke) {
+    actions += `<button class="btn-reject" data-revoke>撤销变更</button>`;
+  }
+  if (canRetest) {
+    actions += `<button class="btn-approve" data-retest>按原基线复测</button>`;
+  }
+  let hitlNote = '';
+  if (canApprove && needCS) hitlNote = '高风险需两人会签';
+  else if (canApprove) hitlNote = '安全类变更强制 HITL';
+  else if (canRevoke) hitlNote = '变更已生效，可发起撤销';
+  else if (rolledBack) hitlNote = '已撤销，可复测回归验证';
+
+  const csHtml = (canApprove && needCS)
+    ? `<div class="countersign"><h6>⚠ 高风险会签（${done}/${c.required_approvals}）</h6><div class="cs-rows"><div class="cs-item"><div class="cs-t">第一审批人</div><div class="cs-v">${done>=1?'已签署':'待签署'}</div></div><div class="cs-item"><div class="cs-t">第二审批人</div><div class="cs-v pending">${done>=2?'已签署':'待签署'}</div></div></div></div>`
+    : '';
+
   return `
   <div class="chg-card" id="chg-${key}">
     <div class="chg-head">
-      <span class="chg-id">${key}</span>
+      <span class="chg-id">${esc(title)}</span>
       <span class="risk ${RISK_CSS[risk]}">${RISK_LABEL[risk] || '风险'}</span>
+      <span class="badge ${statusCss}">${esc(statusLabel)}</span>
       ${target ? `<span style="font-size:12px;color:var(--text-3)">${esc(target)}</span>` : ''}
       <span class="chg-time">${fmtTime(c.created_at)}</span>
     </div>
     <div class="chg-summary"><b>${esc(title)}</b>——${esc(summary)}</div>
     <div class="chg-actions">
-      <button class="btn-approve" data-approve>${needCS && done > 0 ? '第二人签署' : '批准'}</button>
-      <button class="btn-reject" data-reject>驳回</button>
-      <span class="hitl-note">${needCS ? '高风险需两人会签' : '安全类变更强制 HITL'}</span>
+      ${actions}
+      ${hitlNote ? `<span class="hitl-note">${hitlNote}</span>` : ''}
     </div>
     <div class="rej-box" hidden data-rejbox>
-      <input type="text" placeholder="驳回理由（必填，全程留痕）">
-      <button class="btn-reject" data-rejok>确认驳回</button>
-      <span class="rej-err" hidden>请填写驳回理由</span>
+      <input type="text" placeholder="原因（必填，全程留痕）">
+      <button class="btn-reject" data-rejok>确认提交</button>
+      <span class="rej-err" hidden>请填写原因</span>
     </div>
-    ${needCS ? `<div class="countersign"><h6>⚠ 高风险会签（${done}/${c.required_approvals}）</h6><div class="cs-rows"><div class="cs-item"><div class="cs-t">第一审批人</div><div class="cs-v">${done>=1?'已签署':'待签署'}</div></div><div class="cs-item"><div class="cs-t">第二审批人</div><div class="cs-v pending">${done>=2?'已签署':'待签署'}</div></div></div></div>` : ''}
+    ${csHtml}
   </div>`;
 }
 
 async function doApprove(chgId) {
   try {
-    const data = await api(`/change-requests/${encodeURIComponent(chgId)}/approve`, { method: 'POST', body: JSON.stringify({ note: '批准' }) });
+    await api(`/change-requests/${encodeURIComponent(chgId)}/approve`, { method: 'POST', body: JSON.stringify({ note: '批准' }) });
     toast('已批准 · 变更进入生效队列');
     await loadAll();
   } catch (e) {
@@ -530,6 +611,24 @@ async function doReject(chgId, reason) {
     await loadAll();
   } catch (e) {
     toast('驳回失败：' + e.message, true);
+  }
+}
+async function doRevoke(chgId, reason) {
+  try {
+    await api(`/change-requests/${encodeURIComponent(chgId)}/revoke`, { method: 'POST', body: JSON.stringify({ reason }) });
+    toast('撤销已受理 · 等待执行端回执');
+    await loadAll();
+  } catch (e) {
+    toast('撤销失败：' + e.message, true);
+  }
+}
+async function doRetest(chgId, reason) {
+  try {
+    await api(`/change-requests/${encodeURIComponent(chgId)}/retest`, { method: 'POST', body: JSON.stringify({ reason }) });
+    toast('复测已受理 · 等待回归验证');
+    await loadAll();
+  } catch (e) {
+    toast('复测失败：' + e.message, true);
   }
 }
 
@@ -637,7 +736,7 @@ async function loadAll() {
       api('/evolution/archive'),
     ]);
     CURRENT = cur;
-    PENDING = (chg.items || []).filter(c => c.status === 'pending' || c.status === 'partially_approved');
+    CHANGES = chg.items || [];
     ARCHIVE = arch;
 
     renderHero();
@@ -657,6 +756,20 @@ document.addEventListener('DOMContentLoaded', function() {
     t.addEventListener('click', function(){ activate(t.getAttribute('data-tab')); });
   });
   document.getElementById('err-retry').addEventListener('click', loadAll);
+
+  // 审批人下拉：切换后改 X-Demo-User 请求头，并刷新列表（会签需两个不同角色）。
+  const userSel = document.getElementById('user-sel');
+  userSel.innerHTML = APPROVERS.map(function(u){
+    return `<option value="${esc(u)}">${esc(u)}</option>`;
+  }).join('');
+  userSel.value = CURRENT_USER;
+  document.getElementById('avatar').textContent = CURRENT_USER.charAt(0).toUpperCase();
+  userSel.addEventListener('change', function() {
+    CURRENT_USER = userSel.value;
+    document.getElementById('avatar').textContent = CURRENT_USER.charAt(0).toUpperCase();
+    toast('已切换审批人：' + CURRENT_USER);
+    loadAll();
+  });
 
   // 侧边栏折叠
   const side = document.getElementById('sidebar');

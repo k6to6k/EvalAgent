@@ -34,7 +34,7 @@ from openkb_eval.evolve.management.service import ManagementService
 _DEFAULT_WEB_DIR = Path(__file__).resolve().parent.parent.parent.parent.parent / "web"
 
 
-def _demo_identity() -> tuple[str, str]:
+def _demo_identity(*_args: object) -> tuple[str, str]:
     """演示用身份注入：固定返回一个已授权审批人。
 
     正式部署时必须由宿主可信认证中间件替换，否则客户端可冒充审批人。
@@ -46,7 +46,7 @@ def create_management_app(
     service: ManagementService,
     *,
     prefix: str = "/api/v1",
-    identity: Callable[[], tuple[str, str] | None] | None = None,
+    identity: Callable[..., tuple[str, str] | None] | None = None,
     web_dir: str | Path | None = None,
     demo_identity: bool = False,
 ) -> FastAPI:
@@ -91,10 +91,36 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--web-dir", default=None, help="前端静态目录（默认自动定位到 agent/web）")
     parser.add_argument("--demo-identity", action="store_true", help="本地演示：注入固定审批人身份")
+    # 可选：接入真实撤销执行端（缺省时撤销/复测接口返回 503 待宿主注入）。
+    parser.add_argument("--proposal-db", default=None, help="真实运行提案库路径（EvolutionRuntime 依赖）")
+    parser.add_argument("--target-id", default=None, help="被测系统标识（system_code），阈值执行器据此定位目标线")
+    parser.add_argument("--metric-target-db", default=None, help="阈值执行器共享库 SQLite 路径（含 metric_target 表）")
+    parser.add_argument("--redteam-dir", default=None, help="红队库执行器数据集目录（含 cases.jsonl）")
+    parser.add_argument("--calibration", default=None, help="裁判校准执行器 JSON 路径")
     args = parser.parse_args()
 
+    rollback_dispatcher = None
+    if args.proposal_db:
+        from openkb_eval.evolve.change_executor_router import (
+            build_change_executor_router, rollback_dispatcher_for,
+        )
+        from openkb_eval.evolve.evolution_runtime import EvolutionRuntime
+
+        router = build_change_executor_router(
+            target_id=args.target_id or "",
+            metric_target_db=args.metric_target_db,
+            redteam_dir=args.redteam_dir,
+            calibration_path=args.calibration,
+        )
+        runtime = EvolutionRuntime(args.proposal_db, config_executor=router)
+        rollback_dispatcher = rollback_dispatcher_for(runtime)
+
     # 命令行便捷入口只装配最小服务；审批名单、回滚执行端等由正式宿主注入。
-    service = ManagementService(args.db_path)
+    service = ManagementService(
+        args.db_path,
+        proposal_db=args.proposal_db or None,
+        rollback_dispatcher=rollback_dispatcher,
+    )
     app = create_management_app(service, demo_identity=args.demo_identity)
 
     import uvicorn

@@ -20,7 +20,6 @@ from openkb_eval.core.models import (
     RiskLevel,
     TriggerLevel,
 )
-from openkb_eval.evolve.config_executor import JsonConfigExecutor
 from openkb_eval.evolve.proposal_lifecycle import (
     ImplementationReceipt,
     ProposalLifecycleError,
@@ -177,7 +176,7 @@ def _applied_record(*, status: ProposalStatus = ProposalStatus.APPLIED) -> Propo
     applied_at = _now() - timedelta(hours=3)
     receipt = ImplementationReceipt(
         proposal_ref=base_ref, request_id="req-1", executor_id="exec-1",
-        target_id="SYS-1", target_component="retrieval", is_mock=True,
+        target_id="SYS-1", target_component="target", is_mock=True,
         receipt_ref="config-1", status="APPLIED",
         before_version="sha256:before", after_version="sha256:after",
         effective_at=applied_at,
@@ -309,7 +308,7 @@ def test_register_rollback_request_and_receipt_idempotency() -> None:
     receipt = RollbackReceipt(
         implementation_event_ref=seen[0].implementation_event_ref,
         authorization_ref="auth-1", receipt_ref="config-rb-1", executor_id="alice",
-        target_id="SYS-1", target_component="retrieval", is_mock=True,
+        target_id="SYS-1", target_component="target", is_mock=True,
         status="SUCCEEDED", before_version="sha256:after", after_version="sha256:before",
         executed_at=_now(), request_id="rb-1",
     )
@@ -381,42 +380,6 @@ def test_rollback_retest_and_gain_evaluation_path() -> None:
     assert verdict.event.resulting_status == ProposalStatus.CONFIRMED.value
     assert verdict.event.detail["decision_kind"] == "AUTO_GAIN"
     assert verdict.event.detail["rollback_required"] is False
-
-
-def test_json_config_executor_apply_and_rollback(tmp_path: Path) -> None:
-    config_path = tmp_path / "config.json"
-    config_path.write_text(json.dumps({"top_k": 5, "model": "a"}), encoding="utf-8")
-    executor = JsonConfigExecutor(
-        path=config_path, target_id="SYS-1", component="retrieval",
-        proposal_type=ProposalType.RETRIEVAL_CONFIG,
-        allowed_keys=frozenset({"top_k"}), is_mock=True,
-    )
-    before_version = executor.current_version()
-    source = _submission()
-    request = __import__(
-        "openkb_eval.evolve.proposal_lifecycle", fromlist=["ImplementationRequest"]
-    ).ImplementationRequest(
-        proposal_ref="proposal:test", request_id="req-1", executor_id="exec-1",
-        target_id="SYS-1", target_component="retrieval", is_mock=True,
-    )
-    executor.apply(request, source)
-    assert json.loads(config_path.read_text(encoding="utf-8"))["top_k"] == 8
-    after_version = executor.current_version()
-    assert after_version != before_version
-    implementation = executor.lookup_implementation(request)
-    assert implementation is not None and implementation.status == "APPLIED"
-
-    rollback_request = RollbackRequest(
-        proposal_ref="proposal:test", request_id="rb-1",
-        implementation_event_ref="proposal-event:impl",
-        authorization_ref="auth-1", executor_id="exec-1",
-        target_id="SYS-1", target_component="retrieval", is_mock=True,
-        before_version=after_version, restore_version=before_version,
-    )
-    receipt = executor.execute_rollback(rollback_request)
-    assert receipt.status == "SUCCEEDED" and receipt.after_version == before_version
-    assert json.loads(config_path.read_text(encoding="utf-8"))["top_k"] == 5
-    assert executor.lookup_rollback(rollback_request) == receipt
 
 
 class _FakeTransport:
