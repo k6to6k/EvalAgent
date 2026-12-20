@@ -31,6 +31,16 @@ qa_batches/
 # SQLite 临时文件（-shm/-wal 由运行期重建，不随仓库）
 *.sqlite-shm
 *.sqlite-wal
+*.sqlite3-shm
+*.sqlite3-wal
+
+# 运行数据里的 SQLite（大且易变）不入 git，通过交付包分发（2026-12-21 撤回跟踪）
+eval/report_store*.db
+eval/agent_input/*
+!eval/agent_input/simulation_manifest.json
+!eval/agent_input/simulation_readback.json
+results/*.sqlite
+results/**/*.sqlite
 
 # 根目录临时日志/脚本
 /_*.log
