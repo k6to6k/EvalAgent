@@ -9,9 +9,10 @@
 ``target_component`` 是**三类变更对象组件名**（由 ``proposal_type`` 经
 :func:`openkb_eval.agent_core.models.change_component` 归一化而来），不是业务层的
 ``ChangeProposal.target_component``（如 ``hnu_grad.retrieval``）——后者只作展示，
-不参与路由。``proposal_type`` 四类到三类变更对象的归属：
+不参与路由。``proposal_type`` 四类到变更对象的归属：
     - ``target_data`` → 红队库入库（``redteam``）
-    - ``retrieval_config`` / ``extraction_config`` → 阈值调整（``target``，改指标目标线）
+    - ``retrieval_config`` → 检索配置（``retrieval``，改检索配置 JSON）
+    - ``extraction_config`` → 阈值调整（``target``，改指标目标线）
     - ``prompt_config`` → 裁判重校准（``judge``）
 
 宿主（:class:`EvolutionRuntime`）只与 ``ChangeExecutor`` 协议交互，不感知
@@ -104,16 +105,18 @@ def build_change_executor_router(
     metric_target_db: str | Path | None = None,
     redteam_dir: str | Path | None = None,
     calibration_path: str | Path | None = None,
+    retrieval_config_path: str | Path | None = None,
 ) -> ChangeExecutorRouter:
-    """按提供的真实存储路径构建并注册三类执行器的路由。
+    """按提供的真实存储路径构建并注册执行器的路由。
 
     每个路径缺失时跳过对应执行器（不注册）；运行时请求未注册组件会抛
-    ``CONFIG_EXECUTOR_MISSING``。三类执行器组件名固定：
+    ``CONFIG_EXECUTOR_MISSING``。执行器组件名固定：
         - 阈值调整 → ``target``（:class:`MetricTargetExecutor`，改指标目标线）
         - 红队库入库 → ``redteam``（:class:`RedTeamLibraryExecutor`）
         - 裁判重校准 → ``judge``（:class:`JudgeCalibrationExecutor`）
+        - 检索配置 → ``retrieval``（:class:`RetrievalConfigExecutor`，改检索配置 JSON）
 
-    ``target_id`` 为被测系统标识（``system_code``），三类执行器据此定位各自绑定对象；
+    ``target_id`` 为被测系统标识（``system_code``），执行器据此定位各自绑定对象；
     ``metric_target_db`` 为共享库 SQLite 路径（含 ``metric_target`` / ``system`` 表）。
     """
     router = ChangeExecutorRouter()
@@ -132,6 +135,13 @@ def build_change_executor_router(
         from openkb_eval.evolve.judge_calibration_executor import JudgeCalibrationExecutor
 
         router.register("judge", JudgeCalibrationExecutor(calibration_path, target_id=target_id, component="judge"))
+    if retrieval_config_path is not None:
+        from openkb_eval.evolve.retrieval_config_executor import RetrievalConfigExecutor
+
+        router.register(
+            "retrieval",
+            RetrievalConfigExecutor(retrieval_config_path, target_id=target_id, component="retrieval"),
+        )
     return router
 
 

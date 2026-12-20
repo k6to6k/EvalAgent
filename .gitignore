@@ -9,6 +9,11 @@ dist/
 .mypy_cache/
 .ruff_cache/
 
+# 本地机密（含真实 LLM 密钥 / 服务令牌），绝不提交
+.env
+.env.*
+!.env.example
+
 # 运行时数据（体积大，按 docs 里的脚本重建）
 kb/
 models/

@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
@@ -40,14 +41,44 @@ if str(SRC) not in sys.path:
 from openkb_eval.agent_core.agent_settings import load_agent_settings  # noqa: E402
 from openkb_eval.evolve.approval_guard import ApprovalRoster  # noqa: E402
 from openkb_eval.evolve.management.api_app import create_management_app  # noqa: E402
-from openkb_eval.evolve.management.service import ManagementService  # noqa: E402
+from openkb_eval.evolve.management.service import (  # noqa: E402
+    ManagementService,
+    run_shared_diagnostics,
+)
 from openkb_eval.version import VERSION  # noqa: E402
 
 WEB = ROOT / "web"
 CONFIG = ROOT / "config" / "agent.yaml"
 CALIBRATION = ROOT / "results" / "_serve_calibration.json"
+RETRIEVAL_CONFIG = ROOT / "results" / "wiki_retrieval_config.json"
 #: 被测系统标识（system_code）从 config.services.target 读取，不硬编码。
 #: 用于 change_executor_router 的 target_id。
+
+
+class _OperatorAuthorization:
+    """管理端演示授权：审批角色来自名单；执行/验证/判定/撤销授予操作员。
+
+    生产环境须由宿主可信认证中间件替换（见本文件身份说明），此处只满足本地验收
+    「双人审批 + 确定性生效/撤销」的闭环演示。
+    """
+
+    def __init__(self, roster: ApprovalRoster) -> None:
+        self._roster = roster
+
+    def approval_role(self, actor_id: str, source: Any) -> str | None:
+        return self._roster.role_of(actor_id)
+
+    def authorize_executor(self, actor_id: str, source: Any) -> bool:
+        return True
+
+    def authorize_verification(self, actor_id: str, source: Any) -> bool:
+        return True
+
+    def authorize_judgment(self, actor_id: str, source: Any) -> bool:
+        return True
+
+    def authorize_rollback(self, actor_id: str, source: Any, receipt: Any) -> bool:
+        return True
 
 
 def _offline_retest_submit(request) -> str:
@@ -75,36 +106,62 @@ def _ensure_calibration() -> None:
     CALIBRATION.write_text(json.dumps(initial, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _ensure_retrieval_config() -> None:
+    """初始化检索配置状态文件（幂等）—— ``RetrievalConfigExecutor`` 的真实对象。"""
+    import json
+
+    if RETRIEVAL_CONFIG.is_file():
+        return
+    RETRIEVAL_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    initial = {
+        "multi_hop_mode": "single_shot",
+        "per_doc_dedup": False,
+        "query_decomposition": False,
+        "rerank_enabled": False,
+        "retrieve_top_k": 5,
+    }
+    RETRIEVAL_CONFIG.write_text(
+        json.dumps(initial, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+    )
+
+
 def build_service(db: Path, proposal_db: Path | None) -> ManagementService:
-    """装配管理服务：审批名单 + 撤销执行端 + 复测执行端。"""
-    from openkb_eval.evolve.change_executor_router import build_change_executor_router
+    """装配管理服务：审批名单 + 生效/撤销执行端 + 复测执行端。"""
+    from openkb_eval.evolve.change_executor_router import (
+        build_change_executor_router,
+        rollback_dispatcher_for,
+    )
     from openkb_eval.evolve.evolution_runtime import EvolutionRuntime
 
     settings = load_agent_settings(str(CONFIG))
     roster = ApprovalRoster.from_settings(settings)
 
     rollback_dispatcher = None
+    on_approved = None
     if proposal_db is not None:
         _ensure_calibration()
+        _ensure_retrieval_config()
         router = build_change_executor_router(
-            target_id=settings.services.target or "", calibration_path=CALIBRATION,
+            target_id=settings.services.target or "",
+            calibration_path=CALIBRATION,
+            retrieval_config_path=RETRIEVAL_CONFIG,
         )
-        runtime = EvolutionRuntime(proposal_db, config_executor=router)
-        # 复用 e2e_closed_loop 已验证的适配：从提案库反查已登记撤销请求并真实执行。
-        from openkb_eval.evolve.proposal_lifecycle import RollbackRequest, _rollback_events
+        runtime = EvolutionRuntime(
+            proposal_db,
+            config_executor=router,
+            authorization=_OperatorAuthorization(roster),
+            authorize_rollback_request=lambda _request, _submission: True,
+            required_signatures=2,
+            rollback_retest_actor="scheduler",
+        )
+        # 撤销：经 runtime.request_rollback 走真实执行器（apply 的 config_executor 已绑定撤销）。
+        rollback_dispatcher = rollback_dispatcher_for(runtime)
 
-        def dispatch(actor: str, proposal_ref: str, request_id: str) -> str | None:
-            record = runtime.proposal_store.get(proposal_ref)
-            if record is None:
-                return None
-            events = _rollback_events(record, request_id)
-            if not events:
-                return None
-            request = RollbackRequest(**events[-1].detail["request"])
-            receipt = router.execute_rollback(request)
-            return receipt.receipt_ref
+        def _apply(proposal_ref: str, actor: str) -> None:
+            # 会签达门槛 → APPROVED 后立即真实生效（register_implementation + apply + refresh）。
+            runtime.apply_config(proposal_ref, actor_id=actor, request_id=f"apply:{proposal_ref}")
 
-        rollback_dispatcher = dispatch
+        on_approved = _apply
 
     return ManagementService(
         str(db),
@@ -112,6 +169,10 @@ def build_service(db: Path, proposal_db: Path | None) -> ManagementService:
         proposal_db=str(proposal_db) if proposal_db is not None else None,
         rollback_dispatcher=rollback_dispatcher,
         retest_submitter=_offline_retest_submit,
+        on_approved=on_approved,
+        runner=run_shared_diagnostics,
+        evidence_dir=ROOT / "results" / "evidence",
+        async_diagnostics=True,
     )
 
 

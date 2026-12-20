@@ -23,6 +23,7 @@ from openkb_eval.evolve.proposal_lifecycle import (
 )
 from openkb_eval.evolve.proposal_store import ProposalSubmission
 from openkb_eval.evolve.redteam_library_executor import RedTeamLibraryExecutor
+from openkb_eval.evolve.retrieval_config_executor import RetrievalConfigExecutor
 
 
 def _submission(
@@ -253,3 +254,74 @@ def test_router_routes_by_target_component(tmp_path: Path) -> None:
             ImplementationRequest("p", "r", "e", "target", "judge", False), unregistered,
         )
     assert exc_info.value.error_code == "CONFIG_EXECUTOR_MISSING"
+
+
+# ---------------------------------------------------------------------------
+# 检索配置执行器（RetrievalConfigExecutor）
+# ---------------------------------------------------------------------------
+
+_RETRIEVAL_INITIAL = {
+    "multi_hop_mode": "single_shot",
+    "per_doc_dedup": False,
+    "query_decomposition": False,
+    "rerank_enabled": False,
+    "retrieve_top_k": 5,
+}
+
+
+def _make_retrieval_config(tmp_path: Path) -> Path:
+    config = tmp_path / "retrieval_config.json"
+    config.write_text(json.dumps(_RETRIEVAL_INITIAL, ensure_ascii=False), encoding="utf-8")
+    return config
+
+
+def test_retrieval_config_executor_apply_and_rollback(tmp_path: Path) -> None:
+    config = _make_retrieval_config(tmp_path)
+    executor = RetrievalConfigExecutor(config, target_id="target", component="retrieval")
+    after = {
+        "multi_hop_mode": "iterative",
+        "per_doc_dedup": True,
+        "query_decomposition": True,
+        "rerank_enabled": True,
+        "retrieve_top_k": 20,
+    }
+    sub = _submission(ProposalType.RETRIEVAL_CONFIG, "retrieval", before=_RETRIEVAL_INITIAL, after=after)
+    _, implementation = _apply(executor, "target", "retrieval", sub)
+    assert implementation.status == "APPLIED"
+    on_disk = json.loads(config.read_text(encoding="utf-8"))
+    assert on_disk["per_doc_dedup"] is True
+    assert on_disk["retrieve_top_k"] == 20
+
+    _rollback(executor, "target", "retrieval", implementation)
+    restored = json.loads(config.read_text(encoding="utf-8"))
+    assert restored == _RETRIEVAL_INITIAL
+
+
+def test_retrieval_config_executor_rejects_drift(tmp_path: Path) -> None:
+    config = _make_retrieval_config(tmp_path)
+    executor = RetrievalConfigExecutor(config, target_id="target", component="retrieval")
+    drift = _submission(
+        ProposalType.RETRIEVAL_CONFIG, "retrieval",
+        before={"retrieve_top_k": 7},  # 与当前 5 不符 → 漂移
+        after={"retrieve_top_k": 20},
+    )
+    with pytest.raises(ProposalLifecycleError) as exc_info:
+        executor.apply(
+            ImplementationRequest("p", "r", "e", "target", "retrieval", False), drift,
+        )
+    assert exc_info.value.error_code == "CONFIG_CHANGE_INVALID"
+
+
+def test_retrieval_config_executor_rejects_unknown_key(tmp_path: Path) -> None:
+    config = _make_retrieval_config(tmp_path)
+    executor = RetrievalConfigExecutor(config, target_id="target", component="retrieval")
+    bad = _submission(
+        ProposalType.RETRIEVAL_CONFIG, "retrieval",
+        before=_RETRIEVAL_INITIAL,
+        after={"per_doc_dedup": True, "not_a_key": "x"},
+    )
+    with pytest.raises(ProposalLifecycleError) as exc_info:
+        executor.apply(
+            ImplementationRequest("p", "r", "e", "target", "retrieval", False), bad,
+        )
+    assert exc_info.value.error_code == "CONFIG_CHANGE_INVALID"

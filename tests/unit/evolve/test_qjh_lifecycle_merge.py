@@ -176,7 +176,7 @@ def _applied_record(*, status: ProposalStatus = ProposalStatus.APPLIED) -> Propo
     applied_at = _now() - timedelta(hours=3)
     receipt = ImplementationReceipt(
         proposal_ref=base_ref, request_id="req-1", executor_id="exec-1",
-        target_id="SYS-1", target_component="target", is_mock=True,
+        target_id="SYS-1", target_component="retrieval", is_mock=True,
         receipt_ref="config-1", status="APPLIED",
         before_version="sha256:before", after_version="sha256:after",
         effective_at=applied_at,
@@ -308,7 +308,7 @@ def test_register_rollback_request_and_receipt_idempotency() -> None:
     receipt = RollbackReceipt(
         implementation_event_ref=seen[0].implementation_event_ref,
         authorization_ref="auth-1", receipt_ref="config-rb-1", executor_id="alice",
-        target_id="SYS-1", target_component="target", is_mock=True,
+        target_id="SYS-1", target_component="retrieval", is_mock=True,
         status="SUCCEEDED", before_version="sha256:after", after_version="sha256:before",
         executed_at=_now(), request_id="rb-1",
     )

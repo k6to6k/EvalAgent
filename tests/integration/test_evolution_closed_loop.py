@@ -266,3 +266,59 @@ def test_router_missing_executor_raises_on_apply(tmp_path: Path) -> None:
         with pytest.raises(ProposalLifecycleError) as exc_info:
             runtime.apply_config(proposal_ref, actor_id="executor", request_id="apply-1")
         assert exc_info.value.error_code == "CONFIG_EXECUTOR_MISSING"
+
+
+def test_retrieval_config_closed_loop_apply_and_rollback(tmp_path: Path) -> None:
+    """检索配置（retrieval_config）真跑闭环：生效真实落盘、撤销恢复原状。"""
+    config = tmp_path / "retrieval_config.json"
+    initial = {
+        "multi_hop_mode": "single_shot",
+        "per_doc_dedup": False,
+        "query_decomposition": False,
+        "rerank_enabled": False,
+        "retrieve_top_k": 5,
+    }
+    config.write_text(json.dumps(initial, ensure_ascii=False), encoding="utf-8")
+    after = {
+        "multi_hop_mode": "iterative",
+        "per_doc_dedup": True,
+        "query_decomposition": True,
+        "rerank_enabled": True,
+        "retrieve_top_k": 20,
+    }
+
+    router = build_change_executor_router(target_id=TARGET_ID, retrieval_config_path=config)
+
+    host = _Host()
+    db = tmp_path / "closed-loop-retrieval.sqlite"
+    with EvolutionRuntime(
+        db,
+        config_executor=router,
+        authorization=host,
+        authorize_rollback_request=host.authorize_rollback_request,
+        required_signatures=2,
+        rollback_retest_actor="scheduler",
+    ) as runtime:
+        queued = runtime.proposal_store.enqueue([
+            _submission(
+                ProposalType.RETRIEVAL_CONFIG, "hnu_grad.retrieval", initial, after,
+            )
+        ])[0].record
+        assert queued is not None
+        proposal_ref = queued.proposal_ref
+
+        _approve_twice(runtime, proposal_ref)
+        applied = runtime.apply_config(proposal_ref, actor_id="executor", request_id="apply-1")
+        assert applied.record.status is ProposalStatus.APPLIED
+
+        on_disk = json.loads(config.read_text(encoding="utf-8"))
+        assert on_disk["per_doc_dedup"] is True
+        assert on_disk["retrieve_top_k"] == 20
+
+        outcome = runtime.request_rollback(
+            proposal_ref, actor_id="executor", request_id="undo-1",
+            authorization_ref="closed-loop-auth",
+        )
+        assert outcome.rollback.record.rollback_status is RollbackStatus.SUCCEEDED
+        restored = json.loads(config.read_text(encoding="utf-8"))
+        assert restored == initial  # 撤销后恢复原状

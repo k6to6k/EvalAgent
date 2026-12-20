@@ -290,6 +290,19 @@ a{color:inherit;text-decoration:none}
 .dt-dot.err{background:var(--red)}
 .dt-dot-name{font-weight:600;min-width:92px}
 .dt-dot-sub{color:var(--text-3);font-size:12px}
+
+/* 发起评测（单页跑通；后续再对齐评测运行页） */
+.run-card{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-card);padding:12px 14px;margin-bottom:14px}
+.run-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.run-title{font-size:13px;font-weight:600}
+.run-sub{font-size:12px;color:var(--text-3)}
+.run-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.run-field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text-2)}
+.run-field select,.run-field input{border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:12px;font-family:inherit;background:var(--surface);color:var(--text);min-width:110px}
+.run-go{background:var(--primary);color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:12px;cursor:pointer;font-family:inherit}
+.run-go:disabled{opacity:.5;cursor:default}
+.run-status{margin-top:10px;font-size:12px;color:var(--text-2)}
+.run-log{margin-top:8px;max-height:180px;overflow:auto;background:#0F172A;color:#CBD5E1;border-radius:6px;padding:8px 10px;font-size:11.5px;line-height:1.6;white-space:pre-wrap;word-break:break-all}
 </style>
 </head>
 <body>
@@ -334,6 +347,31 @@ a{color:inherit;text-decoration:none}
       <div class="err-banner" id="err-banner" hidden>
         <span id="err-text">加载失败</span>
         <button id="err-retry">重试</button>
+      </div>
+
+      <!-- 发起评测（单页跑通；后续再对齐评测运行页） -->
+      <div class="run-card" id="run-card">
+        <div class="run-head">
+          <span class="run-title">发起评测</span>
+          <span class="run-sub">基于共享库锚点 668a0062 的归因诊断发起 · POST /api/v1/runs</span>
+        </div>
+        <div class="run-form">
+          <label class="run-field" for="run-level">级别
+            <select id="run-level"><option>T0</option><option>T1</option><option selected>T2</option><option>T3</option></select>
+          </label>
+          <label class="run-field" for="run-adapter">适配器
+            <input id="run-adapter" value="openkb-probe">
+          </label>
+          <label class="run-field" for="run-dataset">数据集（逗号分隔）
+            <input id="run-dataset" value="QA-D3">
+          </label>
+          <label class="run-field" for="run-format">报告格式
+            <select id="run-format"><option>markdown</option><option>pdf</option></select>
+          </label>
+          <button class="run-go" id="run-go" type="button">发起评测</button>
+        </div>
+        <div class="run-status" id="run-status" hidden></div>
+        <pre class="run-log" id="run-log" hidden></pre>
       </div>
 
       <!-- 首屏：Grafana 式 hero -->
@@ -449,6 +487,88 @@ function showError(msg) {
 }
 function hideError() {
   document.getElementById('err-banner').hidden = true;
+}
+
+// ===== 发起评测（单页跑通；后续再对齐评测运行页） =====
+let RUN_TIMER = null;
+let RUN_SEQ = 0;
+
+function runStopPolling() {
+  if (RUN_TIMER) { clearTimeout(RUN_TIMER); RUN_TIMER = null; }
+}
+
+function runStatusLine(run) {
+  const st = run.status || '';
+  const map = { queued: '排队中', running: '运行中', completed: '已完成', failed: '失败', paused: '已暂停' };
+  let line = '运行 ' + (run.run_id || '') + ' · ' + (map[st] || st);
+  if (run.progress != null) line += ' · 进度 ' + Math.round(Number(run.progress) * 100) + '%';
+  if (run.llm_call_count != null) line += ' · LLM ' + run.llm_call_count + '/' + (run.llm_call_limit != null ? run.llm_call_limit : '—');
+  if (run.error_message) line += ' · ' + run.error_message;
+  return line;
+}
+
+async function doStartRun() {
+  const btn = document.getElementById('run-go');
+  const level = document.getElementById('run-level').value;
+  const adapterId = document.getElementById('run-adapter').value.trim();
+  const datasetIds = document.getElementById('run-dataset').value.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+  const reportFormat = document.getElementById('run-format').value;
+  if (!adapterId) { toast('请填写适配器', true); return; }
+  if (!datasetIds.length) { toast('请至少选择一个评测题库', true); return; }
+  btn.disabled = true;
+  runStopPolling();
+  RUN_SEQ = 0;
+  const statusEl = document.getElementById('run-status');
+  const logEl = document.getElementById('run-log');
+  statusEl.hidden = false;
+  statusEl.textContent = '提交中…';
+  logEl.hidden = true;
+  logEl.textContent = '';
+  try {
+    const data = await api('/runs', {
+      method: 'POST',
+      body: JSON.stringify({ adapter_id: adapterId, dataset_ids: datasetIds, level: level, report_format: reportFormat }),
+    });
+    toast('已受理：' + data.run_id);
+    pollRun(data.run_id);
+  } catch (e) {
+    btn.disabled = false;
+    statusEl.textContent = '发起失败：' + e.message;
+    toast('发起失败：' + e.message, true);
+  }
+}
+
+async function pollRun(runId) {
+  runStopPolling();
+  const statusEl = document.getElementById('run-status');
+  const logEl = document.getElementById('run-log');
+  const btn = document.getElementById('run-go');
+  try {
+    const run = await api('/runs/' + encodeURIComponent(runId));
+    const logs = await api('/runs/' + encodeURIComponent(runId) + '/logs?after_seq=' + RUN_SEQ);
+    statusEl.hidden = false;
+    statusEl.textContent = runStatusLine(run);
+    const items = logs.items || [];
+    if (items.length) {
+      logEl.hidden = false;
+      items.forEach(function(it){
+        logEl.textContent += '[' + (it.level || 'info') + '] ' + (it.text || '') + '\n';
+      });
+      RUN_SEQ = logs.next_seq != null ? logs.next_seq : RUN_SEQ;
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+    if (run.status === 'completed' || run.status === 'failed') {
+      btn.disabled = false;
+      toast(run.status === 'completed' ? ('评测完成：' + runId) : ('评测失败：' + (run.error_message || runId)), run.status !== 'completed');
+      loadAll();
+      return;
+    }
+    RUN_TIMER = setTimeout(function(){ pollRun(runId); }, 2000);
+  } catch (e) {
+    btn.disabled = false;
+    statusEl.hidden = false;
+    statusEl.textContent = '轮询失败：' + e.message;
+  }
 }
 
 // ===== 阶段渲染 =====
@@ -1018,6 +1138,9 @@ document.addEventListener('DOMContentLoaded', function() {
     t.addEventListener('click', function(){ activate(t.getAttribute('data-tab')); });
   });
   document.getElementById('err-retry').addEventListener('click', loadAll);
+
+  // 发起评测（单页跑通）
+  document.getElementById('run-go').addEventListener('click', doStartRun);
 
   // 审批人下拉：切换后改 X-Demo-User 请求头，并刷新列表（会签需两个不同角色）。
   const userSel = document.getElementById('user-sel');

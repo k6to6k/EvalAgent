@@ -131,7 +131,7 @@ class ProposalType(str, Enum):
 #: 前者决定「改哪类对象」，后者只是展示用「被测系统的哪个组件」。
 _PROPOSAL_TYPE_COMPONENT = {
     ProposalType.TARGET_DATA: "redteam",
-    ProposalType.RETRIEVAL_CONFIG: "target",
+    ProposalType.RETRIEVAL_CONFIG: "retrieval",
     ProposalType.EXTRACTION_CONFIG: "target",
     ProposalType.PROMPT_CONFIG: "judge",
 }

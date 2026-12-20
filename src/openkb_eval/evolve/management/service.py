@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from openkb_eval.agent_core.models import TriggerLevel
+from openkb_eval.agent_core.models import ProposalStatus, TriggerLevel
 from openkb_eval.evolve.approval_guard import ApprovalRoster
 from openkb_eval.evolve.handoff_run_store import DEFAULT_DDL, initialize_v12
 from openkb_eval.evolve.management.assistant import Assistant
@@ -164,6 +164,70 @@ def run_agent_diagnostics(
     )
 
 
+def run_shared_diagnostics(
+    connection: sqlite3.Connection,
+    *,
+    run_code: str,
+    adapter_id: int,
+    baseline_run_id: int,
+    level: str,
+    evidence_dir: Path,
+    llm_call_limit: int,
+    settings_path: Path | str | None = None,
+    rules_path: Path | str | None = None,
+    shared_path: Path | str | None = None,
+    shared_run: str = "668a0062a83e4ceebeb9e8a48de4e6bc",
+) -> Any:
+    """真实共享库 runner（T2/T3）：共享库感知输入 + 真实三服务 + 真实 LLM 跑五阶段。
+
+    签名与 ``run_agent_diagnostics`` 对齐（``ManagementService._execute_diagnostics``
+    以关键字调用），供 ``ManagementService(runner=...)`` 注入替换默认 Mock。
+
+    语义（《Web管理端接口设计说明书》§6.1/§6.2 的 T2 定义）：以评测侧已有结果
+    （共享库锚点 ``shared_run``）作为感知输入，直接发起归因诊断五阶段；不做 15 项
+    指标的评测跑批（评测跑批属评测侧）。失败直接抛错，不退回 Mock。
+
+    注意：``demo._run_handoff_live`` 没有 ``max_rounds`` 形参（handoff live 路径
+    固定单轮，与 RUN-WIKI-SHARED-010 实跑一致）。
+    """
+    from openkb_eval.agent_core.agent_settings import DEFAULT_PROJECT_ROOT, load_agent_settings
+    from openkb_eval.agent_core.errors import ConfigError
+    from openkb_eval.evolve.demo import _resolve_rules, _run_handoff_live
+    from openkb_eval.evolve.handoff_simulation import HandoffEvolutionRuntime
+    from openkb_eval.evolve.rules import FileRuleRepository
+    from openkb_eval.evolve.shared_input import load_shared_batch
+
+    settings = load_agent_settings(
+        Path(settings_path)
+        if settings_path is not None
+        else DEFAULT_PROJECT_ROOT / "data/wiki_e2e/agent.wiki.yaml"
+    )
+    resolved_rules, default_window = _resolve_rules(rules_path, settings)
+    ruleset = FileRuleRepository(resolved_rules, default_window=default_window).load_active()
+    if ruleset.is_example:
+        raise ConfigError("真实共享库 runner 需要非示例规则", error_code="SHARED_RULES_REQUIRED")
+    shared = (
+        Path(shared_path)
+        if shared_path is not None
+        else DEFAULT_PROJECT_ROOT / "data/wiki_e2e/shared_v13.sqlite3"
+    )
+    batch = load_shared_batch(shared, shared_run, ruleset)
+    replay_input = batch.perception_input
+
+    runtime = HandoffEvolutionRuntime(connection, Path(evidence_dir))
+    return _run_handoff_live(
+        runtime,
+        run_id=run_code,
+        rules_path=Path(resolved_rules),
+        llm_call_limit=llm_call_limit,
+        trigger_level=TriggerLevel(level),
+        settings=settings,
+        replay_input=replay_input,
+        incident_db=None,
+        input_source="shared",
+    )
+
+
 @dataclass(frozen=True)
 class _LegacyRequest:
     """无生命周期旧库的撤/复测标识载体，仅暴露请求号给宿主执行器。"""
@@ -188,12 +252,15 @@ class ManagementService:
         evidence_reader: EvidenceReader | None = None,
         retest_submitter: Callable[[Any], str | None] | None = None,
         proposal_db: str | Path | None = None,
+        on_approved: Callable[[str, str], Any] | None = None,
+        async_diagnostics: bool = False,
     ) -> None:
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self._clock = clock or _utcnow
         self._time_clock = time_clock or (lambda: datetime.now(timezone.utc).timestamp())
         self._runner = runner or run_agent_diagnostics
+        self._async_diagnostics = async_diagnostics
         self._evidence_dir = (
             Path(evidence_dir)
             if evidence_dir is not None
@@ -212,6 +279,8 @@ class ManagementService:
             self._evidence_reader = evidence_reader
             # Metric 复测派发入口；未注入时撤销后只登记请求、状态停在待派发。
             self._retest_submitter = retest_submitter
+            # 双人审批达门槛（APPROVED）后的「生效」回调：由宿主注入 EvolutionRuntime.apply_config。
+            self._on_approved = on_approved
             # 真实运行提案库（只读投影 + 生命周期写入口）；未配置时只用控制台库。
             self._proposals = (
                 ProposalSource(
@@ -329,16 +398,15 @@ class ManagementService:
 
     def _next_run_code(self, now: datetime) -> str:
         prefix = f"RUN-{now.strftime('%Y%m%d')}-"
-        row = self._connection.execute(
-            "SELECT run_code FROM run WHERE run_code LIKE ? ORDER BY run_code DESC LIMIT 1",
-            (prefix + "%",),
-        ).fetchone()
-        seq = 1
-        if row is not None:
+        rows = self._connection.execute(
+            "SELECT run_code FROM run WHERE run_code LIKE ?", (prefix + "%",)
+        ).fetchall()
+        seq = 0
+        for row in rows:
             suffix = str(row["run_code"])[len(prefix):]
             if suffix.isdigit():
-                seq = int(suffix) + 1
-        return f"{prefix}{seq:04d}"
+                seq = max(seq, int(suffix))
+        return f"{prefix}{seq + 1:04d}"
 
     def _find_run(self, identifier: Any) -> sqlite3.Row:
         text = str(identifier).strip()
@@ -369,12 +437,14 @@ class ManagementService:
         level: str,
         message: str,
         probe: str | None = None,
+        conn: sqlite3.Connection | None = None,
     ) -> None:
-        row = self._connection.execute(
+        db = conn if conn is not None else self._connection
+        row = db.execute(
             "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM run_log WHERE run_id = ?", (run_id,)
         ).fetchone()
         seq = int(row["max_seq"]) + 1
-        self._connection.execute(
+        db.execute(
             "INSERT INTO run_log(run_id, seq, ts, probe, level, message) "
             "VALUES (?, ?, ?, ?, ?, ?)",
             (run_id, seq, ts, probe, level, message),
@@ -565,7 +635,15 @@ class ManagementService:
                 )
 
             if level in ("T2", "T3"):
-                self._execute_diagnostics(run_id, run_code, int(adapter["id"]), level)
+                if self._async_diagnostics:
+                    threading.Thread(
+                        target=self._run_diagnostics_background,
+                        args=(run_id, run_code, int(adapter["id"]), level),
+                        daemon=True,
+                        name=f"diag-{run_code}",
+                    ).start()
+                else:
+                    self._execute_diagnostics(run_id, run_code, int(adapter["id"]), level)
             row = self._find_run(run_code)
             data = {
                 "run_id": run_code,
@@ -600,27 +678,47 @@ class ManagementService:
 
         return int(DEFAULT_CALL_LIMIT_BY_LEVEL.get(level, 40))
 
-    def _execute_diagnostics(
+    def _run_diagnostics_background(
         self, run_id: int, run_code: str, adapter_id: int, level: str,
     ) -> None:
+        """后台线程执行 T2/T3 诊断（POST /runs 立即返回 202 queued）。
+
+        用独立 SQLite 连接跑（management DB 是 WAL，读请求不被写事务阻塞），
+        **不持** ``self._lock``——否则轮询 ``GET /runs/{id}`` 会等锁到诊断结束。
+        异常不外泄到 HTTP 层：``_execute_diagnostics`` 内部已把失败落成明确终态。
+        """
+        bg = sqlite3.connect(str(self.database), check_same_thread=False)
+        bg.row_factory = sqlite3.Row
+        try:
+            bg.execute("PRAGMA foreign_keys = ON")
+            bg.execute("PRAGMA busy_timeout = 30000")
+            self._execute_diagnostics(run_id, run_code, adapter_id, level, conn=bg)
+        finally:
+            bg.close()
+
+    def _execute_diagnostics(
+        self, run_id: int, run_code: str, adapter_id: int, level: str,
+        *, conn: sqlite3.Connection | None = None,
+    ) -> None:
+        db = conn if conn is not None else self._connection
         started = self._now()
         started_iso = started.isoformat()
-        self._connection.execute(
+        db.execute(
             "UPDATE run SET status = 'running', started_at = ? WHERE id = ?",
             (started_iso, run_id),
         )
         self._append_log(
             run_id, ts=started_iso, level="info",
-            message=f"启动智能体诊断 level={level} run={run_code}",
+            message=f"启动智能体诊断 level={level} run={run_code}", conn=db,
         )
-        self._connection.commit()
+        db.commit()
         limit = self._default_call_limit(level)
         error_text: str | None = None
         terminal_state = ""
         llm_calls = 0
         try:
             result = self._runner(
-                self._connection,
+                db,
                 run_code=run_code,
                 adapter_id=adapter_id,
                 baseline_run_id=run_id,
@@ -641,13 +739,14 @@ class ManagementService:
                         f"status={record.status} llm={record.llm_calls} "
                         f"probe={record.probe_calls}"
                     ),
+                    conn=db,
                 )
         except Exception as exc:  # noqa: BLE001 - 运行失败必须落成明确终态
             error_text = str(exc)[:500] or type(exc).__name__
             terminal_state = "FAILED"
             self._append_log(
                 run_id, ts=self._now_iso(), level="error",
-                message=f"诊断运行失败：{type(exc).__name__}",
+                message=f"诊断运行失败：{type(exc).__name__}", conn=db,
             )
         finished = self._now()
         duration_ms = max(0, int((finished - started).total_seconds() * 1000))
@@ -662,11 +761,11 @@ class ManagementService:
             status = "failed"
             progress = 1.0
         done = int(
-            self._connection.execute(
+            db.execute(
                 "SELECT metric_total FROM run WHERE id = ?", (run_id,)
             ).fetchone()[0]
         )
-        self._connection.execute(
+        db.execute(
             "UPDATE run SET status = ?, progress = ?, metric_done = ?, "
             "llm_call_count = ?, llm_call_limit = ?, error_message = ?, "
             "finished_at = ?, duration_ms = ?, waiting_reason = NULL WHERE id = ?",
@@ -680,9 +779,9 @@ class ManagementService:
         if status == "completed":
             self._append_log(
                 run_id, ts=finished.isoformat(), level="info",
-                message=f"诊断完成 终态={terminal_state}",
+                message=f"诊断完成 终态={terminal_state}", conn=db,
             )
-        self._connection.commit()
+        db.commit()
 
     def current_runs(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
         limit, offset = parse_pagination(args)
@@ -1222,6 +1321,14 @@ class ManagementService:
                 result = self._proposals.decide(identifier, payload, actor, ApprovalDecision.APPROVE)
             else:
                 result = self._changes.decide(identifier, payload, actor, ApprovalDecision.APPROVE)
+        # 会签达门槛 → APPROVED：宿主注入的 on_approved 立即真实生效（REQ-F-07「批准后生效」）。
+        if self._on_approved is not None:
+            record = self._proposal_record(identifier)
+            if record is not None and record.status is ProposalStatus.APPROVED:
+                self._on_approved(record.proposal_ref, actor)
+                refreshed = self._proposal_record(identifier)
+                if refreshed is not None:
+                    result = self._proposals.detail(refreshed)
         return success(result, message="已记录审批", meta=meta)
 
     def reject_change_request(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:

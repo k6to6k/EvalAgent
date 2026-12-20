@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -189,11 +190,32 @@ class LlamaKB:
         return nodes
 
     # ------------------------------------------------------------ 检索
+    def _retrieval_config(self) -> dict[str, Any]:
+        """读取可回滚的检索配置（每请求读，生效后无需重启）。
+
+        权威对象：``RetrievalConfigExecutor`` 写入的 ``results/wiki_retrieval_config.json``。
+        路径可由 env ``OPENKB_RETRIEVAL_CONFIG`` 覆盖；缺省为仓库根下 results/。
+        文件缺失或非法时按空配置处理（退回默认检索行为，不伪造配置）。
+        """
+        raw = os.environ.get("OPENKB_RETRIEVAL_CONFIG")
+        path = Path(raw) if raw else (Path(__file__).resolve().parents[1] / "results" / "wiki_retrieval_config.json")
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
     def search(self, query: str, k: int = 4) -> list[Hit]:
         if self.index is None:
             raise RuntimeError("库还没建好（先调用 build()）")
+        config = self._retrieval_config()
+        # retrieve_top_k：先取更多候选（>= 请求 k），供去重/筛选后再按 k 截断。
+        top_k = config.get("retrieve_top_k")
+        fetch_k = max(1, int(k))
+        if isinstance(top_k, int) and not isinstance(top_k, bool) and top_k > fetch_k:
+            fetch_k = top_k
         with self._lock:
-            retriever = self.index.as_retriever(similarity_top_k=max(1, int(k)))
+            retriever = self.index.as_retriever(similarity_top_k=fetch_k)
             found = retriever.retrieve(query)
         hits: list[Hit] = []
         for rank, item in enumerate(found, start=1):
@@ -208,7 +230,18 @@ class LlamaKB:
                 rank=rank,
             ))
         hits.sort(key=lambda h: -h.score)
-        return hits
+        # per_doc_dedup：同一 doc_id 只保留最高分 chunk（其余文档的 chunk 自动顶上来）。
+        if config.get("per_doc_dedup") is True:
+            seen: set[str] = set()
+            deduped: list[Hit] = []
+            for hit in hits:
+                if hit.doc_id in seen:
+                    continue
+                seen.add(hit.doc_id)
+                deduped.append(hit)
+            hits = deduped
+        # 交付契约按请求的 k 截断（不能超过请求的 top-k 数量）。
+        return hits[:max(1, int(k))]
 
     # ------------------------------------------------------------ 审计快照
     def stats(self) -> dict:
