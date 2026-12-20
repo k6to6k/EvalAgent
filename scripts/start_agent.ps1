@@ -1,4 +1,4 @@
-# OpenKB-Eval EvalAgent · 一键启动 Web 进化中心（前端 + 后端）
+﻿# OpenKB-Eval EvalAgent · 一键启动 Web 进化中心（前端 + 后端）
 #
 # 一条命令拉起智能体管理端：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start_agent.ps1

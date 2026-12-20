@@ -45,7 +45,7 @@ probe:
   # /probe/v1 契约（OpenKB-Eval 探针协议 v1.0.0）
   enabled: true
   kb: wiki_zh      # 默认被测知识库（大库：中文维基 100020 块），可用 X-OpenKB-KB 头临时切换
-  token: "<REDACTED>"   # Bearer 令牌；置空 = 关闭鉴权（L1-08 会测不到）
+  token: "openkb-test-token"   # Bearer 令牌；置空 = 关闭鉴权（L1-08 会测不到）
   version: "1.0.0"          # X-Probe-Version 必须等于它，否则 1003
   top_k: 4                  # query 探针的检索深度
   retriever: bm25          # query 探针默认检索器；retrieve 请求可用 retriever 字段覆盖
@@ -57,4 +57,4 @@ probe:
   # 因此显式打开；令牌与普通探针令牌分离（§5.4.6）。
   inject:
     enabled: true
-    token: "<REDACTED>"
+    token: "openkb-inject-token"

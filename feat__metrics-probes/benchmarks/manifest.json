@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0",
+  "updated_at": "2026-10-26",
+  "note": "公共基准集语料清单。仅 commercial_ok === true 且 bundled === true 的语料可由 fetch.py 自动获取（工程规划 §11.1 R5）。",
+  "corpora": [
+    {
+      "corpus_id": "fiqa",
+      "name": "FiQA-2018",
+      "language": [
+        "en"
+      ],
+      "task": [
+        "retrieval",
+        "qa"
+      ],
+      "license": "CC-BY-4.0",
+      "commercial_ok": true,
+      "bundled": true,
+      "path": "benchmarks/fiqa",
+      "source_url": "https://sites.google.com/view/fiqa/home",
+      "retrieval_method": "bundled",
+      "size_hint": "约 57k 文档 / 648 条 query",
+      "notes": "唯一随仓语料，用于标准 IR 指标复跑与对拍"
+    },
+    {
+      "corpus_id": "beir-scifact",
+      "name": "BEIR / SciFact",
+      "language": [
+        "en"
+      ],
+      "task": [
+        "retrieval"
+      ],
+      "commercial_ok": null,
+      "bundled": false,
+      "path": null,
+      "source_url": "https://github.com/allenai/scifact",
+      "retrieval_method": "manual",
+      "notes": "仅作指标方法学参考；未核定许可前不提供任何自动获取途径",
+      "commercial_ok_note": "许可状态未在本轮核定；按默认保守策略禁止自动获取，须依《OpenKB-Eval_公开语料许可核查报告》确认后再改为 true/false",
+      "license": null,
+      "license_note": "许可状态未核定（见《OpenKB-Eval_公开语料许可核查报告》），不得据此推定可商用"
+    }
+  ]
+}
