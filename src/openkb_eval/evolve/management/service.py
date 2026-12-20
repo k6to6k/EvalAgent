@@ -177,6 +177,7 @@ def run_shared_diagnostics(
     rules_path: Path | str | None = None,
     shared_path: Path | str | None = None,
     shared_run: str = "668a0062a83e4ceebeb9e8a48de4e6bc",
+    max_rounds: int = 3,
 ) -> Any:
     """真实共享库 runner（T2/T3）：共享库感知输入 + 真实三服务 + 真实 LLM 跑五阶段。
 
@@ -187,8 +188,9 @@ def run_shared_diagnostics(
     （共享库锚点 ``shared_run``）作为感知输入，直接发起归因诊断五阶段；不做 15 项
     指标的评测跑批（评测跑批属评测侧）。失败直接抛错，不退回 Mock。
 
-    注意：``demo._run_handoff_live`` 没有 ``max_rounds`` 形参（handoff live 路径
-    固定单轮，与 RUN-WIKI-SHARED-010 实跑一致）。
+    ``max_rounds`` 默认 3（多轮补查）：单轮（1）下归因常返回
+    ``needs_further_probe=1`` → ``INSUFFICIENT_EVIDENCE`` → 不进进化、无提案；
+    多轮可消除该回边并产出提案（与 RUN-WIKI-SHARED-009 的 ``--max-rounds 3`` 同口径）。
     """
     from openkb_eval.agent_core.agent_settings import DEFAULT_PROJECT_ROOT, load_agent_settings
     from openkb_eval.agent_core.errors import ConfigError
@@ -225,6 +227,7 @@ def run_shared_diagnostics(
         replay_input=replay_input,
         incident_db=None,
         input_source="shared",
+        max_rounds=max_rounds,
     )
 
 
@@ -251,6 +254,8 @@ class ManagementService:
         rollback_dispatcher: RollbackDispatcher | None = None,
         evidence_reader: EvidenceReader | None = None,
         retest_submitter: Callable[[Any], str | None] | None = None,
+        retest_lookup: Callable[[Any], Any] | None = None,
+        retest_baseline: Callable[[str, str], Any] | None = None,
         proposal_db: str | Path | None = None,
         on_approved: Callable[[str, str], Any] | None = None,
         async_diagnostics: bool = False,
@@ -285,6 +290,7 @@ class ManagementService:
             self._proposals = (
                 ProposalSource(
                     proposal_db, roster=approval_roster, retest_submitter=retest_submitter,
+                    retest_lookup=retest_lookup, retest_baseline=retest_baseline,
                 )
                 if proposal_db is not None else None
             )

@@ -587,6 +587,7 @@ def run_demo(
                     llm_call_limit=handoff_limit, trigger_level=trigger_level,
                     settings=settings, replay_input=replay_input, incident_db=incident_db,
                     input_source="shared" if shared_batch is not None else "replay",
+                    max_rounds=max_rounds,
                 )
             except DuplicateRunLogError:
                 raise
@@ -719,6 +720,7 @@ def _run_handoff_live(
     replay_input: PerceptionInput | None,
     incident_db: str | Path | None,
     input_source: str = "replay",
+    max_rounds: int = 1,
 ) -> AgentRunResult:
     """真实运行写入 v1.3 交接库：真实 Probe/Dataset/Metric + 真实模型。
 
@@ -798,6 +800,7 @@ def _run_handoff_live(
             {},
             run_id=run_id,
             rules_path=rules_path,
+            max_rounds=max_rounds,
             llm_call_limit=llm_call_limit,
             trigger_level=trigger_level,
             catalog_snapshot=tools.catalog,

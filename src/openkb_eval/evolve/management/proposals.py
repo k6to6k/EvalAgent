@@ -53,6 +53,8 @@ class ProposalSource:
         *,
         roster: ApprovalRoster | None,
         retest_submitter: Callable[[VerificationRequest], str | None] | None = None,
+        retest_lookup: Callable[[VerificationRequest], Any] | None = None,
+        retest_baseline: Callable[[str, str], Any] | None = None,
         rollback_window: timedelta = timedelta(days=1),
     ) -> None:
         self.store = SqliteProposalStore(path)
@@ -69,7 +71,9 @@ class ProposalSource:
         self.verification = ProposalVerificationService(
             self.store, authorize_verification=lambda _actor, _submission: True,
             authorize_judgment=lambda _actor, _submission: True,
+            read_baseline=retest_baseline,
             submit_retest=retest_submitter,
+            lookup_retest=retest_lookup,
         )
 
     def close(self) -> None:

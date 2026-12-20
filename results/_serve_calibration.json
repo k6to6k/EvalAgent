@@ -1,0 +1,9 @@
+{
+  "judge_version": "v1",
+  "prompt_version": "p1",
+  "canary_band": {
+    "lower": 0.8,
+    "upper": 1.0
+  },
+  "iaa_kappa": 0.65
+}

@@ -23,34 +23,16 @@ models/
 # 例外：demo-mini 的块与向量随包发行（约 1.9 MB），否则装库得先下 2 GB 模型
 !benchmarks/demo-mini/kb_snapshot/vectors.npy
 
-# 评测运行产物（报告样例保留在 eval/benchmarks/）
-eval/runs/
-eval/conformance/
-eval/changelog/
-eval/metrics/
-# 智能体接口产物（2026-11-21）
-eval/snapshots/
-eval/proposals/
-eval/cases/
-eval/reports/
-eval/subsets/
-eval/live_progress.json
-eval/live_progress.tmp
-# 报告中心的运行档案/报告快照（SQLite，可由评测重跑重建）
-eval/report_store*.db
-eval/agent_management.sqlite3*
-eval/agent_input/*
-!eval/agent_input/simulation_manifest.json
-!eval/agent_input/simulation_readback.json
-
 # 需求提取中间产物 / 备份
 _extracted/
 _backup/
 qa_batches/
 
-# 日志与临时文件
-results/
-*.log
+# SQLite 临时文件（-shm/-wal 由运行期重建，不随仓库）
+*.sqlite-shm
+*.sqlite-wal
+
+# 根目录临时日志/脚本
 /_*.log
 /_*.py
 

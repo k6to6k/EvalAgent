@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -125,6 +126,41 @@ def _ensure_retrieval_config() -> None:
     )
 
 
+def _build_verification_metric(settings: Any, current_version: Any) -> Any:
+    """构建真实复测入口：``HttpVerificationMetric`` → 指标服务 8782。
+
+    复测指标 = ``recall_in_domain``（QA-D1 / wiki-v1，192 题，formal 可报）；规则
+    ``WIKI-ID-RECALL-OK``（阈值 0.99，0.984 命中）已把它设为立案指标。system_version
+    用检索配置状态摘要（``RetrievalConfigExecutor.current_version``），复测前后一致即视为同版本。
+    """
+    import httpx
+
+    from openkb_eval.agent_core.models import DatasetRef, TriggerLevel
+    from openkb_eval.evolve.tools.metric_http import VerificationTransport
+    from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
+    from openkb_eval.evolve.verification_metric import VerificationScope
+
+    m = settings.services.metric
+    token = os.environ.get(m.token_env, "") if m.token_env else ""
+    client = httpx.Client(
+        base_url=m.base_url, follow_redirects=False, trust_env=False,
+        headers={"Authorization": f"Bearer {token}"} if token else {},
+    )
+    transport = VerificationTransport(client=client, timeout_s=m.timeout_s or 30)
+    scope = VerificationScope(
+        target_id=settings.services.target,
+        adapter_id=settings.services.adapter_id,
+        track=settings.services.track,
+        datasets=(DatasetRef(dataset_id="QA-D1", dataset_version="wiki-v1"),),
+        sampling_ref="all",
+    )
+    return HttpVerificationMetric(
+        transport, scope=scope, metric_ids=["recall_in_domain"], level=TriggerLevel.T2,
+        baseline_version=lambda _task_id, _batch_id: current_version(),
+        current_version=current_version,
+    )
+
+
 def build_service(db: Path, proposal_db: Path | None) -> ManagementService:
     """装配管理服务：审批名单 + 生效/撤销执行端 + 复测执行端。"""
     from openkb_eval.evolve.change_executor_router import (
@@ -138,6 +174,9 @@ def build_service(db: Path, proposal_db: Path | None) -> ManagementService:
 
     rollback_dispatcher = None
     on_approved = None
+    retest_submitter = _offline_retest_submit
+    retest_lookup = None
+    retest_baseline = None
     if proposal_db is not None:
         _ensure_calibration()
         _ensure_retrieval_config()
@@ -163,12 +202,25 @@ def build_service(db: Path, proposal_db: Path | None) -> ManagementService:
 
         on_approved = _apply
 
+        # 真实复测入口（recall_in_domain，可报指标）→ 复测→归档。
+        from openkb_eval.evolve.retrieval_config_executor import RetrievalConfigExecutor
+
+        retrieval_executor = RetrievalConfigExecutor(
+            RETRIEVAL_CONFIG, target_id=settings.services.target or "", component="retrieval",
+        )
+        metric = _build_verification_metric(settings, retrieval_executor.current_version)
+        retest_submitter = metric.submit_retest
+        retest_lookup = metric.lookup_retest
+        retest_baseline = metric.read_baseline
+
     return ManagementService(
         str(db),
         approval_roster=roster,
         proposal_db=str(proposal_db) if proposal_db is not None else None,
         rollback_dispatcher=rollback_dispatcher,
-        retest_submitter=_offline_retest_submit,
+        retest_submitter=retest_submitter,
+        retest_lookup=retest_lookup,
+        retest_baseline=retest_baseline,
         on_approved=on_approved,
         runner=run_shared_diagnostics,
         evidence_dir=ROOT / "results" / "evidence",
