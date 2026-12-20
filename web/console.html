@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenKB-Eval 统一前端</title>
+<style>
+  :root{
+    --bg:#0f1216; --panel:#161b22; --panel2:#1c2230; --line:#2a3341;
+    --fg:#e6edf3; --fg2:#9aa7b8; --fg3:#6b7a8d;
+    --blue:#4b8bff; --green:#2ea043; --amber:#d29922; --red:#da3633; --gray:#6e7681;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+       background:var(--bg);color:var(--fg)}
+  a{color:var(--blue);text-decoration:none}
+  header{display:flex;align-items:center;gap:14px;padding:14px 22px;
+         border-bottom:1px solid var(--line);background:var(--panel)}
+  header h1{font-size:15px;margin:0;font-weight:600}
+  header .sub{color:var(--fg3);font-size:12px}
+  header .spacer{flex:1}
+  .pill{border:1px solid var(--line);border-radius:999px;padding:2px 10px;
+        color:var(--fg2);font-size:12px}
+  .pill.ok{border-color:#1f6f3f;color:var(--green)}
+  .pill.bad{border-color:#7d2b29;color:var(--red)}
+  main{display:flex;min-height:calc(100vh - 53px)}
+  nav{width:172px;border-right:1px solid var(--line);background:var(--panel);padding:12px 8px}
+  nav button{display:block;width:100%;text-align:left;background:none;border:0;
+             color:var(--fg2);padding:9px 12px;border-radius:7px;cursor:pointer;font-size:13px}
+  nav button:hover{background:var(--panel2);color:var(--fg)}
+  nav button.on{background:var(--panel2);color:var(--fg);box-shadow:inset 2px 0 0 var(--blue)}
+  section{flex:1;padding:20px 24px;overflow:auto}
+  h2{font-size:15px;margin:0 0 14px;font-weight:600}
+  h3{font-size:13px;margin:20px 0 10px;color:var(--fg2);font-weight:600}
+  .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:12px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .card .k{color:var(--fg3);font-size:12px}
+  .card .v{font-size:24px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
+  .card .n{color:var(--fg3);font-size:11px;margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--fg3);font-weight:500;font-size:11.5px;text-transform:none;white-space:nowrap}
+  tbody tr:hover{background:var(--panel2)}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
+  .tag{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;
+       border:1px solid var(--line);color:var(--fg2)}
+  .tag.observe{border-color:#1f4f8f;color:#7fb0ff}
+  .tag.trend{border-color:#6b5411;color:var(--amber)}
+  .tag.na{border-color:#30363d;color:var(--gray)}
+  .tag.pass{border-color:#1f6f3f;color:var(--green)}
+  .tag.fail{border-color:#7d2b29;color:var(--red)}
+  .empty{color:var(--fg3);padding:28px;text-align:center;border:1px dashed var(--line);border-radius:10px}
+  .row{cursor:pointer}
+  .detail{background:var(--panel);border:1px solid var(--line);border-radius:10px;
+          padding:16px;margin-top:14px}
+  .kv{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:12.5px}
+  .kv .k{color:var(--fg3)}
+  .btn{background:var(--panel2);border:1px solid var(--line);color:var(--fg);
+       border-radius:7px;padding:5px 12px;cursor:pointer;font-size:12px;white-space:nowrap}
+  .btn:hover{border-color:var(--blue)}
+  .bar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .bar .spacer{flex:1}
+  .note{color:var(--fg3);font-size:12px;margin-top:10px}
+  .warn{border:1px solid #6b5411;background:#2a2205;color:#e3b341;
+        padding:10px 14px;border-radius:8px;font-size:12.5px;margin-bottom:14px}
+  .agent-hero{background:linear-gradient(135deg,#161b22,#18243a);border:1px solid var(--line);
+              border-radius:12px;padding:18px;margin-bottom:14px}
+  .agent-hero .eyebrow{color:var(--blue);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+  .agent-hero h2{margin:4px 0 2px;font-size:19px}
+  .agent-hero .hero-sub{color:var(--fg2);font-size:12.5px}
+  .flow{display:grid;grid-template-columns:repeat(5,minmax(115px,1fr));gap:8px;margin:16px 0 10px}
+  .flow-step{background:#10151c;border:1px solid var(--line);border-radius:8px;padding:10px 11px;min-height:96px}
+  .flow-step .no{color:var(--fg3);font-size:11px}
+  .flow-step .ttl{font-size:13px;font-weight:600;margin-top:4px}
+  .flow-step .who{color:var(--blue);font-size:11px;margin-top:5px}
+  .flow-step .meta{color:var(--fg3);font-size:11px;margin-top:5px;line-height:1.45}
+  .flow-step.has-data{border-color:#1f4f8f;background:#101a28}
+  .flow-step.attention{border-color:#6b5411;background:#211d0e}
+  .agent-tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 0;overflow:auto}
+  .agent-tab{background:none;border:0;border-bottom:2px solid transparent;color:var(--fg2);
+             padding:9px 13px;cursor:pointer;white-space:nowrap;font-size:12.5px}
+  .agent-tab:hover{color:var(--fg)}
+  .agent-tab.on{color:var(--fg);border-bottom-color:var(--blue)}
+  .agent-tab .cnt{margin-left:6px;color:var(--fg3);font-size:11px}
+  .agent-tab.on .cnt{color:var(--blue)}
+  .agent-panel{padding-top:4px}
+  .agent-panel[hidden]{display:none}
+  .split{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);gap:14px}
+  @media (max-width:1100px){.split{grid-template-columns:1fr}.flow{grid-template-columns:repeat(2,minmax(130px,1fr))}}
+  .panel-box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .panel-box h3{margin-top:0}
+  .table-wrap{overflow-x:auto}
+  .empty.compact{padding:18px;text-align:left}
+  .proposal{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:14px;margin:10px 0}
+  .proposal h3{margin:0 0 6px;color:var(--fg);font-size:13px}
+  .proposal .q{font-size:14px;line-height:1.6;margin:8px 0}
+  .proposal .quote{border-left:2px solid var(--blue);padding:6px 10px;color:var(--fg2);
+                   background:var(--panel2);border-radius:0 6px 6px 0;font-size:12px}
+  pre.json{background:#0b0e13;border:1px solid var(--line);border-radius:8px;padding:12px;
+           white-space:pre-wrap;word-break:break-word;font:11px/1.55 ui-monospace,Consolas,monospace;
+           color:var(--fg2);max-height:420px;overflow:auto}
+  .flow-board{display:grid;gap:14px}
+  .flow-chain{display:flex;align-items:stretch;gap:6px;flex-wrap:wrap}
+  .flow-chain .flow-card{flex:1 1 180px;min-width:0}
+  .flow-card{background:#10151c;border:1px solid var(--line);border-radius:10px;padding:11px 12px}
+  .flow-card.ok{border-color:#1f6f3f;background:#101b16}
+  .flow-card.attention{border-color:#6b5411;background:#211d0e}
+  .flow-card .step-k{font-size:10px;color:var(--fg3);letter-spacing:.06em;text-transform:uppercase}
+  .flow-card h4{font-size:13px;margin:3px 0 6px;color:var(--fg);font-weight:600}
+  .flow-card .big{font-size:21px;font-weight:600;line-height:1.2;color:var(--fg);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+  .flow-card .tiny{font-size:11px;color:var(--fg3);line-height:1.5;margin-top:5px}
+  .flow-card .tiny strong{color:var(--fg2);font-weight:500}
+  .flow-card .mono{overflow-wrap:anywhere}
+  .chain-arrow{display:flex;align-items:center;color:var(--fg3);font-size:18px;padding:0 1px}
+  .lane{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 16px}
+  .lane-head{display:flex;align-items:baseline;gap:9px;margin-bottom:10px;flex-wrap:wrap}
+  .lane-no{font:600 11px/1.4 ui-monospace,Consolas,monospace;color:var(--blue);border:1px solid #1f4f8f;border-radius:999px;padding:2px 7px}
+  .lane-title{font-size:14px;font-weight:600}
+  .lane-hint{font-size:11.5px;color:var(--fg3)}
+  .flow-context{display:grid;grid-template-columns:1.1fr .9fr;gap:14px}
+  .flow-kv{display:grid;grid-template-columns:112px 1fr;gap:5px 12px;font-size:12px}
+  .flow-kv .k{color:var(--fg3)}
+  .quote-box{border-left:2px solid var(--blue);background:var(--panel2);padding:8px 10px;border-radius:0 6px 6px 0;color:var(--fg2);font-size:12px;line-height:1.55}
+  .flow-banner{margin-bottom:14px}
+  .flow-banner .flow-meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:11px}
+  .flow-banner .flow-meta .pill{background:#0f151e}
+  .flow-mini-table{margin-top:8px}
+  .flow-mini-table th,.flow-mini-table td{padding:6px 8px;font-size:12px}
+  .flow-adapter-modes{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .flow-adapter-modes .mode-chip{border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:11px;color:var(--fg2);background:#0f151e}
+  .flow-adapter-modes .mode-chip b{color:var(--fg);font-weight:600}
+  @media(max-width:1100px){.flow-context{grid-template-columns:1fr}.chain-arrow{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>OpenKB-Eval 统一前端</h1>
+  <span class="sub">只读 · 数据来自 eval/ 与 adapters/</span>
+  <span class="spacer"></span>
+  <a class="pill" href="/demo/probes" target="_blank" rel="noreferrer" title="四类探针真实调用演示">探针演示 ↗</a>
+  <a class="pill" href="/demo/adapter" target="_blank" rel="noreferrer" title="新增适配器并测试连接">添加适配器 ↗</a>
+  <a class="pill" href="/run" target="_blank" rel="noreferrer" title="选择 T0–T3 档位启动评测">开始评测 ↗</a>
+  <a class="pill" href="/live" target="_blank" rel="noreferrer" title="评测运行时的实时指标与题库进度">实时进度 ↗</a>
+  <a class="pill" href="/reports" target="_blank" rel="noreferrer" title="R1–R6 报告中心">报告中心 ↗</a>
+  <a class="pill" href="#agent" title="EvalAgent 管理数据与进化入口">EvalAgent 管理 ↗</a>
+  <a class="pill" href="/flow" title="FastGPT → EvalAgent 当前完整流程">完整流程 ↗</a>
+  <span id="health" class="pill">自检中…</span>
+</header>
+
+<main>
+  <nav id="nav">
+    <button data-view="overview" class="on">概览</button>
+    <button data-view="flow">完整流程</button>
+    <button data-view="runs">评测记录</button>
+    <button data-view="adapters">适配器</button>
+    <button data-view="catalog">指标目录</button>
+    <button data-view="agent">EvalAgent 管理</button>
+    <button data-view="conformance">一致性</button>
+  </nav>
+  <section id="view"></section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const num = (v, d = 3) => v == null ? "—" : Number(v).toFixed(d);
+const api = async (p, options) => {
+  const r = await fetch(p, options);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+};
+const agentApi = async p => {
+  const r = await fetch(p, {headers: {"X-Role": "viewer"}});
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).message || r.statusText);
+  return r.json();
+};
+const syncAgent = async () => {
+  await fetch("/api/agent/sync", {method: "POST"});
+};
+const tag = (cls, text) => `<span class="tag ${cls}">${esc(text)}</span>`;
+
+const VIEWS = {
+  async overview(){
+    await syncAgent().catch(() => null);
+    const [d, opt, agentRuns, agentReports] = await Promise.all([
+      api("/api/overview"),
+      api("/ui/api/run/options"),
+      agentApi("/api/v1/runs?limit=1").catch(() => null),
+      agentApi("/api/v1/reports/summary").catch(() => null),
+    ]);
+    const c = d.counts, lr = d.latest_run || {};
+    const sys = lr.system || {};
+    const kbAdapter = (opt.adapters || []).find(a => a.name === "fg_whitebox")
+      || (opt.adapters || []).find(a => (a.tested_system || "").toLowerCase() === "fastgpt")
+      || (opt.adapters || [])[0] || {};
+    const localDataset = (opt.datasets || []).find(x => x.name === "LOCAL-2026")
+      || (opt.datasets || [])[0] || {};
+    const agentRunTotal = agentRuns?.data?.total ?? 0;
+    const agentReportTotal = (agentReports?.data?.items || [])
+      .reduce((sum, x) => sum + (x.total || 0), 0);
+    const fastGptLink = `/run?adapter=${encodeURIComponent(kbAdapter.name || "")}`
+      + `&dataset=${encodeURIComponent(localDataset.name || "")}`;
+    return `
+      <h2>统一工作台</h2>
+      <div class="detail">
+        <div class="kv">
+          <div class="k">知识库</div><div><strong>FastGPT</strong> · <span class="mono">${esc(kbAdapter.name || "未接入")}</span>
+            <span class="note">${esc(kbAdapter.base_url || "")} · ${esc(kbAdapter.mode || "")}</span></div>
+          <div class="k">题库</div><div><strong>${esc(localDataset.name || "未接入")}</strong> · ${localDataset.n_cases ?? 0} 题
+            <span class="note">本地综合回归题库 · ${esc(localDataset.file || "")}</span></div>
+          <div class="k">EvalAgent 同步</div><div>${agentRunTotal} 个评测批次 · ${agentReportTotal} 份报告档案</div>
+        </div>
+        <div class="bar" style="margin-top:12px">
+          <a class="pill" href="${fastGptLink}" target="_blank" rel="noreferrer">FastGPT × LOCAL-2026 开始评测 ↗</a>
+          <a class="pill" href="/reports" target="_blank" rel="noreferrer">报告中心 ↗</a>
+          <a class="pill" href="#agent">EvalAgent 管理 ↓</a>
+        </div>
+      </div>
+      <h2>概览</h2>
+      <div class="cards">
+        <div class="card"><div class="k">评测记录</div><div class="v">${c.runs}</div><div class="n">RUN json + cases</div></div>
+        <div class="card"><div class="k">适配器</div><div class="v">${c.adapters}</div><div class="n">份 adapter.yaml</div></div>
+        <div class="card"><div class="k">题库</div><div class="v">${c.datasets}</div><div class="n">套</div></div>
+        <div class="card"><div class="k">最新 RUN 有值指标</div><div class="v">${c.metrics_computed}</div><div class="n">共 ${c.metrics_total} 项</div></div>
+      </div>
+      <h3>最新一次评测</h3>
+      ${lr.run_id ? `
+      <div class="detail">
+        <div class="kv">
+          <div class="k">RUN</div><div class="mono">${esc(lr.run_id)}</div>
+          <div class="k">时间</div><div>${esc(lr.created_at || "")}</div>
+          <div class="k">被测系统</div><div>${esc(sys.name || "")} ${sys.adapter_config ? `<span class="mono">· ${esc(sys.adapter_config)}</span>` : ""}</div>
+          <div class="k">检索方式</div><div>${esc(sys.retriever || "未声明")}${sys.retriever_note ? ` <span class="note">（${esc(sys.retriever_note)}）</span>` : ""}</div>
+          <div class="k">题集</div><div class="mono">${esc(lr.dataset || "")}　${lr.n || 0} 题</div>
+          <div class="k">灯分布</div><div>${Object.entries(lr.counts?.by_light || {}).map(([k,v]) => tag(k, `${k} ${v}`)).join(" ")}</div>
+        </div>
+      </div>` : `<div class="empty">还没有评测记录。打开「开始评测」按档位运行，或运行 metrics_run_adapter.py 后就会出现。</div>`}
+      <h3>已接入的知识库</h3>
+      ${d.kbs.length ? `<table><thead><tr><th>库</th><th class="num">文档</th><th class="num">块</th><th class="num">评测次数</th></tr></thead>
+        <tbody>${d.kbs.map(k => `<tr><td class="mono">${esc(k.name)}</td>
+          <td class="num">${k.n_docs ?? "—"}</td><td class="num">${k.n_chunks ?? "—"}</td>
+          <td class="num">${k.runs}</td></tr>`).join("")}</tbody></table>`
+        : `<div class="empty">暂无</div>`}
+    `;
+  },
+
+  async flow(){
+    await syncAgent().catch(() => null);
+    const [runs, adapters, batches, currentR, loopsR, eventsR, changesR, historyR] = await Promise.all([
+      api("/api/runs?limit=200").catch(() => ({items: []})),
+      api("/api/adapters").catch(() => ({items: []})),
+      api("/ui/api/report-batches?limit=50").catch(() => ({items: []})),
+      agentApi("/api/v1/evolution/loops/current").catch(() => null),
+      agentApi("/api/v1/evolution/loops?limit=20").catch(() => null),
+      agentApi("/api/v1/events?limit=20").catch(() => null),
+      agentApi("/api/v1/change-requests?limit=50").catch(() => null),
+      agentApi("/api/v1/runs/history?limit=100").catch(() => null),
+    ]);
+    let formalRun = null;
+    let fallbackRun = null;
+    for (const item of (runs.items || []).slice(0, 8)) {
+      const detail = await api(`/api/runs/${encodeURIComponent(item.run_id)}`).catch(() => null);
+      if (!detail) continue;
+      if (!fallbackRun) fallbackRun = detail;
+      if (detail.formal && detail.trigger_level === "T2") { formalRun = detail; break; }
+    }
+    const sourceRun = formalRun || fallbackRun;
+    if (!sourceRun) {
+      return `<h2>完整流程</h2><div class="empty">当前还没有可展示的正式评测或 Agent 流程数据。先运行评测，再启动一次真实 EvalAgent 诊断。</div>`;
+    }
+    const loop = currentR?.data || ((loopsR?.data?.items || [])[0] || null);
+    const adapterItems = adapters.items || [];
+    const batchItems = batches.items || [];
+    const eventItems = eventsR?.data?.items || [];
+    const changeItems = changesR?.data?.items || [];
+    const historyItems = historyR?.data?.items || [];
+    const fgAdapter = adapterItems.find(a => a.name === "fg_whitebox")
+      || adapterItems.find(a => (a.modes || []).includes("whitebox") && String(a.name || "").startsWith("fg_")) || {};
+    const agentRunId = String(loop?.plan_ref || "").replace(/-r\d+-v\d+$/, "");
+    const metrics = sourceRun.metrics || [];
+    const codeOf = m => m.metric_code || m.metric_id || m.mid || "";
+    const focusCodes = ["recall_in_domain", "recall_cross_domain", "recall_multi_hop"];
+    let focusMetrics = focusCodes.map(code => metrics.find(m => codeOf(m) === code))
+      .filter(m => m && m.value != null);
+    if (!focusMetrics.length) focusMetrics = metrics.filter(m => m.value != null).slice(0, 3);
+    const runBatches = batchItems.filter(b => b.run_id === sourceRun.run_id);
+    const sourceBatch = runBatches.find(b => b.track === "PUBLIC") || runBatches[0] || {};
+    const historyItem = historyItems.find(r => (r.run_id || "").includes(agentRunId)) || null;
+    const eventItem = eventItems.find(e => (e.event_id || "").includes(agentRunId)) || eventItems[0] || null;
+    const changeItem = changeItems.find(c => (c.title || "").includes(agentRunId))
+      || changeItems.find(c => c.status === "pending") || changeItems[0] || null;
+    const eventReply = eventItem
+      ? await agentApi(`/api/v1/events/${encodeURIComponent(eventItem.event_id || eventItem.id || "")}`).catch(() => null)
+      : null;
+    const changeReply = changeItem
+      ? await agentApi(`/api/v1/change-requests/${encodeURIComponent(changeItem.chg_id || changeItem.change_id || changeItem.id || "")}`).catch(() => null)
+      : null;
+    const eventDetail = eventReply?.data || null;
+    const changeDetail = changeReply?.data || null;
+    const fmtPct = v => v == null ? "—" : `${(Number(v) * 100).toFixed(1)}%`;
+    const ciOf = m => m.confidence_interval
+      ? `${num(m.confidence_interval.lower, 3)}–${num(m.confidence_interval.upper, 3)}` : "—";
+    const targetOf = m => m.target
+      ? `${m.target.operator === "at_least" ? "≥ " : ""}${num(m.target.value, 3)}` : "—";
+    const lightOf = m => m.light || m.status || "na";
+    const lightCls = light => light === "red" ? "fail" : light === "green" ? "pass"
+      : light === "observation" ? "trend" : "na";
+    const metricRows = focusMetrics.map(m => `<tr>
+      <td><strong>${esc(m.name || codeOf(m))}</strong><div class="note mono">${esc(codeOf(m))}</div></td>
+      <td class="num"><strong>${esc(fmtPct(m.value))}</strong><div class="note">n=${esc(m.n ?? m.sample?.valid_count ?? "—")}</div></td>
+      <td class="mono">${esc(targetOf(m))}<div class="note">CI ${esc(ciOf(m))}</div></td>
+      <td>${tag(lightCls(lightOf(m)), lightOf(m))}</td>
+    </tr>`).join("");
+    const byStatus = sourceRun.counts?.by_status || {};
+    const formalCount = sourceBatch.results ?? metrics.filter(m => m.record_kind === "formal").length;
+    const batchId = sourceBatch.batch_id || focusMetrics.find(m => m.batch_id)?.batch_id || "—";
+    const nSample = focusMetrics.find(m => m.n != null)?.n
+      ?? focusMetrics.find(m => m.sample?.valid_count != null)?.sample?.valid_count ?? "—";
+    const shortRef = (value, limit = 56) => {
+      const text = String(value || "—");
+      return text.length > limit ? `${text.slice(0, limit - 1)}…` : text;
+    };
+    const stageCls = status => status === "done" ? "ok" : status === "pending_approval" ? "attention" : "";
+    const stageLabel = status => ({done: "完成", pending_approval: "等待人工审批", running: "运行中",
+      failed: "失败"}[status] || "未运行");
+    const stages = (loop?.stages?.length ? loop.stages : [
+      {stage: 1, name: "感知立案", executor: "确定性代码", status: ""},
+      {stage: 2, name: "规划", executor: "LLM", status: ""},
+      {stage: 3, name: "行动", executor: "确定性代码", status: ""},
+      {stage: 4, name: "归因", executor: "LLM", status: ""},
+      {stage: 5, name: "进化", executor: "人工审批", status: ""},
+    ]);
+    const stageCards = stages.map((s, i) => `${i ? '<span class="chain-arrow">→</span>' : ""}
+      <div class="flow-card ${stageCls(s.status)}">
+        <div class="step-k">0${s.stage || i + 1} · ${esc(s.executor || "")}</div>
+        <h4>${esc(s.name || "—")}</h4>
+        <div class="tiny">${tag(s.status === "done" ? "pass" : s.status === "pending_approval" ? "trend" : "na", stageLabel(s.status))}</div>
+        <div class="tiny mono" title="${esc(s.output_ref || "")}">${esc(shortRef(s.output_ref || "—"))}</div>
+      </div>`).join("");
+    const modeChips = ["fg_blackbox", "fg_greybox", "fg_whitebox"].map(name => {
+      const a = adapterItems.find(x => x.name === name);
+      return a ? `<span class="mode-chip"><b>${esc(a.name)}</b> · ${esc((a.modes || []).join("/"))} · ${esc((a.probes || []).join(" / "))}</span>` : "";
+    }).join("");
+    const target = fgAdapter.base_url || "—";
+    const loopState = loop?.terminal_state || loop?.status || "尚无运行";
+    const pendingCount = (changesR?.data?.pending_count ?? changeItems.filter(c => c.status === "pending").length);
+    const currentPendingCount = agentRunId
+      ? changeItems.filter(c => (c.title || "").includes(agentRunId) && c.status === "pending").length : 0;
+    const datasetNote = typeof sourceRun.dataset === "string"
+      ? sourceRun.dataset
+      : (sourceRun.dataset?.name || sourceRun.dataset?.path || metrics[0]?.dataset_id || "");
+    return `
+      <h2>完整流程 <span class="note">从 FastGPT 正式评测结果到 EvalAgent 待审批提案的真实链路</span></h2>
+      <div class="agent-hero flow-banner">
+        <div class="eyebrow">END-TO-END · CURRENT FLOW</div>
+        <h2>FastGPT → 共享适配器 → 正式评测 → EvalAgent → 管理库</h2>
+        <div class="hero-sub">${esc(loop ? `当前闭环 ${loop.loop_id || ""} · ${loopState} · LLM ${loop.agent_stats?.llm_calls || "—"}` : "当前还没有已完成的 EvalAgent 循环；下方仍展示最近一次正式评测。")}</div>
+        <div class="flow-meta">
+          ${tag("pass", `共享适配器 ${fgAdapter.name || "fg_whitebox"}`)}
+          ${tag("pass", `${sourceRun.trigger_level || "—"} formal · ${sourceRun.run_id || "—"}`)}
+          ${tag(loopState === "COMPLETED" ? "pass" : loop ? "observe" : "na", `Agent ${loopState}`)}
+          ${tag(currentPendingCount ? "trend" : "na", `当前待审批提案 ${currentPendingCount}`)}
+        </div>
+      </div>
+      <div class="flow-board">
+        <section class="lane">
+          <div class="lane-head"><span class="lane-no">01</span><span class="lane-title">目标系统与共享适配器</span><span class="lane-hint">指标计算与 Agent Probe 共用一份 adapter.yaml</span></div>
+          <div class="flow-chain">
+            <div class="flow-card ok">
+              <div class="step-k">目标系统</div><h4>FastGPT · kb_api</h4>
+              <div class="big">${esc(target)}</div>
+              <div class="tiny">FastGPT 知识库 · ${esc(sourceRun.kb?.n_docs ?? "—")} 篇 / ${esc(sourceRun.kb?.n_chunks ?? "—")} 块</div>
+              <div class="tiny">${esc(fgAdapter.retriever || "检索方式未声明")}${fgAdapter.retriever_note ? ` · ${esc(fgAdapter.retriever_note)}` : ""}</div>
+            </div>
+            <span class="chain-arrow">→</span>
+            <div class="flow-card ok">
+              <div class="step-k">共享适配器</div><h4>${esc(fgAdapter.name || "fg_whitebox")}</h4>
+              <div class="big">${esc(fgAdapter.mode || "whitebox")}</div>
+              <div class="tiny">cfg：<span class="mono">${esc(fgAdapter.config_path || "adapters/fg-whitebox/adapter.yaml")}</span><br>
+                <strong>指标侧</strong> ${esc((fgAdapter.probes || []).join(" / "))}<br>
+                <strong>Agent 只读</strong> query / retrieve / audit</div>
+            </div>
+            <span class="chain-arrow">→</span>
+            <div class="flow-card ok">
+              <div class="step-k">同一适配器，两种能力视图</div><h4>HTTPJSONAdapter</h4>
+              <div class="tiny">请求模板、响应归一化、超时重试只维护一份。<br>
+                Agent 桥保留只读能力，不注册 inject / rollback。<br>
+                <span class="mono">evolve/tools/probe_adapter.py</span></div>
+            </div>
+          </div>
+          <div class="flow-adapter-modes">${modeChips}</div>
+          <div class="note">Agent Probe 路线：<span class="mono">Agent → fg_whitebox → HTTPJSONAdapter / 8091 kb_api</span>。8092 独立 Probe 服务已退役；Provider 8900 只提供 Dataset Catalog 与 Metric 结果读取。</div>
+        </section>
+
+        <section class="lane">
+          <div class="lane-head"><span class="lane-no">02</span><span class="lane-title">正式评测结果</span><span class="lane-hint">确定性指标 · 正式 T2 批次 · 不重新算分</span></div>
+          <div class="flow-context">
+            <div>
+              <div class="flow-kv">
+                <div class="k">评测 RUN</div><div class="mono">${esc(sourceRun.run_id || "—")}</div>
+                <div class="k">正式结果批次</div><div class="mono">${esc(batchId)}</div>
+                <div class="k">T 级 / 类型</div><div>${esc(sourceRun.trigger_level || "—")} · ${sourceRun.formal ? "formal" : "record_kind=" + esc(sourceRun.record_kind || "—")} · ${esc(sourceBatch.track || sourceRun.track || "—")}</div>
+                <div class="k">指标覆盖</div><div>${esc(formalCount)} 个正式结果 · 全部 ${esc(sourceRun.counts?.total ?? metrics.length)} 项 · computed ${esc(sourceRun.counts?.computed ?? "—")}</div>
+                <div class="k">灯分布</div><div>${["red","green","observation","na","failed"].map(k => byStatus[k] != null ? tag(lightCls(k), `${k} ${byStatus[k]}`) : "").join(" ")}</div>
+                <div class="k">数据版本</div><div class="mono">${esc(focusMetrics[0]?.provenance?.dataset_versions ? Object.entries(focusMetrics[0].provenance.dataset_versions).map(([k,v]) => `${k}@${v}`).join(" ") : "—")}</div>
+              </div>
+              <div class="note">${esc(datasetNote)}</div>
+            </div>
+            <div class="panel-box">
+              <h3>三个核心 recall</h3>
+              <table class="flow-mini-table"><thead><tr><th>指标</th><th class="num">值 / n</th><th>目标</th><th>CI</th><th>灯</th></tr></thead><tbody>
+                ${metricRows || `<tr><td colspan="5"><div class="empty compact">没有可展示的指标值。</div></td></tr>`}
+              </tbody></table>
+            </div>
+          </div>
+        </section>
+
+        <section class="lane">
+          <div class="lane-head"><span class="lane-no">03</span><span class="lane-title">shared v1.3 → Agent 感知输入</span><span class="lane-hint">同一批正式 MetricSample 作为 Agent 的现象输入</span></div>
+          <div class="flow-chain">
+            <div class="flow-card ok">
+              <div class="step-k">感知输入库</div><h4>shared_v13.sqlite3</h4>
+              <div class="tiny mono">eval/agent_input/shared_v13.sqlite3</div>
+            </div>
+            <span class="chain-arrow">→</span>
+            <div class="flow-card ok">
+              <div class="step-k">锚定 run_code</div><h4 class="mono">${esc(batchId)}</h4>
+              <div class="tiny">来自 T2 formal 批次；Agent 读取已封存结果，不重新调用指标引擎。</div>
+            </div>
+            <span class="chain-arrow">→</span>
+            <div class="flow-card ok">
+              <div class="step-k">感知样本</div><h4>${esc(focusMetrics.length)} 个 recall · n=${esc(nSample)}</h4>
+              <div class="tiny">${focusMetrics.map(m => `${esc(m.name || codeOf(m))} ${esc(fmtPct(m.value))}`).join("<br>")}</div>
+            </div>
+          </div>
+          <div class="note">${loop?.trigger ? `当前触发：${esc(loop.trigger)}` : "当前没有 Agent 感知触发记录。"} </div>
+        </section>
+
+        <section class="lane">
+          <div class="lane-head"><span class="lane-no">04</span><span class="lane-title">EvalAgent 五阶段</span><span class="lane-hint">${loop ? `loop ${esc(loop.loop_id || "")} · ${esc(loop.terminal_state || "")} · LLM ${esc(loop.agent_stats?.llm_calls || "—")}` : "尚无运行 · 以下是阶段占位"}</span></div>
+          <div class="flow-chain">${stageCards}</div>
+          <div class="note">${loop ? `当前状态：${esc(loop.status || "—")} · plan_ref：<span class="mono">${esc(loop.plan_ref || "—")}</span> · 规划与归因由远程 DeepSeek 执行；行动使用确定性工具。` : "完成正式评测后，使用真实 Agent 诊断生成事件、归因与提案。"}</div>
+        </section>
+
+        <section class="lane">
+          <div class="lane-head"><span class="lane-no">05</span><span class="lane-title">管理库 → 事件与待审批提案</span><span class="lane-hint">真实运行、证据与 HITL 队列</span></div>
+          <div class="flow-context">
+            <div class="panel-box">
+              <h3>感知事件</h3>
+              ${eventDetail ? `<div class="flow-kv">
+                <div class="k">事件</div><div class="mono">${esc(eventDetail.event_id || "—")}</div>
+                <div class="k">状态 / 结果</div><div>${tag(eventDetail.status === "closed" ? "pass" : "trend", eventDetail.status || "—")} ${esc(eventDetail.outcome || "—")}</div>
+                <div class="k">指标</div><div>${esc(eventDetail.metric_name || eventDetail.metric_code || "—")} · ${esc(fmtPct(eventDetail.value))} ${eventDetail.target != null ? `（目标 ${esc(fmtPct(eventDetail.target))}）` : ""}</div>
+                <div class="k">归因类别</div><div>${esc(String(eventDetail.attribution_class || "—").toUpperCase())}</div>
+              </div>
+                ${eventDetail.summary ? `<div class="quote-box" style="margin-top:10px">${esc(eventDetail.summary)}</div>` : ""}`
+                : `<div class="empty compact">还没有感知事件。完成一次真实 Agent 五阶段运行后会在这里出现。</div>`}
+            </div>
+            <div class="panel-box">
+              <h3>待审批提案</h3>
+              ${changeDetail ? `<div class="flow-kv">
+                <div class="k">提案</div><div><strong>${esc(changeDetail.title || "—")}</strong></div>
+                <div class="k">状态 / 目标</div><div>${tag(changeDetail.status === "pending" ? "trend" : "na", changeDetail.status || "—")} · <span class="mono">${esc(changeDetail.target_name || "—")}</span></div>
+                <div class="k">风险 / 证据</div><div>${esc(changeDetail.risk_level || "—")} · ${(changeDetail.evidence_links || []).length} 条证据链</div>
+                <div class="k">证据编码</div><div class="mono">${(changeDetail.evidence_links || []).slice(0, 4).map(esc).join("<br>") || "—"}</div>
+              </div>
+                ${changeDetail.summary ? `<div class="quote-box" style="margin-top:10px">${esc(changeDetail.summary)}</div>` : ""}`
+                : `<div class="empty compact">还没有待审批提案。真实运行完成后，进化阶段会进入 HITL 队列。</div>`}
+            </div>
+          </div>
+          <div class="note">${historyItem ? `管理端历史批次：<span class="mono">${esc(historyItem.run_id || "—")}</span> · ` : ""}管理库：<span class="mono">eval/agent_management.sqlite3</span> · loop ${esc(loop?.loop_id || "—")} · ${tag(pendingCount ? "trend" : "na", `全库 pending ${pendingCount}`)} · <a href="#agent">查看 EvalAgent 管理</a></div>
+        </section>
+      </div>`;
+  },
+
+  async runs(){
+    const d = await api("/api/runs?limit=200");
+    if (!d.items.length) return `<h2>评测记录</h2><div class="empty">还没有 RUN</div>`;
+    window.__runs = d.items;
+    return `
+      <h2>评测记录 <span class="note">（${d.total} 份）</span></h2>
+      <table><thead><tr>
+        <th>RUN</th><th>时间</th><th>被测系统</th><th>题集</th>
+        <th class="num">题量</th><th class="num">有值</th><th class="num">N/A</th><th>逐题</th>
+      </tr></thead><tbody>
+      ${d.items.map((r, i) => `<tr class="row" onclick="showRun(${i})">
+        <td class="mono">${esc(r.run_id)}</td>
+        <td>${esc((r.created_at || "").replace("T", " ").slice(0, 19))}</td>
+        <td>${esc(r.system?.name || "")}<div class="note">${esc((r.system?.adapter_config || "").split("/").slice(-2).join("/"))}</div></td>
+        <td class="mono">${esc(r.dataset || "")}</td>
+        <td class="num">${r.n ?? "—"}</td>
+        <td class="num">${r.has_value}</td>
+        <td class="num">${r.counts?.na ?? "—"}</td>
+        <td>${r.has_cases ? "✓" : "—"}</td>
+      </tr>`).join("")}
+      </tbody></table>
+      <div id="runDetail"></div>`;
+  },
+
+  async adapters(){
+    const d = await api("/api/adapters");
+    if (!d.items.length) return `<h2>适配器</h2><div class="empty">adapters/ 下没有 adapter.yaml</div>`;
+    return `
+      <h2>适配器 <span class="note">（${d.items.length} 份）</span></h2>
+      <div class="warn">同一套通用适配器（<span class="mono">src/openkb_eval/adapters/generic_http.py</span>）
+      配不同的 yaml，接不同的系统与接入档位。可达指标数需现场用
+      <span class="mono">openkb-eval capability</span> 计算，这里只展示声明。</div>
+      <table><thead><tr>
+        <th>目录</th><th>名称</th><th>档位</th><th>探针</th><th>被测连接</th><th>检索方式</th>
+      </tr></thead><tbody>
+      ${d.items.map(a => a.error ? `<tr><td class="mono">${esc(a.dir)}</td><td colspan="5">${tag("fail","解析失败")} ${esc(a.error)}</td></tr>` : `
+        <tr>
+          <td class="mono">${esc(a.dir)}</td>
+          <td>${esc(a.name)}</td>
+          <td>${tag(a.mode === "whitebox" ? "pass" : a.mode === "greybox" ? "trend" : "na", a.mode || "—")}</td>
+          <td class="mono">${(a.probes || []).map(esc).join(" · ")}</td>
+          <td class="mono">${esc(a.base_url || "")}</td>
+          <td>${esc(a.retriever || "未声明")}${a.retriever_note ? `<div class="note">${esc(a.retriever_note)}</div>` : ""}</td>
+        </tr>`).join("")}
+      </tbody></table>`;
+  },
+
+  async catalog(){
+    const d = await api("/api/catalog");
+    const tier = t => tag("na", t || "—");
+    return `
+      <h2>指标目录 <span class="note">（${d.total} 个计算项，定义来自 core/registry.py）</span></h2>
+      <table><thead><tr><th>条目</th><th>计算项 / 名称</th><th>层级</th><th>依赖探针</th><th>执行档位</th></tr></thead><tbody>
+      ${d.items.map(m => `<tr>
+        <td class="mono">${esc(m.mid)}</td>
+        <td>${esc(m.name)}${m.code ? `<div class="note mono">${esc(m.code)}</div>` : ""}</td>
+        <td>${tier(m.tier)}</td>
+        <td class="mono">${(m.probes || []).map(esc).join(" · ") || "—"}</td>
+        <td>${m.deferred ? tag("na", m.deferred) : tag("observe", "可算")}</td>
+      </tr>`).join("")}
+      </tbody></table>
+      <div class="note">“可算”指本档执行不需要额外装置；需裁判 / 检测器 / 业务反馈的项会标出缺口。本次能不能算出值，还取决于被测系统的能力矩阵与题库字段。</div>`;
+  },
+
+  async agent(){
+    await syncAgent().catch(() => null);
+    const [runsR, reportsR, eventsR, changesR, loopsR, currentR, archiveR, proposalsR] = await Promise.all([
+      agentApi("/api/v1/runs/history?limit=50").catch(() => null),
+      agentApi("/api/v1/reports?limit=50").catch(() => null),
+      agentApi("/api/v1/events?limit=50").catch(() => null),
+      agentApi("/api/v1/change-requests?limit=50").catch(() => null),
+      agentApi("/api/v1/evolution/loops?limit=50").catch(() => null),
+      agentApi("/api/v1/evolution/loops/current").catch(() => null),
+      agentApi("/api/v1/evolution/archive?limit=50").catch(() => null),
+      api("/api/agent/content-proposals?limit=50").catch(() => null),
+    ]);
+    const runs = runsR?.data || {items: [], total: 0};
+    const reports = reportsR?.data || {items: [], total: 0};
+    const events = eventsR?.data || {items: [], total: 0};
+    const changes = changesR?.data || {items: [], total: 0, pending_count: 0};
+    const loops = loopsR?.data || {items: [], total: 0};
+    const currentLoop = currentR?.data || null;
+    const archive = archiveR?.data || {items: [], total: 0, summary: {}};
+    const proposals = proposalsR?.items || [];
+    const runItems = runs.items || [];
+    const reportItems = reports.items || [];
+    const eventItems = events.items || [];
+    const changeItems = changes.items || [];
+    const loopItems = loops.items || [];
+    const pendingChanges = changes.pending_count ?? 0;
+    const pendingProposals = proposals.filter(x => x.status === "PENDING").length;
+    const reportTotal = reports.total ?? reportItems.length;
+    window.__agentData = {runs, reports, events, changes, loops, currentLoop, archive, proposals};
+    const st = s => s === "completed" || s === "published" || s === "APPLIED" || s === "approved" || s === "done"
+      ? "pass" : s === "failed" || s === "rejected" || s === "error"
+      ? "fail" : s === "pending" || s === "PENDING" || s === "running"
+      ? "observe" : "na";
+    const time = v => (v || "").replace("T", " ").slice(0, 19);
+    const runTable = (items, limit = 50) => !items.length ? `<div class="empty compact">暂无已同步的评测批次。运行一次评测后，控制台会按需同步到 EvalAgent 管理库。</div>` : `
+      <table><thead><tr><th>RUN</th><th>档位</th><th>状态</th><th>适配器 / 被测系统</th><th class="num">题量</th><th>时间</th><th></th></tr></thead>
+      <tbody>${items.slice(0, limit).map(r => `<tr>
+        <td class="mono">${esc(r.run_id || "—")}</td><td>${esc(r.level || "—")}</td>
+        <td>${tag(st(r.status), r.status || "—")}</td><td>${esc(r.adapter_name || "—")}</td>
+        <td class="num">${r.counts?.total ?? "—"}</td><td>${esc(time(r.created_at))}</td>
+        <td><button class="btn" onclick="agentShowRun('${esc(r.run_id || "")}')">查看详情</button></td>
+      </tr>`).join("")}</tbody></table>`;
+    const reportTable = (items, limit = 50) => !items.length ? `<div class="empty compact">暂无报告档案。可在报告中心生成 R1–R6 报告。</div>` : `
+      <table><thead><tr><th>类型</th><th>标题</th><th>状态</th><th>时间</th><th>摘要</th><th></th></tr></thead>
+      <tbody>${items.slice(0, limit).map(r => `<tr>
+        <td class="mono">${esc(r.type || "—")}</td><td>${esc(r.title || "—")}</td><td>${tag(st(r.status), r.status || "—")}</td>
+        <td>${esc(time(r.created_at))}</td><td>${esc(r.summary || r.verdict || "—")}</td>
+        <td><button class="btn" onclick="agentShowRaw('报告详情','/api/v1/reports/${encodeURIComponent(r.report_id || "")}')">查看详情</button></td>
+      </tr>`).join("")}</tbody></table>`;
+    const eventTable = (items) => !items.length ? `<div class="empty compact">暂无感知事件。EvalAgent 通过规则/定时/人工触发立案后，这里会显示事件、触发级与来源。</div>` : `
+      <table><thead><tr><th>事件</th><th>状态</th><th>级别</th><th>时间</th><th>摘要</th><th></th></tr></thead><tbody>
+      ${items.map(e => `<tr><td class="mono">${esc(e.event_id || e.id || "—")}</td><td>${tag(st(e.status), e.status || "—")}</td>
+      <td>${esc(e.trigger_level || e.level || e.severity || "—")}</td><td>${esc(time(e.created_at || e.detected_at))}</td>
+      <td>${esc(e.title || e.summary || e.message || "—")}</td>
+      <td><button class="btn" onclick="agentShowRaw('事件详情','/api/v1/events/${encodeURIComponent(e.event_id || e.id || "")}')">查看详情</button></td></tr>`).join("")}</tbody></table>`;
+    const changeTable = (items) => !items.length ? `<div class="empty compact">暂无变更单。Agent 的真实诊断提案会进入这里，批准、驳回、撤销和复测都受 HITL 护栏约束。</div>` : `
+      <table><thead><tr><th>变更单</th><th>状态</th><th>风险</th><th>类型</th><th>摘要</th><th></th></tr></thead><tbody>
+      ${items.map(c => `<tr><td class="mono">${esc(c.change_id || c.chg_id || c.request_id || c.id || "—")}</td>
+      <td>${tag(st(c.status), c.status || "—")}</td><td>${esc(c.risk_level || "—")}</td><td>${esc(c.proposal_type || c.type || "—")}</td>
+      <td>${esc(c.title || c.summary || c.rationale || c.reason || "—")}</td>
+      <td><button class="btn" onclick="agentShowRaw('变更单详情','/api/v1/change-requests/${encodeURIComponent(c.change_id || c.chg_id || c.request_id || c.id || "")}')">查看详情</button></td></tr>`).join("")}</tbody></table>`;
+    const loopTable = (items) => !items.length ? `<div class="empty compact">暂无进化闭环。真实 EvalAgent 的提案、审批、生效和复测会在这里形成归档。</div>` : `
+      <table><thead><tr><th>闭环</th><th>状态</th><th>对象</th><th>时间</th><th></th></tr></thead><tbody>
+      ${items.map(l => `<tr><td class="mono">${esc(l.loop_id || l.id || "—")}</td><td>${tag(st(l.status), l.status || "—")}</td>
+      <td>${esc(l.target || l.target_component || l.summary || "—")}</td><td>${esc(time(l.updated_at || l.created_at))}</td>
+      <td><button class="btn" onclick="agentShowRaw('进化闭环列表','/api/v1/evolution/loops?limit=50')">查看列表</button></td></tr>`).join("")}</tbody></table>`;
+    const proposalCards = proposals.length ? proposals.map(p => {
+      const cases = p.candidates || [];
+      return `<div class="proposal"><div class="bar"><span class="mono">${esc(p.proposal_id || "—")}</span>
+        ${tag(st(p.status), p.status || "—")}<span class="note">${esc(p.title || "评测内容自进化提案")}</span></div>
+        <div class="note">知识库：${esc(p.kb?.name || "—")} · 版本 ${esc(p.kb?.version || "—")} · 目标 ${esc(p.target?.volume || "—")}（dataset_id ${esc(p.target?.dataset_id || "—")}）</div>
+        ${cases.map(item => `<div class="q"><strong>候选题：</strong>${esc(item.case?.question || "—")}</div>
+          <div class="quote">参考答案：${esc(item.evidence?.reference_answer || "—")}<br>原文引用：${esc(item.evidence?.evidence_quote || "—")}<br>gold：${esc(item.case?.gold_doc_ids?.join(", ") || "—")}</div>`).join("")}
+        <div class="note">校验通过 ${p.validation?.passed ?? 0}；拒绝 ${p.validation?.rejected?.length ?? 0}；人工审批后写入新题卷，不修改公共基准题卷。</div>
+      </div>`;
+    }).join("") : `<div class="empty">暂无评测内容自进化提案。可用 <span class="mono">openkb-eval eval-content propose</span> 从最新 FastGPT 知识库生成。</div>`;
+    const active = window.__agentTab || "overview";
+    const tab = (id, label, count) => `<button class="agent-tab ${active === id ? "on" : ""}" data-atab="${id}" onclick="agentTab('${id}')">${label}<span class="cnt">${count}</span></button>`;
+    const panel = (id, body) => `<div class="agent-panel" data-apanel="${id}" ${active === id ? "" : "hidden"}>${body}</div>`;
+    return `
+      <div class="agent-hero">
+        <div class="eyebrow">EVALUATION AGENT · 运维全景</div>
+        <h2>EvalAgent 工作台</h2>
+        <div class="hero-sub">基于确定性评测结果做规划、归因和提案；LLM 不算分，变更须 HITL 审批。当前 ${currentLoop ? "存在运行中的进化闭环" : "没有活跃的五阶段循环"}，以下为真实数据与清晰空态。</div>
+        <div class="flow">
+          <div class="flow-step ${eventItems.length ? "has-data" : ""}"><div class="no">01</div><div class="ttl">感知</div><div class="who">确定性代码</div><div class="meta">${events.total ?? eventItems.length} 个事件 · 规则/定时/人工</div></div>
+          <div class="flow-step ${runItems.length ? "has-data" : ""}"><div class="no">02</div><div class="ttl">规划</div><div class="who">LLM</div><div class="meta">${runs.total ?? runItems.length} 个评测批次已同步</div></div>
+          <div class="flow-step ${runItems.length ? "has-data" : ""}"><div class="no">03</div><div class="ttl">行动</div><div class="who">确定性工具链</div><div class="meta">Probe / Metric / Dataset / Report</div></div>
+          <div class="flow-step ${loopItems.length || currentLoop ? "has-data" : ""}"><div class="no">04</div><div class="ttl">归因</div><div class="who">LLM</div><div class="meta">${loopItems.length || currentLoop ? "有归因/闭环记录" : "暂无归因结果"}</div></div>
+          <div class="flow-step ${pendingChanges || pendingProposals ? "attention" : ""}"><div class="no">05</div><div class="ttl">进化</div><div class="who">HITL 人工审批</div><div class="meta">${pendingChanges} 张待审批变更 · ${pendingProposals} 条待审内容提案</div></div>
+        </div>
+        <div class="note">护栏：指标计算零 LLM · 历史不可改 · 变更须人批 · 全程留痕 · 支持回滚。管理端当前为只读视图，写操作需在配置可信身份后通过接口执行。</div>
+      </div>
+      <div class="cards">
+        <div class="card"><div class="k">评测批次</div><div class="v">${runs.total ?? runItems.length}</div><div class="n">已同步 report_store</div></div>
+        <div class="card"><div class="k">报告档案</div><div class="v">${reportTotal}</div><div class="n">R1–R6</div></div>
+        <div class="card"><div class="k">感知事件</div><div class="v">${events.total ?? eventItems.length}</div><div class="n">当前无事件时为空态</div></div>
+        <div class="card"><div class="k">待审批变更</div><div class="v">${pendingChanges}</div><div class="n">HITL 审批队列</div></div>
+        <div class="card"><div class="k">进化闭环</div><div class="v">${loops.total ?? loopItems.length}</div><div class="n">含已关闭 / 验证中</div></div>
+        <div class="card"><div class="k">内容自进化提案</div><div class="v">${proposals.length}</div><div class="n">${pendingProposals} 条待审</div></div>
+      </div>
+      <div class="agent-tabs" role="tablist">
+        ${tab("overview", "总览", "")}
+        ${tab("runs", "运行批次", runs.total ?? runItems.length)}
+        ${tab("events", "感知事件", events.total ?? eventItems.length)}
+        ${tab("changes", "变更审批", pendingChanges)}
+        ${tab("evolution", "归因与进化", loops.total ?? loopItems.length)}
+        ${tab("reports", "报告档案", reportTotal)}
+        ${tab("content", "内容自进化", proposals.length)}
+      </div>
+      ${panel("overview", `<div class="panel-box"><h3>最近评测批次</h3><div class="table-wrap">${runTable(runItems, 5)}</div></div>
+      <div class="panel-box" style="margin-top:14px"><h3>最近报告档案</h3><div class="table-wrap">${reportTable(reportItems, 5)}</div></div>
+      <div class="split" style="margin-top:14px">
+        <div class="panel-box"><h3>当前协作边界</h3>
+          <div class="kv"><div class="k">Agent 角色</div><div>感知 → 规划 → 行动 → 归因 → 进化提案</div>
+            <div class="k">确定性内核</div><div>指标计算、阈值判断、N/A 标记；LLM 不参与算分</div>
+            <div class="k">进化对象</div><div>测评策略 · 用例库 · 裁判配置（当前已有内容自进化提案入口）</div>
+            <div class="k">当前数据</div><div>${runItems.length} 个批次、${reportItems.length} 份报告、${proposals.length} 条内容提案已载入</div></div>
+        </div>
+        <div class="panel-box"><h3>当前数据源</h3>
+          <div class="kv"><div class="k">知识库</div><div>FastGPT · <span class="mono">fg_whitebox</span></div>
+            <div class="k">综合题库</div><div>LOCAL-2026 · 107 题</div>
+            <div class="k">同步</div><div>最新 report_store → EvalAgent 管理库；事件/审批由真实诊断写入</div></div>
+          <div class="note">切换到“变更审批 / 内容自进化”可查看 HITL 护栏下的提案队列。</div>
+        </div>
+      </div>`)}
+      ${panel("runs", `<h3>运行批次 <span class="note">（${runs.total ?? runItems.length} 个）</span></h3>${runTable(runItems)}`)}
+      ${panel("events", `<h3>感知事件 <span class="note">（${events.total ?? eventItems.length} 个）</span></h3>${eventTable(eventItems)}`)}
+      ${panel("changes", `<h3>变更审批 <span class="note">（待审批 ${pendingChanges} 项）</span></h3>${changeTable(changeItems)}`)}
+      ${panel("evolution", `<div class="cards">
+        <div class="card"><div class="k">累计闭环</div><div class="v">${archive.summary?.total_loops ?? loopItems.length}</div></div>
+        <div class="card"><div class="k">已关闭</div><div class="v">${archive.summary?.closed ?? 0}</div></div>
+        <div class="card"><div class="k">收益累计</div><div class="v">${archive.summary?.cumulative_gain_pp ?? 0}<span class="note"> pp</span></div></div>
+        <div class="card"><div class="k">已证伪</div><div class="v">${archive.summary?.falsified ?? 0}</div></div>
+      </div>
+      <h3>当前闭环</h3>
+      ${currentLoop ? `<pre class="json">${esc(JSON.stringify(currentLoop, null, 2))}</pre>` : `<div class="empty compact">当前没有活跃的 EvalAgent 五阶段循环。真实诊断触发后可在这里查看当前进度。</div>`}
+      <h3>进化循环列表</h3>${loopTable(loopItems)}`)}
+      ${panel("reports", `<h3>报告档案 <span class="note">（${reportTotal} 份）</span></h3>${reportTable(reportItems)}`)}
+      ${panel("content", `<h3>评测内容自进化 <span class="note">（${proposals.length} 条提案）</span></h3>
+        <div class="warn">这里只读展示 EvalAgent 的评测内容提案；候选题需经人工审批后才会写入新题卷。当前提案来自最新知识库缺口，不修改公共基准题卷。</div>
+        ${proposalCards}`)}
+      <div id="agentDetail"></div>
+    `;
+  },
+
+  async conformance(){
+    const d = await api("/api/conformance");
+    const s = d.latest?.summary || {};
+    const l1 = s.l1 || {}, l2 = s.l2 || {};
+    return `
+      <h2>协议一致性测试</h2>
+      ${d.items.length ? `
+      <div class="cards">
+        <div class="card"><div class="k">报告数</div><div class="v">${d.items.length}</div></div>
+        <div class="card"><div class="k">L1 PASS</div><div class="v">${l1.PASS ?? "—"}</div><div class="n">FAIL ${l1.FAIL ?? "—"} · N/A ${l1["N/A"] ?? "—"}</div></div>
+        <div class="card"><div class="k">L2 PASS</div><div class="v">${l2.PASS ?? "—"}</div><div class="n">FAIL ${l2.FAIL ?? "—"} · N/A ${l2["N/A"] ?? "—"}</div></div>
+        <div class="card"><div class="k">全符合</div><div class="v">${s.all_conformant ? "是" : "否"}</div><div class="n">最近一份</div></div>
+      </div>
+      <table style="margin-top:16px"><thead><tr><th>报告</th><th>生成时间</th><th>对象</th><th class="num">L1</th><th class="num">L2</th></tr></thead><tbody>
+      ${d.items.map(x => `<tr>
+        <td class="mono">${esc(x.file)}</td>
+        <td>${esc((x.generated_at || "").replace("T"," ").slice(0,19))}</td>
+        <td class="mono">${(x.targets||[]).map(esc).join(" · ") || "—"}</td>
+        <td class="num">${x.summary?.l1?.PASS ?? "—"}/${(x.summary?.l1?.PASS ?? 0) + (x.summary?.l1?.FAIL ?? 0) + (x.summary?.l1?.["N/A"] ?? 0)}</td>
+        <td class="num">${x.summary?.l2?.PASS ?? "—"}/${(x.summary?.l2?.PASS ?? 0) + (x.summary?.l2?.FAIL ?? 0) + (x.summary?.l2?.["N/A"] ?? 0)}</td>
+      </tr>`).join("")}
+      </tbody></table>` : `<div class="empty">还没有一致性测试报告。跑 <span class="mono">openkb-eval conformance</span> 会在 eval/conformance/ 生成。</div>`}`;
+  }
+};
+
+async function showRun(i){
+  const r = window.__runs[i];
+  const box = $("#runDetail");
+  box.innerHTML = `<div class="detail">加载中…</div>`;
+  const d = await api(`/api/runs/${encodeURIComponent(r.run_id)}`);
+  const metrics = d.metrics || [];
+  box.innerHTML = `
+    <div class="detail">
+      <div class="bar">
+        <strong class="mono">${esc(d.run_id)}</strong>
+        <span class="note">${esc(d.created_at || "")}</span>
+        <span class="spacer"></span>
+        ${d._has_cases ? `<button class="btn" onclick="showCases('${esc(d.run_id)}',0)">查看逐题明细</button>` : ""}
+      </div>
+      <div class="kv">
+        <div class="k">被测系统</div><div>${esc(d.system?.name || "")} ${d.system?.adapter_config ? `<span class="mono">· ${esc(d.system.adapter_config)}</span>` : ""}</div>
+        <div class="k">检索方式</div><div>${esc(d.system?.retriever || "未声明")}${d.system?.retriever_source === "declared" ? ` <span class="note">（被测方自述）</span>` : ""}</div>
+        <div class="k">题集</div><div class="mono">${esc((d.dataset||{}).path || "")}　${d.n ?? "—"} 题</div>
+        <div class="k">耗时</div><div>${d.observations?.elapsed_s ?? "—"} s　平均 ${d.observations?.mean_ms_per_question ?? "—"} ms/题</div>
+      </div>
+      <h3>指标结果 <span class="note">（一行 = 一个计算项；同一合同条目下可能有多项）</span></h3>
+      <table><thead><tr><th>编号</th><th>指标</th><th class="num">数值</th><th>灯</th><th class="num">n</th><th>说明</th></tr></thead><tbody>
+      ${metrics.map(m => `<tr>
+        <td class="mono">${esc(m.mid)}${m.metric_code && m.metric_code !== m.mid ? `<div class="note mono">${esc(m.metric_code)}</div>` : ""}</td>
+        <td>${esc(m.name)}</td>
+        <td class="num">${num(m.value)}</td>
+        <td>${tag(m.light || "na", m.light || "na")}</td>
+        <td class="num">${m.n ?? "—"}</td>
+        <td class="note">${esc(m.na_reason || m.light_reason || m.note || "")}</td>
+      </tr>`).join("")}
+      </tbody></table>
+      <div id="casesBox"></div>
+    </div>`;
+  box.scrollIntoView({behavior:"smooth", block:"start"});
+}
+
+async function showCases(runId, offset){
+  const d = await api(`/api/runs/${encodeURIComponent(runId)}/cases?offset=${offset}&limit=25`);
+  const box = $("#casesBox");
+  const rows = d.items.map(c => `<tr>
+    <td class="mono">${esc(c.qid)}</td>
+    <td>${esc((c.question || "").slice(0, 46))}${(c.question||"").length > 46 ? "…" : ""}</td>
+    <td class="mono">${esc(c.domain || "—")}</td>
+    <td class="num">${c.hops ?? "—"}</td>
+    <td>${c.answerable === false ? tag("trend","不可答") : tag("na","可答")}</td>
+    <td class="mono">${(c.docs || []).slice(0,3).map(esc).join(", ")}</td>
+    <td class="num">${(c.gold_docs || []).length}</td>
+    <td>${c.abstained ? "是" : "否"}</td>
+  </tr>`).join("");
+  const prev = Math.max(0, offset - 25), next = offset + 25;
+  box.innerHTML = `
+    <h3>逐题明细 <span class="note">（${offset + 1}–${Math.min(offset + 25, d.total)} / ${d.total}）</span></h3>
+    <table><thead><tr><th>题号</th><th>问题</th><th>分卷</th><th class="num">跳数</th><th>类型</th><th>检索到（前 3）</th><th class="num">gold</th><th>拒答</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <div class="bar" style="margin-top:10px">
+      ${offset > 0 ? `<button class="btn" onclick="showCases('${esc(runId)}',${prev})">上一页</button>` : ""}
+      ${next < d.total ? `<button class="btn" onclick="showCases('${esc(runId)}',${next})">下一页</button>` : ""}
+    </div>`;
+}
+
+function agentTab(name){
+  window.__agentTab = name;
+  document.querySelectorAll(".agent-tab").forEach(b => b.classList.toggle("on", b.dataset.atab === name));
+  document.querySelectorAll(".agent-panel").forEach(p => { p.hidden = p.dataset.apanel !== name; });
+}
+
+async function agentShowRun(runId){
+  const box = document.getElementById("agentDetail");
+  if (!box) return;
+  box.innerHTML = `<div class="detail">加载详情…</div>`;
+  try {
+    const [r, logs] = await Promise.all([
+      agentApi(`/api/v1/runs/${encodeURIComponent(runId)}`),
+      agentApi(`/api/v1/runs/${encodeURIComponent(runId)}/logs?limit=200`).catch(() => null),
+    ]);
+    const d = r.data || {};
+    const stateCls = s => ["completed", "done", "published"].includes(s) ? "pass"
+      : ["failed", "error", "rejected"].includes(s) ? "fail" : ["running", "queued", "pending"].includes(s) ? "observe" : "na";
+    const num = v => typeof v === "number" ? v.toFixed(4) : "—";
+    const time = v => (v || "").replace("T", " ").slice(0, 19);
+    const metrics = d.metrics || [];
+    const datasets = d.datasets || [];
+    const logItems = logs?.data?.items || [];
+    box.innerHTML = `<div class="detail">
+      <div class="bar"><strong class="mono">${esc(d.run_id || runId)}</strong>
+        ${tag(stateCls(d.status), d.status || "—")}<span class="note">${esc(d.adapter_name || "—")}</span>
+        <span class="spacer"></span><button class="btn" onclick="agentShowRun('${esc(runId)}')">刷新</button>
+        <button class="btn" onclick="document.getElementById('agentDetail').innerHTML=''">关闭</button></div>
+      <div class="kv">
+        <div class="k">档位 / 模式</div><div>${esc(d.level || "—")} · ${esc(d.mode || "—")}</div>
+        <div class="k">状态 / 进度</div><div>${esc(d.status || "—")} · ${Math.round((d.progress || 0) * 100)}%</div>
+        <div class="k">开始时间</div><div>${esc(time(d.started_at || d.created_at))}</div>
+        <div class="k">耗时</div><div>${esc(d.duration || "—")}（${d.duration_ms ?? "—"} ms）</div>
+        <div class="k">LLM 调用</div><div>${d.llm_call_count ?? 0}${d.llm_call_limit ? " / " + d.llm_call_limit : ""}</div>
+        <div class="k">数据集版本</div><div class="mono">${esc(d.dataset_version || "—")}</div>
+      </div>
+      <h3>数据集</h3>
+      ${datasets.length ? `<table><thead><tr><th>数据集</th><th>状态</th><th class="num">进度</th><th>版本</th></tr></thead><tbody>
+        ${datasets.map(x => `<tr><td>${esc(x.dataset_id || "—")}</td><td>${tag(stateCls(x.status), x.status || "—")}</td>
+        <td class="num">${x.done ?? 0} / ${x.total ?? 0}</td><td class="mono">${esc(x.version || "—")}</td></tr>`).join("")}
+      </tbody></table>` : `<div class="empty compact">无数据集明细。</div>`}
+      <h3>指标明细 <span class="note">（${metrics.length} 项）</span></h3>
+      ${metrics.length ? `<table><thead><tr><th>指标</th><th>状态</th><th class="num">数值</th><th class="num">进度</th><th>说明</th></tr></thead><tbody>
+        ${metrics.map(m => `<tr><td class="mono">${esc(m.metric_code || "—")}</td><td>${tag(stateCls(m.state), m.state || "—")}</td>
+        <td class="num">${num(m.value)}</td><td class="num">${m.done ?? "—"} / ${m.total ?? "—"}</td>
+        <td>${esc(m.reason || "—")}</td></tr>`).join("")}
+      </tbody></table>` : `<div class="empty compact">无指标明细。</div>`}
+      <h3>运行日志 <span class="note">（${logItems.length} 条）</span></h3>
+      ${logItems.length ? `<table><thead><tr><th>#</th><th>时间</th><th>级别</th><th>内容</th></tr></thead><tbody>
+        ${logItems.map(x => `<tr><td class="num">${x.seq ?? "—"}</td><td>${esc(time(x.ts))}</td>
+        <td>${esc(x.level || "—")}</td><td>${esc(x.text || "")}</td></tr>`).join("")}
+      </tbody></table>` : `<div class="empty compact">暂无日志。</div>`}
+    </div>`;
+    box.scrollIntoView({behavior: "smooth", block: "start"});
+  } catch (e) {
+    box.innerHTML = `<div class="warn">加载运行详情失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function agentShowRaw(title, path){
+  const box = document.getElementById("agentDetail");
+  if (!box) return;
+  box.innerHTML = `<div class="detail">加载详情…</div>`;
+  try {
+    const r = await agentApi(path);
+    box.innerHTML = `<div class="detail">
+      <div class="bar"><strong>${esc(title)}</strong><span class="spacer"></span>
+      <button class="btn" onclick="document.getElementById('agentDetail').innerHTML=''">关闭</button></div>
+      <pre class="json">${esc(JSON.stringify(r.data ?? r, null, 2))}</pre>
+    </div>`;
+    box.scrollIntoView({behavior: "smooth", block: "start"});
+  } catch (e) {
+    box.innerHTML = `<div class="warn">加载详情失败：${esc(e.message)}</div>`;
+  }
+}
+
+async function route(){
+  const hash = (location.hash || "").slice(1);
+  const name = hash || (location.pathname.replace(/\/+$/, "") === "/flow" ? "flow" : "overview");
+  const view = VIEWS[name] ? name : "overview";
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.view === view));
+  $("#view").innerHTML = `<div class="empty">加载中…</div>`;
+  try {
+    $("#view").innerHTML = await VIEWS[view]();
+  } catch (e) {
+    $("#view").innerHTML = `<div class="warn">加载失败：${esc(e.message)}</div>`;
+  }
+}
+
+document.querySelectorAll("#nav button").forEach(b =>
+  b.onclick = () => { location.hash = "#" + b.dataset.view; });
+window.addEventListener("hashchange", route);
+
+(async () => {
+  try {
+    const h = await api("/api/health");
+    const el = $("#health");
+    el.className = "pill ok";
+    el.textContent = `OK · ${h.runs} RUN · ${h.adapters} 适配器`;
+  } catch (e) {
+    const el = $("#health");
+    el.className = "pill bad";
+    el.textContent = "自检失败";
+  }
+  route();
+})();
+</script>
+</body>
+</html>

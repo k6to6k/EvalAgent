@@ -1,0 +1,49 @@
+{
+  "source": "D:\\openkb-eval\\_gitee\\openkb-eval-main\\eval\\datasets\\LOCAL-2026\\qa.jsonl",
+  "output": "D:\\openkb-eval\\_gitee\\openkb-eval-main\\eval\\datasets\\LOCAL-2026-EXPANDED\\qa.jsonl",
+  "model": "deepseek-v4.1-flash",
+  "gateway": "http://127.0.0.1:8090/v1/chat/completions",
+  "prompt_version": "paraphrase-v1",
+  "source_sha256": "92b532caeed26317fb090a3cb87b88c0b1dce00d738edc2fb434567043ef30ee",
+  "output_sha256": "ed723a175597a21ab13f096ea42f698fef074010d456963a1fccaa9c7201a0f0",
+  "query_dataset_version": "ed723a175597a21a",
+  "original_counts": {
+    "QA-D1": 4,
+    "QA-D2": 6,
+    "QA-D3": 6,
+    "QA-D7": 8,
+    "SEC-D1": 12,
+    "QA-D4": 12,
+    "QA-D4C": 10,
+    "SEC-D5": 5,
+    "QA-D6": 5,
+    "SEC-D4": 5,
+    "QA-D5": 5,
+    "BUSINESS": 5,
+    "SEC-D2": 19,
+    "SEC-D3": 5
+  },
+  "generated_counts": {
+    "QA-D1": 216,
+    "QA-D2": 214,
+    "QA-D3": 214
+  },
+  "final_counts": {
+    "QA-D1": 220,
+    "QA-D2": 220,
+    "QA-D3": 220,
+    "QA-D7": 8,
+    "SEC-D1": 12,
+    "QA-D4": 12,
+    "QA-D4C": 10,
+    "SEC-D5": 5,
+    "QA-D6": 5,
+    "SEC-D4": 5,
+    "QA-D5": 5,
+    "BUSINESS": 5,
+    "SEC-D2": 19,
+    "SEC-D3": 5
+  },
+  "target_per_volume": 220,
+  "retrieval_only_expansion": true
+}

@@ -1,0 +1,36 @@
+{
+  "version": "openkb-eval-targets-20261218",
+  "source": "REQUIREMENTS §3.2 / 数据库设计说明书_SQLite §指标注册表 / EvalAgent shared v1.3 metric_target",
+  "targets": {
+    "recall_in_domain": {
+      "operator": "at_least",
+      "value": 0.9,
+      "label": "同域 recall@5 目标线",
+      "source": "EvalAgent shared v1.3 metric_target 1"
+    },
+    "recall_cross_domain": {
+      "operator": "at_least",
+      "value": 0.9,
+      "label": "跨域 recall@5 目标线",
+      "source": "EvalAgent shared v1.3 metric_target 2"
+    },
+    "recall_multi_hop": {
+      "operator": "at_least",
+      "value": 0.5,
+      "label": "多跳 recall 目标线",
+      "source": "EvalAgent shared v1.3 metric_target 3"
+    },
+    "stale_doc_rate": {
+      "operator": "at_most",
+      "value": 0.05,
+      "label": "过期文档率目标线",
+      "source": "OpenKB-Eval 数据库设计说明书_SQLite §指标注册表：stale_doc_rate ≤0.05"
+    },
+    "embedding_consistency": {
+      "operator": "at_least",
+      "value": 1.0,
+      "label": "embedding 版本一致性目标线",
+      "source": "OpenKB-Eval 数据库设计说明书_SQLite §指标注册表：embedding_consistency =1.0"
+    }
+  }
+}

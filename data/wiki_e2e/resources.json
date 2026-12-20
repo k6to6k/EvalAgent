@@ -1,0 +1,39 @@
+{
+  "adapters": [
+    {
+      "adapter_id": "openkb-probe",
+      "tested_system": "wiki_zh",
+      "factory": "./probe_bridge.py:create_client",
+      "options_factory": "./probe_bridge.py:options"
+    }
+  ],
+  "datasets": [
+    {
+      "dataset_id": "QA-D1",
+      "version": "wiki-v1",
+      "track": "PRIVATE",
+      "path": "QA-D1.cases.jsonl",
+      "question_source": "SELF_GEN",
+      "corpus_fingerprint": "f0c19669712585f7a5798d7a264d8e961e7189e8dd88a78bf7bd3317911cd376",
+      "dataset_fingerprint": "a7693bffcb69e9ef64bc52192d637515559a524f153dfe0cfc9633f1ff165055"
+    },
+    {
+      "dataset_id": "QA-D2",
+      "version": "wiki-v1",
+      "track": "PRIVATE",
+      "path": "QA-D2.cases.jsonl",
+      "question_source": "SELF_GEN",
+      "corpus_fingerprint": "f0c19669712585f7a5798d7a264d8e961e7189e8dd88a78bf7bd3317911cd376",
+      "dataset_fingerprint": "688c29c125b2720a4984194dd4830612b919b2b3737466b01d9473ca752a09e2"
+    },
+    {
+      "dataset_id": "QA-D3",
+      "version": "wiki-v1",
+      "track": "PRIVATE",
+      "path": "QA-D3.cases.jsonl",
+      "question_source": "SELF_GEN",
+      "corpus_fingerprint": "f0c19669712585f7a5798d7a264d8e961e7189e8dd88a78bf7bd3317911cd376",
+      "dataset_fingerprint": "1c7b9f34976e73f620471be057e6080a57ed2d8b746f814775ec81df914b5056"
+    }
+  ]
+}

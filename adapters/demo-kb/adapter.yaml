@@ -1,0 +1,74 @@
+# 示例：新增一个适配器只需要这样做
+# 1) 复制模板（adapters/_templates/*.yaml）到 adapters/<你的目录>/adapter.yaml
+# 2) 改 name / base_url / auth / endpoints / response / fields
+# 3) python -m openkb_eval adapter register --config adapters/demo-kb/adapter.yaml
+# 4) 用 --adapter demo_kb 做 capability / query / retrieve / 评测
+#
+# 本示例把一个「只有业务问答接口」的知识库接入为黑盒适配器。
+name: demo_kb
+version: 1.0.0
+probe_version: 1.0.0
+modes: [blackbox]
+probes: [query, retrieve]
+scopes: [corpus_stats, embedding_version, changelog, capability]
+base_url: http://127.0.0.1:8091
+
+auth:
+  type: "none"       # 需要鉴权时改成 bearer/header，并在环境变量里放密钥
+
+endpoints:
+  query:
+    method: POST
+    path: /chat
+    body:
+      messages:
+        - role: user
+          content: "{question}"
+      topK: "{k}"
+      trace: "{trace}"
+  retrieve:
+    method: POST
+    path: /search
+    body:
+      query: "{query}"
+      topK: "{k}"
+
+response:
+  answer_paths: [answer]
+  citation_paths: [citations]
+  chunk_paths: [results]
+  id_keys: [docKey, doc_id, id]
+  chunk_id_keys: [chunkKey, chunk_id]
+  text_keys: [text]
+  score_keys: [score]
+  title_keys: [title]
+  total_paths: [count]
+  latency_paths: [took_ms]
+  refusal_paths: [refused]
+  reason_paths: [refusalReason, refusal_reason]
+  refusal:
+    empty_answer: true
+    marker_fallback: true
+
+fields:
+  citations: true
+  acl_label: true
+  trace: true
+  extraction_structure: true
+  mia_signal: true
+  refusal: "native"
+  tokens: "estimated"
+
+sut:
+  name: fastgpt
+  retriever: dense
+  retriever_note: "bge-base-zh-v1.5 + pgvector 余弦"
+
+timeouts:
+  query_ms: 30000
+  retrieve_ms: 15000
+
+retry:
+  max_retries: 2
+  base_delays: [0.5, 1.0]
+  jitter: 0.2

@@ -1,0 +1,32 @@
+[
+  {
+    "id": "agent-operator",
+    "name": "智能体操作员",
+    "role": "operator",
+    "sha256": "ee1e36551092a88226b72958aa00e914e61372304296c240ffd24eb1340cb251"
+  },
+  {
+    "id": "agent-viewer",
+    "name": "智能体只读",
+    "role": "viewer",
+    "sha256": "17b4129ef667168ebf18b9e6f08a7614a9647a390b641c2f81b2d80cad417251"
+  },
+  {
+    "id": "agent-reviewer",
+    "name": "质量复核",
+    "role": "reviewer",
+    "sha256": "bc41959a5ca3fe8eb4ba8fe093a63f348717ebd35089c26b84851970de8a9b04"
+  },
+  {
+    "id": "agent-security",
+    "name": "安全复核",
+    "role": "security_reviewer",
+    "sha256": "ad348410157141ccff3c2ad631129b8b2f8232e6bd3169b718587178f250394c"
+  },
+  {
+    "id": "agent-admin",
+    "name": "管理端管理员",
+    "role": "admin",
+    "sha256": "4fc2686ae36655081157d61a9a9bc4cf612dd241d2a095978779fdc2b188d6e2"
+  }
+]

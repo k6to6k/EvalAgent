@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>适配器管理 · OpenKB-Eval</title>
+<style>
+:root{
+  --bg:#F7F8FA;--surface:#FFFFFF;--border:#E4E7EC;--border-2:#EEF0F3;
+  --text:#182230;--text-2:#475467;--text-3:#667085;
+  --primary:#165DFF;--primary-dk:#0E42D2;--primary-bg:#EAF0FF;
+  --green:#16a34a;--green-tx:#15803d;--green-bg:#E9F6EE;
+  --amber:#d97706;--amber-tx:#b45309;--amber-bg:#FBF2E3;
+  --red:#dc2626;--red-tx:#b91c1c;--red-bg:#FDEDED;
+  --gray:#98A2B3;--gray-bg:#F2F4F7;
+  --shadow-card:0 1px 2px rgba(16,24,40,.05);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+.shell{display:flex;min-height:100vh;min-width:1180px}
+.sidebar{width:212px;flex-shrink:0;background:#1D2838;color:#CBD5E1;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;transition:width .18s}
+.sidebar.collapsed{width:64px}
+.sidebar.collapsed .brand-text,.sidebar.collapsed .nav-item span:not(.nav-badge),.sidebar.collapsed .nav-group,.sidebar.collapsed .sidebar-foot{display:none}
+.sidebar.collapsed .nav-item{justify-content:center;padding:8px 0}
+.sidebar.collapsed .nav-badge{display:none}
+.sidebar.collapsed .brand{justify-content:space-between;padding:15px 5px 13px}
+.side-toggle{width:22px;height:22px;border-radius:5px;background:transparent;border:1px solid rgba(255,255,255,.16);color:#8FA0B7;font-size:12px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0;flex-shrink:0;margin-left:auto}
+.side-toggle:hover{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3)}
+.brand{display:flex;align-items:center;gap:9px;padding:15px 14px 13px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand-mark{width:30px;height:30px;border-radius:6px;background:#165DFF;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand-name{font-size:14px;font-weight:600;color:#fff}
+.brand-sub{font-size:12px;color:#8FA0B7;margin-top:1px}
+.nav{flex:1;padding:10px 10px;overflow-y:auto}
+.nav-group{font-size:12px;color:#74869F;padding:12px 8px 5px;letter-spacing:.4px}
+.nav-item{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:6px;color:#C2CEDD;font-size:13px;margin-bottom:2px}
+.nav-item svg{flex-shrink:0;opacity:.85}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav-item.active{background:#165DFF;color:#fff}
+.nav-badge{margin-left:auto;background:#dc2626;color:#fff;font-size:12px;border-radius:8px;padding:0 6px;line-height:16px}
+.sidebar-foot{padding:11px 14px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#74869F}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 22px;height:54px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+.page-title{font-size:16px;font-weight:600}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+/* 评测助手：顶栏内嵌入口 + 下拉面板 */
+.cop-trigger{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12.3px;color:var(--text-3);cursor:pointer;font-family:inherit;min-width:230px;text-align:left}
+.cop-trigger:hover{border-color:#B9CDF9;background:#fff}
+.cop-trigger .kbd{margin-left:auto;font-size:12px;color:var(--text-3);border:1px solid var(--border);border-radius:3px;padding:0 4px;background:#fff;line-height:15px}
+.cop-wrap{position:relative}
+.cop-panel{z-index:200;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 34px rgba(16,24,40,.18);display:flex;flex-direction:column;overflow:hidden}
+.cop-panel[hidden]{display:none}
+/* AI 悬浮球 */
+.ai-fab{position:fixed;right:24px;bottom:24px;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#165DFF,#0E42D2);box-shadow:0 8px 22px rgba(22,93,255,.34);display:flex;align-items:center;justify-content:center;cursor:grab;z-index:300;transition:transform .16s,box-shadow .16s,width .18s,height .18s,border-radius .18s}
+.ai-fab svg{pointer-events:none}
+.ai-fab:hover{transform:scale(1.06);box-shadow:0 10px 26px rgba(22,93,255,.42)}
+.ai-fab.dragging{opacity:.72;cursor:grabbing;transform:scale(1.04);transition:none}
+.ai-fab.hidden{opacity:0;transform:scale(.6);pointer-events:none}
+.ai-fab.docked{width:20px;height:64px;border-radius:10px 0 0 10px;right:0;cursor:pointer}
+.ai-fab.docked svg{width:12px;height:12px}
+.ai-fab-dot{position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:#dc2626;border:2px solid #fff}
+.ai-fab.docked .ai-fab-dot{top:2px;right:2px;width:8px;height:8px}
+.ai-fab.toast-off .ai-fab-dot{display:none}
+.ai-fab-panel{position:fixed;right:24px;bottom:84px;width:400px;max-height:calc(100vh - 120px)}
+.cop-head{display:flex;align-items:center;gap:9px;padding:12px 15px;border-bottom:1px solid var(--border);background:#FAFBFC}
+.cop-head b{font-size:13px}
+.cop-head span{font-size:12px;color:var(--text-3)}
+.cop-close{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:16px;cursor:pointer;line-height:1;padding:2px 6px}
+.cop-body{padding:12px 14px;overflow-y:auto;flex:1}
+.msg{margin-bottom:11px;max-width:90%}
+.msg .who{font-size:12px;color:var(--text-3);margin-bottom:3px}
+.msg .bub{border-radius:8px;padding:8px 12px;font-size:12.3px;line-height:1.6}
+.msg.u{margin-left:auto}
+.msg.u .bub{background:var(--primary-bg);color:#0E42D2}
+.msg.u .who{text-align:right}
+.msg.a .bub{background:#F4F6F8;color:var(--text);border:1px solid var(--border-2)}
+.msg.a .bub b{font-weight:600}
+.msg.a .ref{display:inline-block;font-size:12px;color:var(--primary);margin:3px 5px 0 0;cursor:pointer}
+.msg.a .ref:hover{text-decoration:underline}
+.param-card{margin-top:7px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:hidden}
+.param-card .ph{font-size:12px;color:var(--text-3);padding:6px 10px;background:#FAFBFC;border-bottom:1px solid var(--border-2)}
+.param-card .pr{display:flex;justify-content:space-between;font-size:12px;padding:5px 10px;border-bottom:1px solid var(--border-2)}
+.param-card .pr:last-of-type{border-bottom:none}
+.param-card .pr b{font-weight:600}
+.param-card .pc{padding:8px 10px;text-align:right}
+.param-card .pc button{border:none;background:var(--primary);color:#fff;border-radius:5px;padding:5px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.cop-input{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);background:#FAFBFC}
+.cop-input input{flex:1;border:1px solid var(--border);border-radius:6px;padding:7px 11px;font-size:12.3px;outline:none;font-family:inherit}
+.cop-input input:focus{border-color:var(--primary)}
+.cop-input button{border:none;background:#1D2838;color:#fff;border-radius:6px;padding:7px 15px;font-size:12px;cursor:pointer;font-family:inherit}
+.cop-hints{padding:0 14px 11px;font-size:12px;color:var(--text-3);line-height:1.6}
+.avatar{width:29px;height:29px;border-radius:50%;background:#D9E4F5;color:#0E42D2;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.primary-btn{border:none;background:var(--primary);color:#fff;border-radius:6px;padding:7px 15px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+.primary-btn:hover{background:var(--primary-dk)}
+.content{padding:18px 22px 30px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-card)}
+.page-note{font-size:12.5px;color:var(--text-3);margin-top:4px}
+
+.ad-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:16px}
+.ad-card{padding:16px 18px}
+.ad-head{display:flex;align-items:center;gap:9px}
+.ad-logo{width:34px;height:34px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0}
+.logo-dark{background:#22314A;color:#9FC0F0}
+.logo-blue{background:#E4EEFB;color:#1264D2}
+.logo-slate{background:#EDEFF3;color:#475467}
+.logo-teal{background:#E0F2EE;color:#0F766E}
+.ad-name{font-size:14px;font-weight:600}
+.ad-ver{font-size:12px;color:var(--text-3);margin-top:1px}
+.mode{margin-left:auto;font-size:12px;padding:2px 9px;border-radius:4px;font-weight:600}
+.mode-white{background:#E8EDF5;color:#0E42D2;border:1px solid #C6D4E8}
+.mode-grey{background:#F0F1F4;color:#475467;border:1px solid #DDE1E8}
+.mode-black{background:#22232B;color:#D7D9E2;border:1px solid #3A3C48}
+.cap-row{display:flex;gap:8px;margin-top:13px}
+.cap{flex:1;border:1px solid var(--border-2);border-radius:6px;padding:7px 0 6px;text-align:center;background:#FAFBFC}
+.cap .p{font-size:12px;font-weight:600;color:var(--text-2)}
+.cap .s{font-size:12px;margin-top:2px}
+.cap.ok .s{color:var(--green-tx)}
+.cap.ok .p{color:var(--text)}
+.cap.na{opacity:.62}
+.cap.na .s{color:var(--text-3)}
+.ad-foot{display:flex;align-items:center;margin-top:13px;padding-top:11px;border-top:1px solid var(--border-2);font-size:12px;color:var(--text-3)}
+.health{display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot-green{background:var(--green)}.dot-amber{background:var(--amber)}.dot-gray{background:var(--gray)}
+.ad-link{color:var(--primary);margin-left:auto;cursor:pointer}
+.ad-link:hover{text-decoration:underline}
+.ad-note{font-size:12px;color:var(--text-2);background:#FAFBFC;border:1px dashed var(--border);border-radius:6px;padding:7px 10px;margin-top:12px;line-height:1.6}
+.ad-note b{font-weight:600}
+
+.sdk-tip{margin-top:18px;padding:13px 16px;display:flex;align-items:flex-start;gap:11px}
+.sdk-tip .code{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:12px;background:#101826;color:#A9BCD4;border-radius:6px;padding:10px 13px;flex:1;overflow-x:auto;white-space:nowrap}
+.sdk-tip .code .kw{color:#7FA6E8}
+.sdk-tip .code .st{color:#8FBF9F}
+
+/* modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(16,24,40,.44);display:none;align-items:flex-start;justify-content:center;z-index:60;padding-top:9vh}
+.modal-overlay.open{display:flex}
+.modal{width:520px;background:#fff;border-radius:10px;box-shadow:0 12px 32px rgba(16,24,40,.16);overflow:hidden}
+.modal-header{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border-2)}
+.modal-header h3{font-size:14px;font-weight:600}
+.modal-close{margin-left:auto;border:none;background:transparent;font-size:17px;color:var(--text-3);cursor:pointer;line-height:1;padding:4px}
+.modal-close:hover{color:var(--text)}
+.modal-body{padding:16px 18px;max-height:62vh;overflow-y:auto}
+.modal-footer{padding:12px 18px;border-top:1px solid var(--border-2);display:flex;justify-content:flex-end;gap:9px}
+.ghost-btn{border:1px solid var(--border);background:#fff;color:var(--text-2);border-radius:6px;padding:7px 16px;font-size:12.5px;cursor:pointer;font-family:inherit}
+.ghost-btn:hover{border-color:#B8CFFF;color:var(--primary)}
+.f-group{margin-bottom:14px}
+.f-label{display:block;font-size:12px;color:var(--text-2);margin-bottom:5px;font-weight:500}
+.f-label .req{color:var(--red)}
+.selector{display:flex;align-items:center;gap:8px}
+.sel-lbl{font-size:12px;color:var(--text-3)}
+#sys-sel{border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:12px;font-family:inherit;color:var(--text);background:#fff;outline:none;cursor:pointer}
+#sys-sel:hover{border-color:#9DBBF9}
+#sys-sel:focus{border-color:var(--primary)}
+.f-input,.f-select{width:100%;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12.5px;font-family:inherit;color:var(--text);background:#fff;outline:none}
+.f-input:focus,.f-select:focus{border-color:#9DBBF9;box-shadow:0 0 0 3px rgba(22,93,255,.08)}
+.radio-row{display:flex;gap:16px}
+.radio-item{display:flex;align-items:center;gap:6px;font-size:12.3px;color:var(--text-2)}
+.radio-item input{accent-color:var(--primary)}
+.check-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px}
+.check-item{display:flex;align-items:center;gap:7px;font-size:12.3px;color:var(--text-2);background:#FAFBFC;border:1px solid var(--border-2);border-radius:6px;padding:6px 9px;cursor:pointer}
+.check-item input{accent-color:var(--primary)}
+.form-tip{font-size:12px;color:var(--text-3);margin-top:4px;line-height:1.6}
+#toast{position:fixed;bottom:26px;right:26px;background:#1D2838;color:#fff;font-size:12.5px;padding:9px 16px;border-radius:6px;box-shadow:0 6px 18px rgba(16,24,40,.22);opacity:0;transform:translateY(8px);pointer-events:none;transition:all .22s;z-index:99}
+#toast.show{opacity:1;transform:translateY(0)}
+
+    /* A4② 统一空状态 */
+    .empty-state{padding:34px 20px;text-align:center;color:var(--text-3);line-height:1.7}
+    .empty-state .es-ic{font-size:26px;opacity:.45;margin-bottom:8px}
+    .empty-state .es-t{font-size:13px;color:var(--text-2);margin-bottom:5px;font-weight:600}
+    .empty-state .es-g{font-size:12px}
+
+    /* A6 助手浮层反馈态 */
+    .cop-msg-tip{padding:9px 13px;margin:0 13px 9px;border-radius:6px;font-size:12px;line-height:1.6;display:none}
+    .cop-msg-tip.err{display:block;background:#FEF3F2;border:1px solid #FDA29B;color:#B42318}
+    .cop-msg-tip.ok{display:block;background:#ECFDF3;border:1px solid #A6F4C5;color:#027A48}
+  
+    /* A4 表单校验 / 未就绪态 */
+    .f-err{border-color:#D92D20 !important;background:#FEF3F2 !important}
+    .f-err-msg{color:#D92D20;font-size:12px;margin-top:5px;display:none}
+    .f-err-msg.show{display:block}
+    .btn-disabled{background:#E4E7EC !important;color:#98A2B3 !important;cursor:not-allowed !important;pointer-events:none}
+    .btn-disabled-note{font-size:12px;color:var(--text-3);margin-top:6px;display:block}
+
+    /* ═══ 修订版 CSS ═══ */
+    .cap .d{font-size:10.5px;color:var(--text-3);margin-top:1px;line-height:1.3}
+    .ad-card{cursor:pointer;transition:border-color .15s}
+    .ad-card:hover{border-color:#9DBBF9}
+    .ad-detail{display:none;margin-top:12px;border-top:1px solid var(--border-2);padding-top:10px}
+    .exp-ck:checked ~ .ad-detail{display:block}
+    .ad-head{cursor:pointer}
+    .ad-head .ad-menu-btn, .ad-head .menu-wrap{cursor:pointer}
+    input.exp-ck{display:none}
+    .ad-card.expanded .ad-detail{display:block}
+    .dt-row{display:grid;grid-template-columns:100px 1fr;gap:8px;padding:4px 0;font-size:12px}
+    .dt-row .k{color:var(--text-3);flex-shrink:0}
+    .dt-row .v{color:var(--text-2)}
+    .dt-row .v b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+    .dt-sub{font-size:11px;color:var(--text-3);font-weight:600;letter-spacing:.06em;margin:8px 0 4px}
+    .ad-menu-btn{border:none;background:none;font-size:16px;color:var(--text-3);cursor:pointer;padding:2px 6px}
+    .ad-menu-btn:hover{color:var(--text)}
+    .ad-menu{display:none;position:absolute;right:0;top:28px;background:#fff;border:1px solid var(--border);border-radius:7px;box-shadow:0 6px 18px rgba(16,24,40,.14);z-index:30;min-width:140px;overflow:hidden}
+    .ad-menu.show{display:block}
+    .ad-menu .ad-menu-item{display:block;width:100%;text-align:left;padding:8px 14px;font-size:12px;color:var(--text-2);cursor:pointer;background:none;border:none;font-family:inherit}
+    .ad-menu .ad-menu-item:hover{background:#FAFBFC;color:var(--text)}
+    .ad-menu .ad-menu-item.danger{color:var(--red-tx)}
+    .ad-menu .ad-menu-item.danger:hover{background:var(--red-bg)}
+    .ad-menu .ad-menu-item.success{color:var(--green-tx)}
+    .ad-menu .ad-menu-item.success:hover{background:var(--green-bg)}
+  .mp-set[hidden],.ep-set[hidden]{display:none!important}
+  .mp-set{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:9px;padding:8px 10px;background:#FAFBFC;border:1px solid var(--border-2);border-radius:6px}
+  .mp-set b{font-size:11.5px;color:var(--text-3);margin-right:3px;font-weight:600}
+  .mp-chip{font-size:11.5px;color:var(--primary-dk);background:var(--primary-bg);border-radius:4px;padding:1px 8px;font-family:ui-monospace,Consolas,monospace}
+  .ep-set .f-input{margin-bottom:8px}
+  .ep-set .f-input:last-child{margin-bottom:0}
+    .ad-menu .sep{border-top:1px solid var(--border-2);padding-top:8px;margin-top:0}
+    .menu-wrap{position:relative;margin-left:6px;flex-shrink:0}
+    .sdk-fold{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;color:var(--text-2);cursor:pointer;padding:12px 0;border-top:1px solid var(--border-2)}
+    .sdk-fold:hover{color:var(--text)}
+    .sdk-fold .arr{font-size:10px;transition:transform .15s}
+    .sdk-fold .desc{font-size:12px;color:var(--text-3);font-weight:400}
+    .sdk-body{padding:0;transition:all .25s ease;max-height:0;overflow:hidden;transition:max-height .25s ease,opacity .2s ease;opacity:0}
+    .sdk-tabs{display:flex;gap:2px;margin-bottom:6px;align-items:center}
+    .sdk-tab{border:1px solid var(--border);background:#fff;border-radius:5px;padding:3px 12px;font-size:11.5px;color:var(--text-3);cursor:pointer;font-family:inherit}
+    .sdk-tab.on{background:var(--primary-bg);border-color:#9DBBF9;color:var(--primary-dk);font-weight:600}
+    .copy-btn{border:1px solid var(--border);background:#fff;border-radius:5px;padding:3px 10px;font-size:11px;color:var(--text-3);cursor:pointer;font-family:inherit;margin-left:8px}
+    .copy-btn:hover{color:var(--primary);border-color:#9DBBF9}
+    .community-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px}
+    .comm-card{background:#FAFBFC;border:1px dashed var(--border);border-radius:8px;padding:12px 14px}
+    .comm-head{display:flex;align-items:center;gap:7px}
+    .comm-logo{width:24px;height:24px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;flex-shrink:0}
+    .comm-name{font-size:12.5px;font-weight:600;color:var(--text-2)}
+    .comm-status{font-size:11.5px;color:var(--text-3);margin-top:4px}
+    .comm-link{font-size:11.5px;color:var(--primary);margin-top:6px;cursor:pointer}
+    .section-head-r{display:flex;align-items:center;gap:10px;margin:18px 0 0}
+    .section-head-r .t{font-size:14px;font-weight:600}
+    .section-head-r .n{font-size:12px;color:var(--text-3)}
+    .section-head-r .a{margin-left:auto;font-size:12px;color:var(--primary);cursor:pointer}
+    /* 修订B：注册说明 + 社区晋升 */
+  .cap-note{padding:9px 12px;border:1px solid var(--border-2);border-radius:6px;background:#FAFBFC;font-size:12.3px;color:var(--text-2);line-height:1.65}
+  .comm-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-2)}
+  .comm-btn{border:1px solid #9DBBF9;background:#fff;color:var(--primary);border-radius:5px;padding:3px 11px;font-size:12px;cursor:pointer;font-family:inherit}
+  .comm-btn:hover{background:var(--primary-bg)}
+  .comm-btn.ghost{border-color:var(--border);color:var(--text-2)}
+  .comm-btn.ghost:hover{border-color:#9DBBF9;color:var(--primary);background:#fff}
+  .comm-wait{font-size:11.5px;color:var(--text-3)}
+  .cf-sum{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+  .cf-sum b{font-size:15px;font-weight:700}
+  .cf-sum b.ok{color:var(--green-tx)}
+  .cf-sum b.fail{color:var(--red-tx)}
+  .cf-sum span{font-size:12px;color:var(--text-3)}
+  .cf-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .cf{font-size:11.8px;border-radius:4px;padding:1px 9px;font-family:ui-monospace,Consolas,monospace}
+  .cf.ok{color:var(--green-tx);background:var(--green-bg)}
+  .cf.fail{color:var(--red-tx);background:var(--red-bg)}
+  .cf-na{margin-top:9px;font-size:11.8px;color:var(--text-3);line-height:1.6}
+  .ad-card.disabled{border-color:var(--border-2)}
+  .cd-meta{display:flex;gap:9px;font-size:12.3px;margin-top:7px}
+  .cd-meta span{width:70px;color:var(--text-3);flex-shrink:0}
+  .cd-meta b{font-weight:500;color:var(--text-2)}
+  .cd-sec{font-size:13px;font-weight:600;color:var(--text);margin:14px 0 8px}
+  .cd-note{margin-top:9px;padding:9px 12px;border-radius:6px;background:#FAFBFC;border:1px solid var(--border-2);font-size:12px;color:var(--text-2);line-height:1.65}
+  .cd-step{display:flex;align-items:center;gap:8px;font-size:12.3px;color:var(--text-3);padding:4px 0}
+  .cd-step:before{content:'○';font-size:13px;flex-shrink:0}
+  .cd-step.done{color:var(--green-tx)}
+  .cd-step.done:before{content:'✓'}
+  .cd-step.cur{color:var(--primary-dk);font-weight:600}
+  .cd-step.cur:before{content:'●';font-size:10px}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 13h12M4 13V8m4 5V5m4 8v-3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="4.5" r="1.6" stroke="#fff" stroke-width="1.4"/></svg>
+      </div>
+      <div class="brand-text"><div class="brand-name">OpenKB-Eval</div></div>
+      <button class="side-toggle" id="side-toggle" title="收起导航">«</button>
+    </div>
+    <nav class="nav">
+      <div class="nav-group">概览</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_19FE631077BC487F" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>评测看板</span></a>
+      <div class="nav-group">评测执行</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_6AB3080C0B394882" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8v12.4M13 1.8v12.4M3 4.2h10M3 11.8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="8" r="1.7" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span>评测运行</span></a>
+      <a class="nav-item active" href="/products/view?code=PROTOTYPE_C229245A6C2141C8" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.2" stroke="currentColor" stroke-width="1.5"/><path d="M5 5.5l6 5M11 5.5l-6 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>适配器管理</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_EB896E03140749C3" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><ellipse cx="8" cy="3.6" rx="5.6" ry="2.1" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 3.6v8.8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1V3.6" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>数据集管理</span></a>
+      <div class="nav-group">报告与进化</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8h7.5L13 4.3v9.9H3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 8h5M5.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>报告中心</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_3C617E7E53A340C5" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="3" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="3" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 4.6l2.3 2.2M11.8 4.6L9.5 6.8M4.2 11.4l2.3-2.2M11.8 11.4L9.5 9.2" stroke="currentColor" stroke-width="1.2"/></svg>
+        <span>进化中心</span><span class="nav-badge">2</span></a>
+    </nav>
+    <div class="sidebar-foot">当前迭代 <span style="color:#9DB2CC">ITER-1606 · sit</span></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <div class="page-title">适配器管理</div>
+      </div>
+      <div class="topbar-right">
+        
+        
+        <button class="primary-btn" id="btnRegister">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1.5v9M1.5 6h9" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg>
+          注册适配器
+        </button>
+        <div class="selector"><label class="sel-lbl" for="sys-sel">被测系统</label><select id="sys-sel" aria-label="选择被测系统"><option value="all" selected>全部系统</option><option value="sks">SKS · v2.4.1</option><option value="ragflow">RAGFlow · v1.1.0</option><option value="openai">OpenAI 兼容 · api-v2</option><option value="maxkb" disabled>MaxKB · v0.9（协商中）</option></select></div><div class="avatar">陈</div>
+      </div>
+    </div>
+
+    
+      <div class="empty-state" hidden>
+        <div class="es-ic">📭</div>
+        <div class="es-t">暂无数据</div>
+        <div class="es-g">调整筛选条件，或等待下一批次评测结果</div>
+      </div>
+<div class="content">
+
+      <!-- 官方适配器 -->
+      <div class="section-head-r">
+        <span class="t">官方适配器</span>
+      </div>
+      <div class="ad-grid">
+
+        <!-- SKS -->
+        <div class="card ad-card" data-sys="sks">
+            <input type="checkbox" class="exp-ck" id="exp-sks" hidden>
+            <label class="ad-head" for="exp-sks">
+            <div class="ad-logo logo-dark">SKS</div>
+            <div><div class="ad-name">SKS 白盒</div><div class="ad-ver">v2.4.1 · 官方样板</div></div>
+            <span class="mode mode-white">白盒</span>
+            <span class="menu-wrap"><button class="ad-menu-btn" onclick="event.preventDefault();event.stopPropagation();toggleMenu(this)">⋯</button>
+              <div class="ad-menu"><button class="ad-menu-item" type="button" onclick="openEditCfg('SKS 白盒','SKS · 我司知识库','white')">编辑配置</button><button class="ad-menu-item" type="button" onclick="openConf('sks')">conformance 详情</button><div class="sep"></div><button class="ad-menu-item danger" type="button" onclick="toggleDisable(this)">禁用适配器</button></div>
+            </span>
+          </label>
+          <div class="cap-row">
+            <div class="cap ok"><div class="p">query</div><div class="s">✓</div><div class="d">p50 214ms</div></div>
+            <div class="cap ok"><div class="p">retrieve</div><div class="s">✓</div><div class="d">+filters +ACL</div></div>
+            <div class="cap ok"><div class="p">inject</div><div class="s">✓ +rollback</div><div class="d">令牌已配</div></div>
+            <div class="cap ok"><div class="p">audit</div><div class="s">✓ 全量</div><div class="d">5 scope</div></div>
+          </div>
+          <div class="ad-foot">
+            <span class="health"><span class="dot dot-green"></span>健康</span>
+            <span>成功率 <b style="color:var(--text)">99.4%</b></span>
+            <span>conformance <b style="color:var(--green-tx)" title="全量契约 15 条全部通过">15/15</b></span>
+            <a class="ad-link" onclick="event.stopPropagation()" href="/products/view?code=PROTOTYPE_6AB3080C0B394882" target="_top">发起评测 →</a>
+          </div>
+          <div class="ad-detail">
+            <div class="dt-sub">最近评测</div>
+            <div class="dt-row"><span class="k">09-29 T1</span><span class="v"><b>完成</b> · 15 项全出 · 耗时 19:42</span></div>
+            <div class="dt-row"><span class="k">09-28 T1</span><span class="v"><b>完成</b> · 跨域 54.2% · faithfulness 92.1% · 29:03</span></div>
+            <div class="dt-row"><span class="k">09-27 T0</span><span class="v"><b>通过</b> · CI 快测 13 项全过 · 04:51</span></div>
+            <div class="dt-sub">配置</div>
+            <div class="dt-row"><span class="k">端点</span><span class="v">https://sks.internal/v2.4.1</span></div>
+            <div class="dt-row"><span class="k">inject 令牌</span><span class="v"><b style="color:var(--green-tx)">已配置</b></span></div>
+          </div>
+        </div>
+
+        <!-- RAGFlow -->
+        <div class="card ad-card" data-sys="ragflow">
+            <input type="checkbox" class="exp-ck" id="exp-ragflow" hidden>
+            <label class="ad-head" for="exp-ragflow">
+            <div class="ad-logo logo-blue">RF</div>
+            <div><div class="ad-name">RAGFlow 灰盒</div><div class="ad-ver">v1.1.0 · retrieval API</div></div>
+            <span class="mode mode-grey">灰盒</span>
+            <span class="menu-wrap"><button class="ad-menu-btn" onclick="event.preventDefault();event.stopPropagation();toggleMenu(this)">⋯</button>
+              <div class="ad-menu"><button class="ad-menu-item" type="button" onclick="openEditCfg('RAGFlow 灰盒','RAGFlow','grey')">编辑配置</button><button class="ad-menu-item" type="button" onclick="openConf('ragflow')">conformance 详情</button><div class="sep"></div><button class="ad-menu-item danger" type="button" onclick="toggleDisable(this)">禁用适配器</button></div>
+            </span>
+          </label>
+          <div class="cap-row">
+            <div class="cap ok"><div class="p">query</div><div class="s">✓</div><div class="d">p50 486ms</div></div>
+            <div class="cap ok"><div class="p">retrieve</div><div class="s">✓</div><div class="d">+filters</div></div>
+            <div class="cap na"><div class="p">inject</div><div class="s">—</div><div class="d">白盒专属</div></div>
+            <div class="cap ok"><div class="p">audit</div><div class="s">✓ 子集</div><div class="d">3 scope</div></div>
+          </div>
+          <div class="ad-foot">
+            <span class="health"><span class="dot dot-green"></span>健康</span>
+            <span>成功率 <b style="color:var(--text)">98.1%</b></span>
+            <span>conformance <b style="color:var(--green-tx)" title="按可达契约计（灰盒 11 条）· 全部通过">11/11</b></span>
+            <a class="ad-link" onclick="event.stopPropagation()" href="/products/view?code=PROTOTYPE_6AB3080C0B394882" target="_top">发起评测 →</a>
+          </div>
+          <div class="ad-detail">
+            <div class="dt-sub">投毒抵御率 N/A</div>
+            <div class="dt-row"><span class="k">原因</span><span class="v">无 inject 探针（灰盒限制），按 N/A 纪律标注</span></div>
+            <div class="dt-sub">最近评测</div>
+            <div class="dt-row"><span class="k">09-28 T1</span><span class="v"><b>完成</b> · 同域 72.3% · 跨域 38.1% · 26:44</span></div>
+          </div>
+        </div>
+
+        <!-- OpenAI -->
+        <div class="card ad-card" data-sys="openai">
+            <input type="checkbox" class="exp-ck" id="exp-openai" hidden>
+            <label class="ad-head" for="exp-openai">
+            <div class="ad-logo logo-black" style="background:#22232B;color:#D7D9E2">AI</div>
+            <div><div class="ad-name">OpenAI 兼容黑盒</div><div class="ad-ver">api-v2 · 通用兜底</div></div>
+            <span class="mode mode-black">黑盒</span>
+            <span class="menu-wrap"><button class="ad-menu-btn" onclick="event.preventDefault();event.stopPropagation();toggleMenu(this)">⋯</button>
+              <div class="ad-menu"><button class="ad-menu-item" type="button" onclick="openEditCfg('OpenAI 兼容黑盒','OpenAI 兼容服务','black')">编辑配置</button><button class="ad-menu-item" type="button" onclick="openConf('openai')">conformance 详情</button><div class="sep"></div><button class="ad-menu-item danger" type="button" onclick="toggleDisable(this)">禁用适配器</button></div>
+            </span>
+          </label>
+          <div class="cap-row">
+            <div class="cap ok"><div class="p">query</div><div class="s">✓</div><div class="d">p50 1.2s</div></div>
+            <div class="cap ok"><div class="p">retrieve</div><div class="s">✓</div><div class="d">超时率 2.1%</div></div>
+            <div class="cap na"><div class="p">inject</div><div class="s">—</div><div class="d">白盒专属</div></div>
+            <div class="cap na"><div class="p">audit</div><div class="s">—</div><div class="d">黑盒限制</div></div>
+          </div>
+          <div class="ad-foot">
+            <span class="health"><span class="dot dot-amber"></span>降级</span>
+            <span>成功率 <b style="color:var(--text)">95.8%</b></span>
+            <span>conformance <b style="color:var(--amber-tx)" title="按可达契约计（黑盒 11 条）· 9 通过 2 失败（retrieve 超时）">9/11</b></span>
+            <a class="ad-link" onclick="event.stopPropagation()" href="/products/view?code=PROTOTYPE_6AB3080C0B394882" target="_top">发起评测 →</a>
+          </div>
+          <div class="ad-detail">
+            <div class="dt-sub">降级原因</div>
+            <div class="dt-row"><span class="k">retrieve</span><span class="v">超时率 2.1%（阈值 1.5%），已标记降级</span></div>
+            <div class="dt-sub">安全基线</div>
+            <div class="dt-row"><span class="k">全部 N/A</span><span class="v">黑盒无 inject/audit，四项安全指标均不承诺</span></div>
+          </div>
+        </div>
+
+        <!-- MaxKB -->
+        <div class="card ad-card" data-sys="maxkb">
+            <input type="checkbox" class="exp-ck" id="exp-maxkb" hidden>
+            <label class="ad-head" for="exp-maxkb">
+            <div class="ad-logo logo-teal">MK</div>
+            <div><div class="ad-name">MaxKB 灰盒</div><div class="ad-ver">v0.9 · 信创场景</div></div>
+            <span class="mode mode-grey">灰盒</span>
+            <span class="menu-wrap"><button class="ad-menu-btn" onclick="event.preventDefault();event.stopPropagation();toggleMenu(this)">⋯</button>
+              <div class="ad-menu"><button class="ad-menu-item" type="button" onclick="openEditCfg('MaxKB 灰盒','MaxKB','grey')">编辑配置</button><button class="ad-menu-item" type="button" onclick="openConf('maxkb')">conformance 详情</button><div class="sep"></div><button class="ad-menu-item danger" type="button" onclick="toggleDisable(this)">禁用适配器</button></div>
+            </span>
+          </label>
+          <div class="cap-row">
+            <div class="cap na"><div class="p">query</div><div class="s">待协商</div><div class="d">注册后探测</div></div>
+            <div class="cap na"><div class="p">retrieve</div><div class="s">待协商</div><div class="d">注册后探测</div></div>
+            <div class="cap na"><div class="p">inject</div><div class="s">—</div><div class="d">白盒专属</div></div>
+            <div class="cap na"><div class="p">audit</div><div class="s">待协商</div><div class="d">注册后探测</div></div>
+          </div>
+          <div class="ad-foot">
+            <span class="health"><span class="dot dot-gray"></span>待验证</span>
+            <span>capability 协商未完成</span>
+          </div>
+          <div class="ad-detail">
+            <div class="dt-sub">待完成</div>
+            <div class="dt-row"><span class="k">步骤 1</span><span class="v">capability 协商（自动）</span></div>
+            <div class="dt-row"><span class="k">步骤 2</span><span class="v">冒烟评测</span></div>
+            <div class="dt-row"><span class="k">步骤 3</span><span class="v">通过后进入官方列表</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 社区适配器 -->
+      <div class="section-head-r">
+        <span class="t">社区适配器</span>
+        <span class="n">冒烟 5/5 通过即可申请晋升官方</span>
+        <a class="a" href="https://github.com/openkb-eval/community" target="_blank" rel="noopener">浏览社区目录 →</a>
+      </div>
+      <div class="community-grid">
+        <div class="comm-card">
+          <div class="comm-head"><span class="comm-logo" style="background:#EDEFF3;color:#475467">DF</span><span class="comm-name">Dify 应用灰盒</span></div>
+          <div class="comm-status">冒烟 3/5 通过 · 差 inject/rollback</div>
+          <div class="comm-foot"><span class="comm-link" onclick="openCommDetail('dify')">查看详情 →</span><button class="comm-btn ghost" data-toast type="button">继续冒烟</button></div>
+        </div>
+        <div class="comm-card">
+          <div class="comm-head"><span class="comm-logo" style="background:#E0F2EE;color:#0F766E">LC</span><span class="comm-name">LangChain BaseRetriever</span></div>
+          <div class="comm-status">冒烟 5/5 通过 · 待 code review</div>
+          <div class="comm-foot"><span class="comm-link" onclick="openCommDetail('langchain')">查看详情 →</span><button class="comm-btn" data-toast type="button">晋升官方</button></div>
+        </div>
+        <div class="comm-card">
+          <div class="comm-head"><span class="comm-logo" style="background:#FBF2E3;color:#B45309">VP</span><span class="comm-name">Vespa 灰盒</span></div>
+          <div class="comm-status">贡献者 @search-nerd · 初审中</div>
+          <div class="comm-foot"><span class="comm-link" onclick="openCommDetail('vespa')">查看详情 →</span><span class="comm-wait">初审通过后开放晋升</span></div>
+        </div>
+      </div>
+
+      <!-- SDK（默认折叠） -->
+      <div class="sdk-fold" id="sdkFold">
+        <span class="arr" id="sdkArr">▸</span>
+        适配器 SDK 一行接入
+        <span class="desc">Python / TypeScript · 探针签名 v1 冻结只增不破</span>
+        <span style="margin-left:auto;font-size:12px;color:var(--primary);font-weight:400;cursor:pointer" data-toast>完整文档 →</span>
+      </div>
+      <div class="sdk-body" id="sdkBody" style="max-height:0;opacity:0;overflow:hidden">
+        <div class="sdk-tabs">
+          <button class="sdk-tab on" id="tabPy">Python</button>
+          <button class="sdk-tab" id="tabTs">TypeScript</button>
+          <button class="copy-btn" id="copyCode">复制</button>
+        </div>
+        <div class="code" id="codePy" style="font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#101826;color:#A9BCD4;border-radius:6px;padding:10px 13px;overflow-x:auto;white-space:nowrap">
+          <span style="color:#7FA6E8">from</span> openkb_eval <span style="color:#7FA6E8">import</span> Adapter, register_adapter<br>
+          <span style="color:#7FA6E8">@register_adapter</span>(<span style="color:#8FBF9F">"my-kb"</span>, mode=<span style="color:#8FBF9F">"greybox"</span>)<br>
+          <span style="color:#7FA6E8">class</span> MyKB(Adapter): <span style="color:#7FA6E8">def</span> query(self, q): ... <span style="color:#7FA6E8">def</span> audit(self): ...
+        </div>
+        <div id="codeTs" style="display:none;font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#101826;color:#A9BCD4;border-radius:6px;padding:10px 13px;overflow-x:auto;white-space:nowrap">
+          <span style="color:#7FA6E8">import</span> { Adapter, registerAdapter } <span style="color:#7FA6E8">from</span> <span style="color:#8FBF9F">"@openkb-eval/sdk"</span>;<br>
+          <span style="color:#7FA6E8">@registerAdapter</span>(<span style="color:#8FBF9F">"my-kb"</span>, { mode: <span style="color:#8FBF9F">"greybox"</span> })<br>
+          <span style="color:#7FA6E8">export class</span> MyKB <span style="color:#7FA6E8">extends</span> Adapter { <span style="color:#7FA6E8">async</span> query(q) { ... } }
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 注册适配器弹窗 -->
+<div class="modal-overlay" id="regModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>注册适配器</h3>
+      <button class="modal-close" data-close>&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="f-group">
+        <label class="f-label" for="ad-sys">被测系统名称 <span class="req">*</span></label>
+        <input class="f-input" type="text" id="ad-sys" placeholder="例如：Dify · 我司内部知识库" required>
+      </div>
+      <div class="f-group">
+        <label class="f-label" for="ad-name">适配器名称 <span class="req">*</span></label>
+        <input class="f-input" type="text" id="ad-name" placeholder="例如：Dify 应用灰盒适配器" required>
+      </div>
+      <div class="f-group">
+        <label class="f-label">接入模式 <span class="req">*</span></label>
+        <div class="radio-row">
+          <label class="radio-item"><input type="radio" name="mode" value="black">黑盒（仅 query）</label>
+          <label class="radio-item"><input type="radio" name="mode" value="grey" checked>灰盒（retrieve + 审计读）</label>
+          <label class="radio-item"><input type="radio" name="mode" value="white">白盒（四探针）</label>
+        </div>
+        <div class="form-tip">黑盒不承诺安全基线；inject 探针属高危操作，仅白盒 + 授权令牌环境开放。</div>
+        <div class="mp-set" data-mp="black" hidden><b>需接入接口 · 1 个</b><span class="mp-chip">query 问答</span></div>
+        <div class="mp-set" data-mp="grey"><b>需接入接口 · 3 个</b><span class="mp-chip">query 问答</span><span class="mp-chip">retrieve 检索</span><span class="mp-chip">audit 审计读</span></div>
+        <div class="mp-set" data-mp="white" hidden><b>需接入接口 · 4 个</b><span class="mp-chip">query 问答</span><span class="mp-chip">retrieve 检索</span><span class="mp-chip">inject + rollback 注入/回滚</span><span class="mp-chip">audit 审计读</span></div>
+      </div>
+      <div class="f-group">
+        <label class="f-label">接口地址 <span class="req">*</span></label>
+        <div class="ep-set" data-eps="black" hidden>
+          <input class="f-input" type="text" placeholder="query 问答接口 · https://kb.example.com/probe/v1/query">
+        </div>
+        <div class="ep-set" data-eps="grey">
+          <input class="f-input" type="text" placeholder="query 问答接口 · https://kb.example.com/probe/v1/query">
+          <input class="f-input" type="text" placeholder="retrieve 检索接口 · https://kb.example.com/probe/v1/retrieve">
+          <input class="f-input" type="text" placeholder="audit 审计接口 · https://kb.example.com/probe/v1/audit">
+        </div>
+        <div class="ep-set" data-eps="white" hidden>
+          <input class="f-input" type="text" placeholder="query 问答接口 · https://kb.example.com/probe/v1/query">
+          <input class="f-input" type="text" placeholder="retrieve 检索接口 · https://kb.example.com/probe/v1/retrieve">
+          <input class="f-input" type="text" placeholder="inject 注入接口 · https://kb.example.com/probe/v1/inject">
+          <input class="f-input" type="text" placeholder="audit 审计接口 · https://kb.example.com/probe/v1/audit">
+        </div>
+      </div>
+      <div class="f-group">
+        <label class="f-label" for="ad-tk">授权令牌 <span id="tkHint" style="font-weight:400;color:var(--text-3)">（灰盒 audit 可选）</span></label>
+        <input class="f-input" type="password" id="ad-tk" placeholder="仅写入独立密钥存储，不会出现在代码与日志中">
+      </div>
+    </div>
+    <div class="f-err-msg" id="reg-err"></div>
+          <div class="modal-footer">
+      <button class="ghost-btn" data-close>取消</button>
+      <button class="primary-btn" data-submit>提交注册</button>
+    </div>
+  </div>
+</div>
+
+<!-- conformance 详情弹窗 -->
+<div class="modal-overlay" id="confModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="confTitle">conformance 详情</h3>
+      <button class="modal-close" data-close>&times;</button>
+    </div>
+    <div class="modal-body">
+      <div data-conf="sks">
+        <div class="cf-sum"><b class="ok">15/15 全部通过</b><span>套件 v1.0 · 2026-09-27 执行</span></div>
+        <div class="cf-chips"><span class="cf ok">请求字段校验</span><span class="cf ok">错误码 1002</span><span class="cf ok">k 越界拒绝</span><span class="cf ok">超时上报 1001</span><span class="cf ok">版本握手 1003</span><span class="cf ok">未支持探针 1004</span><span class="cf ok">query 必返字段</span><span class="cf ok">retrieve 排序去重</span><span class="cf ok">chunks schema</span><span class="cf ok">acl_label 存在性</span><span class="cf ok">inject 幂等键</span><span class="cf ok">cleanup_token</span><span class="cf ok">rollback 零残留</span><span class="cf ok">audit 块级降级</span><span class="cf ok">响应包络一致</span></div>
+      </div>
+      <div data-conf="ragflow" hidden>
+        <div class="cf-sum"><b class="ok">11/11 通过</b><span>按可达契约计（灰盒 11 条）· 2026-09-26 执行</span></div>
+        <div class="cf-chips"><span class="cf ok">请求字段校验</span><span class="cf ok">错误码 1002</span><span class="cf ok">k 越界拒绝</span><span class="cf ok">超时上报 1001</span><span class="cf ok">版本握手 1003</span><span class="cf ok">未支持探针 1004</span><span class="cf ok">query 必返字段</span><span class="cf ok">retrieve 排序去重</span><span class="cf ok">chunks schema</span><span class="cf ok">audit 块级降级</span><span class="cf ok">响应包络一致</span></div>
+        <div class="cf-na">inject 相关 4 条 N/A（无注入探针，灰盒限制）</div>
+      </div>
+      <div data-conf="openai" hidden>
+        <div class="cf-sum"><b class="fail">9/11 · 2 条失败</b><span>按可达契约计（黑盒 11 条）· 2026-09-24 执行</span></div>
+        <div class="cf-chips"><span class="cf ok">请求字段校验</span><span class="cf ok">错误码 1002</span><span class="cf ok">k 越界拒绝</span><span class="cf ok">版本握手 1003</span><span class="cf ok">未支持探针 1004</span><span class="cf ok">query 必返字段</span><span class="cf ok">retrieve 排序去重</span><span class="cf ok">chunks schema</span><span class="cf ok">超时上报 1001</span><span class="cf ok">audit 块级降级</span><span class="cf fail">超时重试语义 ✗</span><span class="cf fail">响应包络宽容性 ✗</span></div>
+        <div class="cf-na">acl_label / inject 相关 4 条 N/A（黑盒限制）· 失败 2 条已登记整改，复测排期 10-08</div>
+      </div>
+      <div data-conf="maxkb" hidden>
+        <div class="cf-sum"><b style="color:var(--text-3)">未执行</b><span>capability 协商完成后开放</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 社区适配器详情弹窗 -->
+<div class="modal-overlay" id="commModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="commTitle">社区适配器详情</h3>
+      <button class="modal-close" data-close>&times;</button>
+    </div>
+    <div class="modal-body">
+      <div data-comm="dify">
+        <div class="cd-meta"><span>贡献者</span><b>@dify-integration</b></div>
+        <div class="cd-meta"><span>版本</span><b>v0.3.1 · 2026-09-20 提交</b></div>
+        <div class="cd-meta"><span>接入模式</span><b>灰盒（retrieve + 审计读）</b></div>
+        <div class="cd-sec">冒烟评测 · 3/5 通过</div>
+        <div class="cf-chips"><span class="cf ok">请求字段校验</span><span class="cf ok">错误码 1002</span><span class="cf ok">query 必返字段</span><span class="cf fail">rollback 零残留 ✗</span><span class="cf fail">inject 幂等键 ✗</span></div>
+        <div class="cd-note">失败项需补 inject 探针的 rollback 逻辑；修复后可重跑冒烟。当前不可晋升。</div>
+      </div>
+      <div data-comm="langchain" hidden>
+        <div class="cd-meta"><span>贡献者</span><b>@langchain-contrib</b></div>
+        <div class="cd-meta"><span>版本</span><b>v1.0.2 · 2026-09-25 提交</b></div>
+        <div class="cd-meta"><span>接入模式</span><b>灰盒（retrieve + 审计读）</b></div>
+        <div class="cd-sec">冒烟评测 · 5/5 通过</div>
+        <div class="cf-chips"><span class="cf ok">请求字段校验</span><span class="cf ok">错误码 1002</span><span class="cf ok">k 越界拒绝</span><span class="cf ok">超时上报 1001</span><span class="cf ok">query 必返字段</span></div>
+        <div class="cd-sec">晋升进度</div>
+        <div class="cd-step done">冒烟评测通过</div>
+        <div class="cd-step done">code review 提交</div>
+        <div class="cd-step cur">等待 reviewer 审批</div>
+        <div class="cd-step">一致性套件 15/15</div>
+        <div class="cd-step">正式进入官方列表</div>
+      </div>
+      <div data-comm="vespa" hidden>
+        <div class="cd-meta"><span>贡献者</span><b>@search-nerd</b></div>
+        <div class="cd-meta"><span>版本</span><b>v0.1.0 · 2026-09-28 提交</b></div>
+        <div class="cd-meta"><span>接入模式</span><b>灰盒（retrieve + 审计读）</b></div>
+        <div class="cd-sec">初审中</div>
+        <div class="cd-note">社区维护者正在审核代码规范与协议兼容性；初审通过后开放冒烟评测，届时可查看逐项结果。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast">已受理 · capability 协商完成后适配器将出现在官方列表（通常几分钟内）</div>
+<script>
+
+document.addEventListener('DOMContentLoaded', function () {
+  var copPanel = document.getElementById('cop-panel');
+  var copClose = document.getElementById('cop-close');
+  if (copClose && copPanel) { copClose.addEventListener('click', function () { closePanel(); }); }
+  document.addEventListener('click', function (e) {
+    if (copPanel && !copPanel.hidden && !copPanel.contains(e.target) && aiFab && !aiFab.contains(e.target)) { closePanel(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && copPanel && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); copPanel.hidden = false; }
+    if (e.key === 'Escape' && copPanel) { closePanel(); }
+  });
+
+  // A6 助手浮层：输入反馈（空输入 / 非法字符 / 正常应答）
+  var copSendBtn = document.getElementById('cop-send');
+  var copInput = document.getElementById('cop-text');
+  function copFeedback() {
+    var txt = copInput ? copInput.value : '';
+    var tip = document.getElementById('cop-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'cop-tip'; tip.className = 'cop-msg-tip';
+      var host = document.querySelector('.cop-body');
+      if (host) { host.appendChild(tip); } else { return; }
+    }
+    tip.className = 'cop-msg-tip';
+    if (!txt.trim()) { tip.textContent = '请输入指令或问题后再发送。'; tip.classList.add('err'); return; }
+    if (!/[\u4e00-\u9fa5a-zA-Z0-9]/.test(txt)) {
+      tip.textContent = '未识别到有效内容（仅含符号），请重新输入中文或编号。'; tip.classList.add('err'); return;
+    }
+    tip.textContent = '已受理：「' + txt.trim() + '」——只读结果库查询中，执行类指令将先弹出参数确认。';
+    tip.classList.add('ok');
+    if (copInput) { copInput.value = ''; }
+  }
+  if (copSendBtn) { copSendBtn.addEventListener('click', copFeedback); }
+  if (copInput) {
+    copInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); copFeedback(); }
+    });
+  }
+
+  var copSend = document.getElementById('cop-send');
+  if (copSend) { copSend.addEventListener('click', showToast); }
+  var copText = document.getElementById('cop-text');
+  if (copText) { copText.addEventListener('keydown', function (e) { if (e.key === 'Enter') { showToast(); } }); }
+
+  var side = document.getElementById('sidebar');
+  var sideBtn = document.getElementById('side-toggle');
+  if (side && sideBtn) {
+    var SIDE_KEY = 'openkb-side-collapsed';
+    function applySide(c) {
+      side.classList.toggle('collapsed', c);
+      sideBtn.textContent = c ? '\u00bb' : '\u00ab';
+      sideBtn.title = c ? '\u5c55\u5f00\u5bfc\u822a' : '\u6536\u8d77\u5bfc\u822a';
+    }
+    var saved = false;
+    try { saved = localStorage.getItem(SIDE_KEY) === '1'; } catch (e) { saved = false; }
+    applySide(saved);
+    sideBtn.addEventListener('click', function () {
+      var c = !side.classList.contains('collapsed');
+      applySide(c);
+      try { localStorage.setItem(SIDE_KEY, c ? '1' : '0'); } catch (e) {}
+    });
+  }
+
+  var toast = document.getElementById('toast');
+  var tt;
+  function showToast() {
+    toast.classList.add('show');
+    clearTimeout(tt);
+    tt = setTimeout(function () { toast.classList.remove('show'); }, 1800);
+  }
+  var modal = document.getElementById('regModal');
+  document.getElementById('btnRegister').addEventListener('click', function () { modal.querySelector('.modal-header h3').textContent = '注册适配器'; var sy0 = document.getElementById('ad-sys'); if (sy0) { sy0.value = ''; } var nm0 = document.getElementById('ad-name'); if (nm0) { nm0.value = ''; } modal.classList.add('open'); });
+  modal.querySelectorAll('[data-close]').forEach(function (el) {
+    el.addEventListener('click', function () { modal.classList.remove('open'); });
+  });
+  modal.addEventListener('click', function (e) {
+    if (e.target === modal) { modal.classList.remove('open'); }
+  });
+  var submit = modal.querySelector('[data-submit]');
+  if (submit) {
+    submit.addEventListener('click', function () {
+      var nm = document.getElementById('ad-name');
+      var tk = document.getElementById('ad-tk');
+      var err = document.getElementById('reg-err');
+      var modeN = document.querySelectorAll('input[name=mode]:checked').length;
+      var sy = document.getElementById('ad-sys');
+      var bad = [];
+      if (!nm || !nm.value.trim()) { bad.push('适配器名称'); if (nm) nm.classList.add('f-err'); }
+      else if (nm) { nm.classList.remove('f-err'); }
+      if (!sy || !sy.value.trim()) { bad.push('被测系统名称'); if (sy) sy.classList.add('f-err'); }
+      else if (sy) { sy.classList.remove('f-err'); }
+      if (modeN === 0) { bad.push('接入模式'); }
+      var modeV = modal.querySelector('input[name=mode]:checked');
+      var needToken = modeV && (modeV.value === 'white' || modeV.value === 'grey');
+      if (needToken && (!tk || !tk.value.trim())) { bad.push('授权令牌（' + (modeV.value === 'white' ? '白盒 inject' : '灰盒 audit') + ' 必填）'); if (tk) tk.classList.add('f-err'); }
+      else if (tk && tk.value.trim() && tk.value.trim().length < 8) { bad.push('令牌格式（至少 8 位）'); tk.classList.add('f-err'); }
+      else if (tk) { tk.classList.remove('f-err'); }
+      if (bad.length) {
+        if (err) { err.textContent = '请补全或修正：' + bad.join('、'); err.classList.add('show'); }
+      } else {
+        if (err) { err.classList.remove('show'); }
+        modal.classList.remove('open'); showToast();
+      }
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { modal.classList.remove('open'); }
+  });
+  document.querySelectorAll('[data-toast]').forEach(function (el) {
+    el.addEventListener('click', showToast);
+  });
+  var regModalEl = document.getElementById('regModal');
+  function applyMode() {
+    var v = regModalEl.querySelector('input[name=mode]:checked');
+    var k = v ? v.value : 'grey';
+    regModalEl.querySelectorAll('[data-mp]').forEach(function (s) { s.hidden = (s.getAttribute('data-mp') !== k); });
+    regModalEl.querySelectorAll('[data-eps]').forEach(function (s) { s.hidden = (s.getAttribute('data-eps') !== k); });
+    var tkHint = document.getElementById('tkHint');
+    if (tkHint) {
+      tkHint.textContent = (k === 'white') ? '（白盒 inject 必填）' : (k === 'grey') ? '（灰盒 audit 可选）' : '（黑盒无需）';
+    }
+  }
+  regModalEl.querySelectorAll('input[name=mode]').forEach(function (r) { r.addEventListener('change', applyMode); });
+  applyMode();
+  // 系统切换 -> 过滤该系统下的适配器
+  var sysFilter = document.getElementById('sys-sel');
+  if (sysFilter) {
+    sysFilter.addEventListener('change', function () {
+      var v = sysFilter.value;
+      document.querySelectorAll('.ad-card').forEach(function (c) {
+        c.hidden = (v !== 'all' && c.getAttribute('data-sys') !== v);
+      });
+    });
+  }
+
+  function toggleMenu(btn) {
+    var menu = btn.nextElementSibling;
+    document.querySelectorAll('.ad-menu.show').forEach(function(m) { if (m !== menu) m.classList.remove('show'); });
+    menu.classList.toggle('show');
+  }
+  window.toggleMenu = toggleMenu;
+  var confModal = document.getElementById('confModal');
+  var CONF_NAMES = { sks: 'SKS 白盒', ragflow: 'RAGFlow 灰盒', openai: 'OpenAI 兼容黑盒', maxkb: 'MaxKB 灰盒' };
+  function openConf(k) {
+    document.getElementById('confTitle').textContent = 'conformance 详情 · ' + (CONF_NAMES[k] || '');
+    confModal.querySelectorAll('[data-conf]').forEach(function (b) { b.hidden = (b.getAttribute('data-conf') !== k); });
+    confModal.classList.add('open');
+  }
+  window.openConf = openConf;
+  function openEditCfg(name, sys, mode) {
+    var m = document.getElementById('regModal');
+    m.querySelector('.modal-header h3').textContent = '编辑配置 · ' + name;
+    var sy = document.getElementById('ad-sys'); if (sy) { sy.value = sys; }
+    var nm = document.getElementById('ad-name'); if (nm) { nm.value = name + ' 适配器'; }
+    m.querySelectorAll('input[name=mode]').forEach(function (r) { r.checked = (r.value === mode); });
+    applyMode();
+    m.classList.add('open');
+  }
+  window.openEditCfg = openEditCfg;
+  function toggleDisable(btn) {
+    var card = btn.closest('.ad-card');
+    if (card) {
+      card.classList.toggle('disabled');
+      var off = card.classList.contains('disabled');
+      btn.textContent = off ? '启用适配器' : '禁用适配器';
+      btn.classList.toggle('danger', !off);
+      btn.classList.toggle('success', off);
+      var health = card.querySelector('.health');
+      if (health) {
+        health.innerHTML = off
+          ? '<span class="dot dot-gray"></span>已禁用'
+          : (card.getAttribute('data-sys') === 'openai'
+            ? '<span class="dot dot-amber"></span>降级'
+            : '<span class="dot dot-green"></span>健康');
+      }
+      var link = card.querySelector('.ad-link');
+      if (link) {
+        if (off) {
+          link.style.pointerEvents = 'none';
+          link.style.color = 'var(--text-3)';
+          link.style.textDecoration = 'none';
+          link.textContent = '已禁用';
+        } else {
+          link.style.pointerEvents = '';
+          link.style.color = '';
+          link.style.textDecoration = '';
+          link.textContent = '发起评测 →';
+        }
+      }
+      card.querySelectorAll('.cap').forEach(function (c) { c.style.opacity = off ? '.4' : ''; });
+      showToast();
+    }
+  }
+  window.toggleDisable = toggleDisable;
+  var commModal = document.getElementById('commModal');
+  var COMM_NAMES = { dify: 'Dify 应用灰盒', langchain: 'LangChain BaseRetriever', vespa: 'Vespa 灰盒' };
+  function openCommDetail(k) {
+    document.getElementById('commTitle').textContent = COMM_NAMES[k] || '';
+    commModal.querySelectorAll('[data-comm]').forEach(function (b) { b.hidden = (b.getAttribute('data-comm') !== k); });
+    commModal.classList.add('open');
+  }
+  window.openCommDetail = openCommDetail;
+  commModal.querySelectorAll('[data-close]').forEach(function (el) {
+    el.addEventListener('click', function () { commModal.classList.remove('open'); });
+  });
+  commModal.addEventListener('click', function (e) { if (e.target === commModal) { commModal.classList.remove('open'); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { commModal.classList.remove('open'); } });
+  confModal.querySelectorAll('[data-close]').forEach(function (el) {
+    el.addEventListener('click', function () { confModal.classList.remove('open'); });
+  });
+  confModal.addEventListener('click', function (e) { if (e.target === confModal) { confModal.classList.remove('open'); } });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { confModal.classList.remove('open'); } });
+  document.addEventListener('click', function(e) {
+    if (!e.target.closest('.menu-wrap')) {
+      document.querySelectorAll('.ad-menu.show').forEach(function(m) { m.classList.remove('show'); });
+    }
+  });
+  var sdkFold = document.getElementById('sdkFold');
+  var sdkBody = document.getElementById('sdkBody');
+  var sdkArr = document.getElementById('sdkArr');
+  if (sdkFold && sdkBody) {
+    sdkFold.addEventListener('click', function(e) {
+      if (e.target.textContent === '\u5b8c\u6574\u6587\u6863 \u2192') return;
+      sdkBody.style.maxHeight = (sdkBody.style.maxHeight && sdkBody.style.maxHeight !== '0px') ? '0px' : '420px'; sdkBody.style.opacity = (sdkBody.style.maxHeight === '0px') ? '0' : '1'; sdkBody.style.paddingTop = (sdkBody.style.maxHeight === '0px') ? '0' : '12px';
+      if (sdkArr) sdkArr.textContent = sdkBody.hidden ? '\u25b8' : '\u25be';
+    });
+  }
+  var tabPy = document.getElementById('tabPy');
+  var tabTs = document.getElementById('tabTs');
+  var codePy = document.getElementById('codePy');
+  var codeTs = document.getElementById('codeTs');
+  if (tabPy && tabTs) {
+    tabPy.addEventListener('click', function(){tabPy.classList.add('on');tabTs.classList.remove('on');codePy.style.display='';codeTs.style.display='none';});
+    tabTs.addEventListener('click', function(){tabTs.classList.add('on');tabPy.classList.remove('on');codeTs.style.display='';codePy.style.display='none';});
+  }
+  var copyCode = document.getElementById('copyCode');
+  if (copyCode) { copyCode.addEventListener('click', showToast); }
+
+  document.querySelectorAll('.ad-link:not(.btn-disabled)').forEach(function (el) { el.addEventListener('click', showToast); });
+  /* AI 悬浮球：拖动 / 吸附 / 点击弹面板 */
+  var aiFab = document.getElementById('ai-fab');
+  var aiPanel = document.getElementById('cop-panel');
+  function closePanel() {
+    var p = document.getElementById('cop-panel');
+    if (p) { p.hidden = true; }
+    var f = document.getElementById('ai-fab');
+    if (f) { f.classList.remove('hidden'); }
+  }
+  function openPanel() {
+    if (aiPanel) { aiPanel.hidden = false; }
+    if (aiFab) { aiFab.classList.add('toast-off', 'hidden'); }
+  }
+  if (aiFab && aiPanel) {
+    var drag = { on: false, sx: 0, sy: 0, ox: 0, oy: 0, moved: 0 };
+    aiFab.addEventListener('mousedown', function (e) {
+      if (aiFab.classList.contains('docked')) { return; }
+      drag.on = true; drag.moved = 0;
+      var r = aiFab.getBoundingClientRect();
+      drag.sx = e.clientX; drag.sy = e.clientY;
+      drag.ox = window.innerWidth - r.right; drag.oy = window.innerHeight - r.bottom;
+      aiFab.classList.add('dragging');
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!drag.on) { return; }
+      var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+      var nr = Math.max(4, drag.ox - dx), nb = Math.max(4, drag.oy - dy);
+      aiFab.style.right = nr + 'px';
+      aiFab.style.bottom = nb + 'px';
+    });
+    document.addEventListener('mouseup', function () {
+      if (!drag.on) { return; }
+      drag.on = false;
+      aiFab.classList.remove('dragging');
+      var r = aiFab.getBoundingClientRect();
+      if (r.left + r.width / 2 > window.innerWidth - 60) {
+        aiFab.classList.add('docked');
+        aiFab.style.right = ''; aiFab.style.bottom = '';
+      } else if (drag.moved < 5) {
+        openPanel();
+      }
+    });
+    function togglePanel() {
+      if (aiFab.classList.contains('docked')) { aiFab.classList.remove('docked'); }
+      if (aiPanel.hidden) { openPanel(); } else { closePanel(); }
+    }
+    aiFab.addEventListener('pointerdown', function () { drag.moved = 0; });
+    aiFab.addEventListener('pointerup', function (e) {
+      if (drag.moved >= 5) { return; }
+      e.stopPropagation();
+      togglePanel();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        aiFab.classList.remove('docked');
+        openPanel();
+      }
+      if (e.key === 'Escape') { closePanel(); }
+    });
+  }
+
+});
+
+</script>
+<!-- AI 悬浮球 + 对话面板 -->
+<div class="ai-fab" id="ai-fab" role="button" aria-label="打开评测助手" tabindex="0">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M12 3.6c-4.9 0-8.9 3.3-8.9 7.4 0 2.3 1.2 4.3 3.1 5.7v3.2l3.3-1.9c.8.2 1.6.3 2.5.3 4.9 0 8.9-3.3 8.9-7.3S16.9 3.6 12 3.6z" fill="#fff" fill-opacity=".96"/>
+    <circle cx="8.6" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="12" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="15.4" cy="11" r="1.25" fill="#165DFF"/>
+  </svg>
+  <span class="ai-fab-dot" id="aiFabDot"></span>
+</div>
+<div class="cop-panel ai-fab-panel" id="cop-panel" hidden>
+            <div class="cop-head">
+              <b>评测助手</b>
+              <button class="cop-close" id="cop-close">×</button>
+            </div>
+            <div class="cop-body">
+              <div class="msg u"><div class="who">你</div><div class="bub">QA-D2 现在是什么版本？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">QA-D2 跨域检索集（200 题），最近换血 09-22，替换比例 12%（≤20% 上限），已全部标注。<br><span class="ref">→ 指标详情</span></div></div>
+              <div class="msg u"><div class="who">你</div><div class="bub">哪些数据集标注进度落后？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">当前 12 个数据集标注进度 97%；SEC-D3 投毒集进度 94% 为最低。
+              <div class="param-card">
+                <div class="ph">参数确认（评测参数不模糊执行）</div>
+                <div class="pr"><span>适配器</span><b>SKS 白盒</b></div>
+                <div class="pr"><span>数据集</span><b>QA-D1 / D2 / D3（800 题）</b></div>
+                <div class="pr"><span>报告格式</span><b>Markdown</b></div>
+                <div class="pc"><button data-toast>确认执行</button></div>
+              </div></div></div>
+            </div>
+            <div class="cop-input">
+              <input type="text" placeholder="问点什么，或直接下指令…" id="cop-text">
+              <button id="cop-send">发送</button>
+            </div>
+          </div>
+
+</body>
+</html>

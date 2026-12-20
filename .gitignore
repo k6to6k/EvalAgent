@@ -1,39 +1,57 @@
-# 顶层兜底忽略（各子目录另有各自的 .gitignore 覆盖内部细节）
-
-# Python 缓存与编译产物
+# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
-.pytest_cache/
+build/
+dist/
+.venv/
+.idea/
 .mypy_cache/
 .ruff_cache/
-.coverage
-coverage.xml
-htmlcov/
 
-# 虚拟环境
-.venv/
-venv/
-env/
-
-# 运行时数据 / 大体积产物（知识库、模型、结果、日志）
-data/
-results/
-runs/
+# 运行时数据（体积大，按 docs 里的脚本重建）
+kb/
 models/
-*.sqlite
-*.sqlite3
 *.npy
 *.faiss
 
-# 私有语料与密钥
-.env
-.env.*
-!.env.example
-private_corpora/
+# 例外：demo-mini 的块与向量随包发行（约 1.9 MB），否则装库得先下 2 GB 模型
+!benchmarks/demo-mini/kb_snapshot/vectors.npy
 
-# 系统与编辑器
-.DS_Store
-Thumbs.db
-.idea/
-.vscode/
+# 评测运行产物（报告样例保留在 eval/benchmarks/）
+eval/runs/
+eval/conformance/
+eval/changelog/
+eval/metrics/
+# 智能体接口产物（2026-11-21）
+eval/snapshots/
+eval/proposals/
+eval/cases/
+eval/reports/
+eval/subsets/
+eval/live_progress.json
+eval/live_progress.tmp
+# 报告中心的运行档案/报告快照（SQLite，可由评测重跑重建）
+eval/report_store*.db
+eval/agent_management.sqlite3*
+eval/agent_input/*
+!eval/agent_input/simulation_manifest.json
+!eval/agent_input/simulation_readback.json
+
+# 需求提取中间产物 / 备份
+_extracted/
+_backup/
+qa_batches/
+
+# 日志与临时文件
+results/
+*.log
+/_*.log
+/_*.py
+
+# 语料交付包（含正文，按 docs/S1语料交付包_说明.md 重新导出）
+deliverables/
+_export/
+
+# 适配器令牌（控制台注册时写入，0600）
+adapters/*/.token

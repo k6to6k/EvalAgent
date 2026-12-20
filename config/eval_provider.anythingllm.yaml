@@ -1,0 +1,7 @@
+target_id: anythingllm
+adapter_id: anythingllm_whitebox
+track: PUBLIC
+dataset_dir: eval/datasets/LOCAL-2026
+dataset_file: qa.jsonl
+report_store: eval/report_store.db
+# anythingllm 的 Probe 由独立适配器服务提供；本 profile 仅验证目录与指标接口复用同一代码。

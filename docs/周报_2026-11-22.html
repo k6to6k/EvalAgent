@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>OpenKB-Eval 周报 · 2026-11-16 – 11-22</title>
+<style>
+  :root{
+    --bg:#f3f5f9;
+    --card:#ffffff;
+    --ink:#111827;
+    --ink-2:#344054;
+    --muted:#667085;
+    --line:#e4e7ec;
+    --brand:#1d4ed8;
+    --brand-soft:#eef4ff;
+    --teal:#0f766e;
+    --teal-soft:#ecfdf5;
+    --amber:#b45309;
+    --amber-soft:#fffbeb;
+    --green:#047857;
+    --shadow:0 1px 2px rgba(16,24,40,.04),0 12px 32px rgba(16,24,40,.06);
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    background:
+      radial-gradient(1200px 500px at 15% -10%, #e8efff 0%, rgba(232,239,255,0) 60%),
+      radial-gradient(900px 420px at 95% 0%, #e6f7f5 0%, rgba(230,247,245,0) 55%),
+      var(--bg);
+    color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans SC",
+      -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    line-height:1.75;
+  }
+  .page{max-width:1080px;margin:0 auto;padding:34px 24px 64px}
+  .hero{
+    position:relative;overflow:hidden;
+    background:linear-gradient(135deg,#0b1220 0%,#11294a 55%,#0d4c56 100%);
+    color:#fff;border-radius:22px;padding:38px 42px 34px;
+    box-shadow:0 24px 60px rgba(11,18,32,.22);
+  }
+  .hero::before{
+    content:"";position:absolute;inset:-40% -20% auto auto;width:520px;height:520px;
+    background:radial-gradient(circle,rgba(56,189,248,.28),rgba(56,189,248,0) 62%);
+    pointer-events:none;
+  }
+  .hero::after{
+    content:"";position:absolute;inset:auto auto -60% -10%;width:460px;height:460px;
+    background:radial-gradient(circle,rgba(45,212,191,.20),rgba(45,212,191,0) 62%);
+    pointer-events:none;
+  }
+  .eyebrow{
+    position:relative;z-index:1;display:flex;align-items:center;gap:10px;
+    font-size:12px;letter-spacing:.16em;text-transform:uppercase;color:#9cc3ff;font-weight:700;
+  }
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:#38bdf8;box-shadow:0 0 0 4px rgba(56,189,248,.16)}
+  h1{position:relative;z-index:1;margin:12px 0 8px;font-size:32px;line-height:1.35;letter-spacing:.01em}
+  .subtitle{position:relative;z-index:1;margin:0;color:#c9d7ea;font-size:15px;max-width:760px}
+  .meta{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+  .chip{
+    display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
+    background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);
+    color:#e6eefb;font-size:12.5px;white-space:nowrap;
+  }
+  .chip strong{color:#fff;font-weight:700}
+  .toolbar{display:flex;justify-content:flex-end;gap:8px;margin:14px 2px 0}
+  .btn{
+    appearance:none;border:1px solid var(--line);background:#fff;color:var(--ink-2);
+    padding:8px 14px;border-radius:10px;font-size:13px;cursor:pointer;
+    text-decoration:none;display:inline-flex;align-items:center;gap:6px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04);
+  }
+  .btn:hover{border-color:#c7d2e3;background:#fbfcff}
+  .kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:22px 0 6px}
+  .kpi{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 18px 16px;
+    box-shadow:var(--shadow);
+  }
+  .kpi .label{font-size:12.5px;color:var(--muted);letter-spacing:.02em}
+  .kpi .value{font-size:28px;font-weight:800;letter-spacing:-.01em;margin-top:4px;color:var(--ink)}
+  .kpi .hint{font-size:12.5px;color:var(--muted);margin-top:2px}
+  .kpi.accent{border-top:3px solid var(--brand)}
+  .kpi.teal{border-top:3px solid var(--teal)}
+  .kpi.amber{border-top:3px solid #d97706}
+  .kpi.green{border-top:3px solid var(--green)}
+  .section{margin:34px 0 0}
+  .section > h2{
+    display:flex;align-items:center;gap:10px;margin:0 0 14px;font-size:20px;letter-spacing:.01em;
+  }
+  .section > h2::before{content:"";width:4px;height:20px;border-radius:999px;background:var(--brand)}
+  .lead{color:var(--ink-2);margin:0 0 16px;font-size:15px}
+  .lead strong{color:var(--ink)}
+  .item{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px 24px;
+    box-shadow:var(--shadow);margin:12px 0;
+  }
+  .item h3{display:flex;align-items:baseline;gap:10px;margin:0 0 8px;font-size:16.5px}
+  .item h3 .num{
+    flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;
+    width:26px;height:26px;border-radius:8px;background:var(--brand-soft);color:var(--brand);
+    font-size:13px;font-weight:800;transform:translateY(2px);
+  }
+  .item p{margin:6px 0;color:var(--ink-2);font-size:14.5px}
+  .item p:last-child{margin-bottom:0}
+  .item ul{margin:8px 0 0;padding-left:20px;color:var(--ink-2);font-size:14.5px}
+  .item li{margin:3px 0}
+  code{
+    font-family:"JetBrains Mono","Cascadia Code",Consolas,"SFMono-Regular",monospace;
+    font-size:.92em;background:#f2f4f7;border:1px solid #e7eaf0;border-radius:6px;
+    padding:1px 5px;color:#1f2a44;white-space:nowrap;
+  }
+  .pill{
+    display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;
+    font-size:12px;font-weight:700;letter-spacing:.02em;border:1px solid transparent;
+    vertical-align:1px;
+  }
+  .pill.green{background:var(--teal-soft);color:#047857;border-color:#a7f3d0}
+  .pill.blue{background:var(--brand-soft);color:#1d4ed8;border-color:#bfdbfe}
+  .pill.amber{background:var(--amber-soft);color:var(--amber);border-color:#fde68a}
+  .callout{
+    border:1px solid #fde68a;background:linear-gradient(180deg,#fffdf5,#fffbeb);
+    border-radius:16px;padding:18px 20px;color:#713f12;box-shadow:var(--shadow);
+  }
+  .callout h3{margin:0 0 6px;font-size:15px;color:#92400e}
+  .callout p{margin:0;font-size:14.5px;color:#78350f}
+  .table-wrap{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;
+    box-shadow:var(--shadow);
+  }
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{padding:12px 16px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#f8fafc;color:var(--muted);font-size:12.5px;letter-spacing:.04em;font-weight:700}
+  tr:last-child td{border-bottom:none}
+  td code{white-space:normal}
+  .roadmap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .goal{
+    background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px 22px;
+    box-shadow:var(--shadow);
+  }
+  .goal .top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+  .goal h3{margin:0;font-size:15.5px}
+  .goal p{margin:6px 0 0;color:var(--ink-2);font-size:14px}
+  .goal .accept{
+    margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);
+    color:var(--muted);font-size:13px;
+  }
+  .goal .accept b{color:var(--ink-2)}
+  .footer{
+    margin-top:38px;padding-top:18px;border-top:1px solid var(--line);
+    color:var(--muted);font-size:12.5px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  }
+  .footer .right{text-align:right}
+  @media (max-width:820px){
+    .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .roadmap{grid-template-columns:1fr}
+    .hero{padding:30px 24px}
+    h1{font-size:26px}
+  }
+  @media (max-width:520px){
+    .page{padding:18px 12px 44px}
+    .kpis{grid-template-columns:1fr}
+    .item{padding:18px}
+    .toolbar{justify-content:flex-start}
+  }
+  @media print{
+    body{background:#fff}
+    .page{max-width:none;padding:0}
+    .toolbar{display:none}
+    .hero{box-shadow:none;border-radius:0;background:#0b1220 !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .kpi,.item,.goal,.callout,.table-wrap{box-shadow:none;break-inside:avoid}
+    .section{break-inside:avoid}
+    a{color:inherit;text-decoration:none}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="hero">
+    <div class="eyebrow"><span class="dot"></span>OPENKB-EVAL · WEEKLY REPORT</div>
+    <h1>周报：2026-11-16 – 2026-11-22</h1>
+    <p class="subtitle">探针 / 适配器组 · 指标变化日志与智能体组数据接口交付。评测侧聚焦数据口径、Schema 校验与人工审批留痕；智能体侧负责感知、规划、归因与起草。</p>
+    <div class="meta">
+      <span class="chip"><strong>周期</strong> 2026-11-16 – 11-22</span>
+      <span class="chip"><strong>全量测试</strong> 379 条通过</span>
+      <span class="chip"><strong>代码基线</strong> 4c69265</span>
+      <span class="chip"><strong>发布</strong> Gitee main</span>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <a class="btn" href="周报_2026-11-22.md">Markdown 版</a>
+    <button class="btn" id="printBtn" type="button">打印 / 导出 PDF</button>
+  </div>
+
+  <section class="kpis" aria-label="本周关键数字">
+    <div class="kpi accent">
+      <div class="label">本周主线</div>
+      <div class="value">2</div>
+      <div class="hint">指标变化日志 · 智能体数据接口</div>
+    </div>
+    <div class="kpi teal">
+      <div class="label">新增 CLI 命令组</div>
+      <div class="value">6</div>
+      <div class="hint">snapshot / dataset / run / evolve / report / agent</div>
+    </div>
+    <div class="kpi amber">
+      <div class="label">/agent/v1 路由</div>
+      <div class="value">24</div>
+      <div class="hint">快照、证据、提案、案例、报告</div>
+    </div>
+    <div class="kpi green">
+      <div class="label">新增测试</div>
+      <div class="value">50</div>
+      <div class="hint">快照 / 子集 / 提案 / 证据 / 契约 / HTTP</div>
+    </div>
+  </section>
+
+  <main>
+    <section class="section" aria-labelledby="done">
+      <h2 id="done">本周完成</h2>
+      <p class="lead">本周两条主线：<strong>指标变化日志</strong>（写入知识后指标到底变没变），以及<strong>智能体组的数据与接口交付</strong>。按评测侧职责边界，仅提供数据与接口；智能体的感知、规划、归因与起草由智能体组负责。</p>
+
+      <article class="item">
+        <h3><span class="num">01</span>指标变化日志</h3>
+        <p>新增 <code>eval/metrics/&lt;kb&gt;.jsonl</code>：每次 <code>bench run</code> 与同 <code>(kb, adapter, benchmark 名称+版本)</code> 的上一次 RUN 对比，记录指标差值、前后值/CI、窗口内的 <code>CHG</code> 变更事件，编号 <code>MCH-YYYYMMDD-NNNN</code>。</p>
+        <p>CLI <code>openkb-eval metrics</code> 可读；控制台新增「指标变化」视图（<code>/ui/api/metrics</code>），能看到每项指标 Δ、灯和写入事件。指标没变且窗口内没有写入时不记录，避免给智能体制造噪音；11 条单测覆盖时间窗、时区偏移、无基线、同分不写等边界。</p>
+      </article>
+
+      <article class="item">
+        <h3><span class="num">02</span>智能体组数据与接口</h3>
+        <p>交付 <code>SNAP-…</code> 指标快照（RUN/基线报告摊平，含 CI、灯、目标线、N/A 原因）、<code>CHG-…</code> 变更日志读取、<code>MCH-…</code> 指标变化、R2 周报、R5 <strong>归因证据包</strong>（只给指标变化 + changelog + 探针错误，不给根因结论）、数据集目录与子集派生、<code>run subset</code> 补测、提案/案例存储与人工审批留痕。</p>
+        <p>CLI 新增 <code>snapshot</code> / <code>dataset</code> / <code>run</code> / <code>evolve</code> / <code>report</code> / <code>agent</code> 六组命令；HTTP 新增 <code>/agent/v1</code> 共 24 条路由（manifest、Schema、快照/趋势、证据、变更日志、指标变化、数据集、RUN、提案、案例、报告），并提供 JSON Schema 与 <code>OPENKB_AGENT_TOKEN</code> 可选鉴权。</p>
+        <p>契约文档：<a href="智能体组接口契约.md"><code>docs/智能体组接口契约.md</code></a>。</p>
+      </article>
+
+      <article class="item">
+        <h3><span class="num">03</span>质量与清理</h3>
+        <p>全量测试 <strong>379 条通过</strong>；其中快照/子集/提案/证据/契约/HTTP 新增 50 条。</p>
+        <p>清理 7 份已完成使命或已被取代的文档（仓库迁移、一期设计基线、数据库表对照、自进化旧方案、智能体组旧交接、探针组旧对接、11-08 一次性迭代报告），更新 README 与 SUT 文档索引；交付说明标注当前测试数，历史数字保留为快照。代码已推 Gitee，最新提交 <code>4c69265</code>。</p>
+      </article>
+    </section>
+
+    <section class="section" aria-labelledby="artifacts">
+      <h2 id="artifacts">本周关键产物</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>产物</th><th>位置</th><th>用途</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>指标变化日志</td><td><code>eval/metrics/&lt;kb&gt;.jsonl</code></td><td>写入知识后的指标差值与窗口内变更事件</td></tr>
+            <tr><td>指标快照</td><td><code>eval/snapshots/&lt;kb&gt;.jsonl</code></td><td>智能体感知的只读指标时序</td></tr>
+            <tr><td>提案与案例</td><td><code>eval/proposals/</code>、<code>eval/cases/</code></td><td>提案存储、人工审批留痕、归因案例检索</td></tr>
+            <tr><td>接口契约</td><td><code>docs/智能体组接口契约.md</code></td><td>CLI、HTTP、JSON Schema 与数据口径</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="pending">
+      <h2 id="pending">未完成与顺延</h2>
+      <div class="callout">
+        <h3>本周未启动，顺延至下周</h3>
+        <p>上周排的 <strong>changelog 365 天轮转实测</strong> 与 <strong>3–5 个 SUT 多系统联测</strong> 本周未启动。本周优先处理指标变化日志与智能体接口交付，两项工作顺延到下周。</p>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="next">
+      <h2 id="next">下周目标（探针 / 适配器组）</h2>
+      <div class="roadmap">
+        <article class="goal">
+          <div class="top"><h3>P0 · 与智能体组真实数据联调</h3><span class="pill blue">P0</span></div>
+          <p>在 <code>wiki_zh</code> / <code>pub_zh_v1</code> 上跑 <code>snapshot export --runs-dir eval/runs</code>，让对方按 <code>agent manifest</code> 1.0 接入，读取 <code>/agent/v1/snapshots</code>、<code>/agent/v1/evidence</code>。</p>
+          <p class="accept"><b>验收：</b>对方能拿到带 <code>SNAP-</code> / <code>CHG-</code> 编号的证据包，N/A 指标原因可追溯。</p>
+        </article>
+
+        <article class="goal">
+          <div class="top"><h3>P1 · 跑通一次提案闭环</h3><span class="pill green">P1</span></div>
+          <p>对方提交 <code>proposal_input</code>，人工 <code>evolve approve</code>，复测后 <code>evolve verify</code>。</p>
+          <p class="accept"><b>验收：</b><code>applied.jsonl</code> 出现 <code>apply</code> + <code>verify</code> 两条记录，状态为 <code>verified</code> 或 <code>falsified</code>，<code>decisions.jsonl</code> 留痕完整。</p>
+        </article>
+
+        <article class="goal">
+          <div class="top"><h3>P1 · 指标变化日志实跑</h3><span class="pill green">P1</span></div>
+          <p>同一 <code>kb/adapter/benchmark</code> 连跑两轮 <code>bench run</code>，中间写一次库，确认 <code>MCH-…</code> 记录里的 <code>delta</code> 与 <code>writes</code> 对得上。</p>
+          <p class="accept"><b>验收：</b>控制台「指标变化」能看到该条。</p>
+        </article>
+
+        <article class="goal">
+          <div class="top"><h3>P2 · 补齐遗留</h3><span class="pill amber">P2</span></div>
+          <p>changelog 轮转实测、3–5 个 SUT 的适配器开销/墙钟对照表；顺便把 <code>docs/探针与适配器_交付说明.md</code> 里剩余的旧测试数字按当前 379 条校正。</p>
+          <p class="accept"><b>验收：</b>轮转后旧事件被清理；对照表给出适配器开销与总延迟。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="coord">
+      <h2 id="coord">协调项</h2>
+      <div class="callout">
+        <h3>代码托管</h3>
+        <p>Gitee 已推送；GitLab <code>origin</code> 仍返回 403，需要开通写权限或更换有权限的凭据。</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div>OpenKB-Eval · 探针 / 适配器组 · 2026-11-22</div>
+    <div class="right">以上以可复现命令和产物验收，不以口头结论为准。</div>
+  </footer>
+</div>
+
+<script>
+  document.getElementById('printBtn').addEventListener('click', function () {
+    window.print();
+  });
+</script>
+</body>
+</html>

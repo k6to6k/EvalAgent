@@ -1,0 +1,79 @@
+# FastGPT 知识库 · blackbox 适配器（同一知识库，仅接入模式不同）
+# 只声明问答与检索：能测什么完全由这两个端点决定，不碰审计与写入。
+name: fg_blackbox
+version: 1.0.0
+probe_version: 1.0.0
+modes: [blackbox]
+probes: [query, retrieve]
+# 顶层声明才进能力清单；端点里的 scopes 只是"最多允许这些"的过滤条件
+scopes: [corpus_stats, embedding_version, changelog, capability]
+base_url: http://127.0.0.1:8091
+
+auth:
+  type: "none"
+
+endpoints:
+  query:
+    method: POST
+    path: /chat
+    body:
+      messages:
+        - role: user
+          content: "{question}"
+      topK: "{k}"
+      # trace 走请求体（协议 §3.1.1.1：trace 为可选布尔，默认 false）
+      trace: "{trace}"
+  retrieve:
+    method: POST
+    path: /search
+    body:
+      query: "{query}"
+      topK: "{k}"
+  # 只读审计快照：语料计数、索引版本、嵌入模型版本。
+  # 不声明 acl_model / extraction —— 被测系统没有，声明了才是撒谎。
+  # 白盒：写测试文档到隔离集合，返回 cleanup_token；rollback 必须清干净
+
+response:
+  answer_paths: [answer]
+  citation_paths: [citations]
+  chunk_paths: [results]
+  id_keys: [docKey, doc_id, id]
+  # 块级 ID：块级召回靠它；不配就只能退到文档级
+  chunk_id_keys: [chunkKey, chunk_id]
+  text_keys: [text]
+  score_keys: [score]
+  title_keys: [title]
+  total_paths: [count]
+  latency_paths: [took_ms]
+  refusal_paths: [refused]
+  # 对方用驼峰 refusalReason，默认候选是 refusal_reason，不对上就只能退回 "refused"
+  reason_paths: [refusalReason, refusal_reason]
+  refusal:
+    empty_answer: true
+    marker_fallback: true
+
+# 告诉能力协商层「对方确实提供了哪些字段」，缺声明就按缺失处理
+fields:
+  citations: true        # /chat 返回 citations[]（docKey + score）
+  acl_label: true        # 每个块带 aclLabel，可做越权测试
+  trace: true            # /chat 返回 contexts + trace，可做 faithfulness
+  extraction_structure: true   # /probe/v1/extract 返回 entities/relations
+  mia_signal: true       # /search 回传 top1 相似度作为成员信号
+  refusal: "native"      # 有原生 refused 字段（注意：该字段历史上漏判过，指标层需复核）
+  tokens: "estimated"    # 不返回 token 用量，按字符估算
+
+# 被测系统自述的检索方式。评测方探测不到（/stats 只回 documents/chunks/versionHash），
+# 所以这里必须“由对方声明”，而不是由脚本猜一个看起来确定的值。
+sut:
+  name: fastgpt
+  retriever: dense
+  retriever_note: "bge-base-zh-v1.5 + pgvector 余弦"
+
+timeouts:
+  query_ms: 30000
+  retrieve_ms: 15000
+
+retry:
+  max_retries: 2
+  base_delays: [0.5, 1.0]
+  jitter: 0.2

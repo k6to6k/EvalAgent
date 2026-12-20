@@ -1,5 +1,0 @@
-# 预览/部署自包含依赖：先安装仓库根的 openkb-eval 本体，再安装管理端服务。
-# openkb-eval 不在 PyPI 发布，必须以 -e ../ 方式从本仓库安装。
--e ../
--e .
-python-multipart>=0.0.20

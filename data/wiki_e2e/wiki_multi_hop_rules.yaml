@@ -1,0 +1,53 @@
+# wiki_zh 本地联调规则：只用于真实探针/指标/共享库闭环的链路验证，不是正式劣化结论。
+# 依据：真实探针实测——同域召回 0.984（QA-D1, 192 题）、跨域召回 1.0（QA-D2, 40 题）、
+# 多跳召回 0.0952（QA-D3, 21 题，低于目标线 0.50）。
+# 多跳题库由块级 gold 反推 + 1/10 语料，命中率天然偏低；这里只验证「能触发、能归因、
+# 能提案、能审批、能撤销复测」的资源链路，不作为 wiki_zh 的质量评价。
+rules_version: "wiki-e2e-1.0"
+is_example: false
+rules:
+  - rule_id: WIKI-ID-RECALL-OK
+    rule_version: "1.1"
+    source: "wiki_zh / QA-D1 / recall_in_domain 实测 0.984（192 题，formal）。为在真实 --shared 通道上跑通五阶段闭环，阈值临时设 0.99（0.984<0.99 命中），仅本地链路联调，非正式劣化结论。"
+    applies_to:
+      metric_ids: [recall_in_domain]
+    window:
+      periods: 1
+    threshold:
+      type: below
+      value: 0.99
+    preconditions:
+      min_sample_size: 21
+      same_dataset_version: true
+    action: create_incident
+    enabled: true
+  - rule_id: WIKI-CD-RECALL-OK
+    rule_version: "1.0"
+    source: "wiki_zh / QA-D2 / recall_cross_domain 实测 1.0，仅链路联调，阈值设 0.90 不触发。"
+    applies_to:
+      metric_ids: [recall_cross_domain]
+    window:
+      periods: 1
+    threshold:
+      type: below
+      value: 0.90
+    preconditions:
+      min_sample_size: 21
+      same_dataset_version: true
+    action: create_incident
+    enabled: true
+  - rule_id: WIKI-MH-RECALL-BELOW
+    rule_version: "1.0"
+    source: "wiki_zh / QA-D3 / M1-03 recall@10 target >= 0.50；真实探针实测 0.0952，仅本地链路联调。"
+    applies_to:
+      metric_ids: [recall_multi_hop]
+    window:
+      periods: 1
+    threshold:
+      type: below
+      value: 0.50
+    preconditions:
+      min_sample_size: 21
+      same_dataset_version: true
+    action: create_incident
+    enabled: true

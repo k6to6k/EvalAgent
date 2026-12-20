@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenKB-Eval · 实时评测进度</title>
+<style>
+:root{
+  --bg:#070b14; --panel:#101a2c; --panel2:#152238; --line:#22324d;
+  --fg:#e9f0fb; --muted:#95a7bf; --dim:#667992;
+  --cyan:#4dd4ff; --green:#38d996; --amber:#ffc04d; --red:#ff7b8a;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; min-height:100vh; color:var(--fg);
+  font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  background:
+    radial-gradient(1000px 600px at 10% -10%, rgba(77,212,255,.12), transparent 55%),
+    radial-gradient(900px 600px at 95% 0%, rgba(108,155,255,.12), transparent 55%),
+    linear-gradient(180deg,var(--bg),#0b111e);
+}
+a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
+.mono{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace}
+.dim{color:var(--dim)} .muted{color:var(--muted)}
+header{display:flex;align-items:center;gap:14px;padding:18px 28px;border-bottom:1px solid var(--line);
+  background:rgba(8,14,25,.86);backdrop-filter:blur(12px);position:sticky;top:0;z-index:5}
+.brand{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:900;
+  color:#041019;background:linear-gradient(135deg,var(--cyan),#6b9bff)}
+header h1{font-size:15px;margin:0;font-weight:650}
+header .sub{font-size:11px;color:var(--dim)}
+header .spacer{flex:1}
+.badge{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:999px;
+  border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.badge .dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.badge.running{color:#a9e9ff;border-color:rgba(77,212,255,.4)}
+.badge.running .dot{background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:pulse 1.2s infinite}
+.badge.done{color:#a8f4d2;border-color:rgba(56,217,150,.4)}
+.badge.done .dot{background:var(--green)}
+.badge.failed{color:#ffb3be;border-color:rgba(255,123,138,.4)}
+.badge.failed .dot{background:var(--red)}
+@keyframes pulse{50%{opacity:.35}}
+main{max-width:1180px;margin:0 auto;padding:34px 28px 60px}
+.hero{background:linear-gradient(145deg,rgba(21,34,56,.96),rgba(12,21,37,.96));
+  border:1px solid var(--line);border-radius:20px;padding:28px 30px;box-shadow:0 24px 70px rgba(0,0,0,.35)}
+.eyebrow{font-size:11px;letter-spacing:.16em;color:var(--cyan);text-transform:uppercase;margin-bottom:12px}
+.metric-name{font-size:clamp(30px,4.6vw,58px);font-weight:760;letter-spacing:-.03em;line-height:1.08}
+.metric-code{font-size:14px;color:var(--muted);margin-top:6px}
+.facts{display:grid;grid-template-columns:2fr repeat(4,1fr);gap:12px;margin-top:24px}
+.fact{border:1px solid var(--line);border-radius:13px;padding:12px 14px;background:rgba(255,255,255,.02);min-width:0}
+.fact .k{font-size:10.5px;color:var(--dim);margin-bottom:4px}
+.fact .v{font-size:15px;font-weight:600;word-break:break-word}
+.progress-row{margin-top:20px}
+.progress-track{height:12px;border-radius:999px;background:#0b1424;border:1px solid var(--line);overflow:hidden}
+.progress-bar{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--cyan),var(--green));transition:width .25s ease}
+.progress-bar.indeterminate{width:35%;animation:indeterminate 1.2s infinite ease-in-out}
+@keyframes indeterminate{0%{margin-left:-35%}100%{margin-left:105%}}
+.progress-text{display:flex;justify-content:space-between;gap:12px;margin-top:7px;font-size:11.5px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+.stat{background:rgba(16,26,44,.7);border:1px solid var(--line);border-radius:13px;padding:13px 15px}
+.stat .k{font-size:10.5px;color:var(--dim)}
+.stat .v{font-size:19px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
+.section-title{font-size:13px;color:var(--muted);font-weight:650;margin:28px 0 10px}
+.table-wrap{border:1px solid var(--line);border-radius:14px;overflow:auto;background:rgba(10,18,32,.55)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid rgba(34,50,77,.6)}
+th{color:var(--dim);font-size:11px;font-weight:600;background:rgba(16,26,44,.7)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid var(--line);font-size:10.5px;color:var(--muted)}
+.tag.pass{color:var(--green);border-color:rgba(56,217,150,.4)}
+.tag.fail{color:var(--red);border-color:rgba(255,123,138,.4)}
+.idle{padding:28px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);text-align:center;line-height:2}
+pre{margin:10px 0 0;background:#050a12;border:1px solid var(--line);border-radius:11px;padding:12px 14px;
+  overflow:auto;color:#cfe3ff;font:12px/1.7 ui-monospace,Consolas,monospace;text-align:left;white-space:pre-wrap;word-break:break-word}
+.foot{margin-top:28px;color:var(--dim);font-size:11px}
+.warn{color:var(--amber)}
+@media(max-width:900px){
+  .facts{grid-template-columns:1fr 1fr}
+  .stats{grid-template-columns:1fr 1fr}
+  header{padding:14px 16px} main{padding:22px 16px 40px}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">OK</div>
+  <div><h1>OpenKB-Eval · 实时评测进度</h1><div class="sub">指标计算过程：当前指标 / 题库卷 / 阶段 / 进度</div></div>
+  <div class="spacer"></div>
+  <span id="badge" class="badge"><span class="dot"></span><span id="badgeText">连接中…</span></span>
+  <a href="/run" style="font-size:12px">选择档位 ↗</a>
+  <a href="/ui" style="font-size:12px">返回控制台 ↗</a>
+</header>
+<main>
+  <section class="hero">
+    <div class="eyebrow">当前计算</div>
+    <div class="metric-name" id="metricName">等待评测开始</div>
+    <div class="metric-code mono" id="metricCode">—</div>
+    <div class="facts">
+      <div class="fact"><div class="k">动用的题库</div><div class="v" id="dataset">—</div></div>
+      <div class="fact"><div class="k">阶段</div><div class="v" id="phase">—</div></div>
+      <div class="fact"><div class="k">当前进度</div><div class="v" id="cases">—</div></div>
+      <div class="fact"><div class="k">轨道</div><div class="v" id="track">—</div></div>
+      <div class="fact"><div class="k">档位</div><div class="v" id="tier">—</div></div>
+    </div>
+    <div class="progress-row">
+      <div class="progress-track"><div class="progress-bar" id="bar"></div></div>
+      <div class="progress-text"><span id="progressLeft">—</span><span id="progressRight">—</span></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">指标序号</div><div class="v" id="index">—</div></div>
+      <div class="stat"><div class="k">已用时</div><div class="v" id="elapsed">—</div></div>
+      <div class="stat"><div class="k">最近更新</div><div class="v" id="updated">—</div></div>
+      <div class="stat"><div class="k">运行 ID</div><div class="v mono" id="runId">—</div></div>
+    </div>
+    <div id="idleBox" class="idle" hidden>
+      还没有进行中的评测。启动一次评测后，这里会实时显示当前指标与题库卷：
+      <pre>C:\Python312\python.exe -u scripts\metrics_run_adapter.py --adapter fg_whitebox --qa eval/datasets/LOCAL-2026/qa.jsonl</pre>
+    </div>
+  </section>
+
+  <div class="section-title">已完成的指标（最近 12 项）</div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>指标</th><th class="num">值</th><th>状态</th><th>说明</th></tr></thead>
+      <tbody id="history"><tr><td colspan="4" class="dim">暂无</td></tr></tbody>
+    </table>
+  </div>
+  <div class="foot">
+    本页只读，轮询 <span class="mono">/ui/api/live</span>；评测脚本写入 <span class="mono">eval/live_progress.json</span>。
+    <span id="warn" class="warn"></span>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = v => (v === null || v === undefined) ? "—" : Number(v).toFixed(3);
+let last = null;
+function duration(seconds){
+  seconds = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(seconds / 60), s = seconds % 60;
+  return `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+}
+function setBadge(status){
+  const badge = $("badge");
+  badge.className = "badge " + (status || "");
+  $("badgeText").textContent = ({
+    starting: "准备中", running: "正在评测", done: "已完成", failed: "执行异常", idle: "空闲"
+  }[status] || "连接中…");
+}
+function render(d){
+  last = d;
+  const status = d.status || "idle";
+  setBadge(status);
+  const cur = d.current || {};
+  const hasCurrent = !!(cur.metric_id || cur.name);
+  $("idleBox").hidden = hasCurrent || status === "running";
+  if (!hasCurrent) {
+    $("metricName").textContent = status === "idle" ? "等待评测开始" : "准备中…";
+  } else {
+    $("metricName").textContent = cur.name || cur.metric_id;
+  }
+  $("metricCode").textContent = cur.metric_id || "—";
+  $("dataset").textContent = cur.dataset || "—";
+  $("phase").textContent = cur.phase || "—";
+  $("cases").textContent = (cur.completed_cases === null || cur.completed_cases === undefined)
+    ? "—" : `${cur.completed_cases}${cur.total_cases ? " / " + cur.total_cases : ""} 题`;
+  $("track").textContent = cur.track || "—";
+  $("tier").textContent = d.trigger_level
+    ? `${d.trigger_level}${d.formal ? " · 正式合同" : ""}${d.diagnostic_replay ? " · 诊断回放" : ""}`
+    : "全量";
+  $("index").textContent = cur.index ? `${cur.index}${cur.total ? " / " + cur.total : ""}` : "—";
+  const bar = $("bar");
+  if (cur.total_cases) {
+    const p = Math.max(0, Math.min(100, 100 * (cur.completed_cases || 0) / cur.total_cases));
+    bar.className = "progress-bar";
+    bar.style.width = p + "%";
+    $("progressRight").textContent = `${p.toFixed(0)}%`;
+  } else if (status === "running") {
+    bar.className = "progress-bar indeterminate";
+    bar.style.width = "";
+    $("progressRight").textContent = "未提供题级进度";
+  } else {
+    bar.className = "progress-bar";
+    bar.style.width = "0%";
+    $("progressRight").textContent = "—";
+  }
+  $("progressLeft").textContent = cur.metric_id ? `指标：${cur.metric_id}` : "—";
+  const started = d.started_ts || 0;
+  const end = d.finished_ts || (Date.now() / 1000);
+  $("elapsed").textContent = started ? duration(end - started) : "—";
+  $("updated").textContent = d.updated_at || "—";
+  $("runId").textContent = d.run_id || "—";
+  if (status === "done" && d.counts) {
+    $("progressLeft").textContent = `已完成：${d.counts.computed ?? "—"} / ${d.counts.total ?? "—"} 项出值`;
+  }
+  if (status === "failed") {
+    $("progressLeft").textContent = d.error || "评测执行异常";
+  }
+  const rows = (d.history || []).slice().reverse().map(h => `<tr>
+    <td><div>${esc(h.name || h.metric_id)}</div><div class="mono dim">${esc(h.metric_id)}</div></td>
+    <td class="num">${fmt(h.value)}</td>
+    <td><span class="tag ${h.status === "failed" ? "fail" : h.status === "na" ? "" : "pass"}">${esc(h.status || "—")}</span></td>
+    <td class="dim">${esc(h.reason || "")}</td>
+  </tr>`).join("");
+  $("history").innerHTML = rows || '<tr><td colspan="4" class="dim">暂无</td></tr>';
+  const now = Date.now() / 1000;
+  const stale = status === "running" && d.updated_ts && (now - d.updated_ts > 20);
+  $("warn").textContent = stale ? "　状态超过 20 秒未更新，可能评测已中断。" : "";
+}
+async function refresh(){
+  try {
+    const r = await fetch("/ui/api/live", {cache: "no-store"});
+    if (!r.ok) throw new Error(r.statusText);
+    render(await r.json());
+  } catch (e) {
+    $("badgeText").textContent = "连接失败";
+    $("badge").className = "badge failed";
+  }
+}
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

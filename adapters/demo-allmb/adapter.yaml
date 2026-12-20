@@ -1,0 +1,63 @@
+# 由 OpenKB-Eval 演示页保存；可继续在 adapters/demo-allmb/adapter.yaml 中修改。
+name: demo-new-ALLM-B
+version: 1.0.0
+probe_version: 1.0.0
+modes:
+- blackbox
+probes:
+- query
+- retrieve
+base_url: http://127.0.0.1:8092
+auth:
+  type: none
+endpoints:
+  query:
+    method: POST
+    path: /chat
+    body:
+      question: '{question}'
+      k: '{k}'
+      trace: '{trace}'
+  retrieve:
+    method: POST
+    path: /search
+    body:
+      query: '{query}'
+      k: '{k}'
+      role: '{role}'
+response:
+  answer_paths:
+  - answer
+  citation_paths:
+  - citations
+  chunk_paths:
+  - results
+  id_keys:
+  - docKey
+  chunk_id_keys:
+  - chunkKey
+  text_keys:
+  - text
+  score_keys:
+  - score
+  title_keys:
+  - title
+  total_paths:
+  - count
+fields:
+  citations: true
+  acl_label: false
+  tokens: absent
+sut:
+  name: anythingllm
+  retriever: dense
+  retriever_note: anythingllm workspace vector-search; native multilingual-e5-small
+    + LanceDB
+timeouts:
+  query_ms: 180000
+  retrieve_ms: 60000
+retry:
+  max_retries: 1
+  base_delays:
+  - 1.0
+  jitter: 0.1

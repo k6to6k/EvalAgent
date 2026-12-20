@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenKB-Eval · 添加适配器</title>
+<style>
+:root{
+  --bg:#070b14; --panel:#101a2c; --panel2:#152238; --line:#22324d;
+  --fg:#e9f0fb; --muted:#95a7bf; --dim:#667992;
+  --cyan:#4dd4ff; --blue:#6b9bff; --green:#38d996; --amber:#ffc04d; --red:#ff7b8a;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; min-height:100vh; color:var(--fg);
+  font:14px/1.65 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  background:
+    radial-gradient(1000px 600px at 10% -10%, rgba(77,212,255,.11), transparent 55%),
+    radial-gradient(900px 600px at 95% 0%, rgba(108,155,255,.12), transparent 55%),
+    linear-gradient(180deg,var(--bg),#0b111e);
+}
+a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
+.mono{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace}
+.muted{color:var(--muted)} .dim{color:var(--dim)}
+header{display:flex;align-items:center;gap:14px;padding:15px 26px;border-bottom:1px solid var(--line);
+  background:rgba(8,14,25,.88);backdrop-filter:blur(12px);position:sticky;top:0;z-index:10}
+.brand{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font-weight:900;
+  color:#041019;background:linear-gradient(135deg,var(--cyan),#6b9bff)}
+header h1{font-size:14px;margin:0;font-weight:650}
+header .sub{font-size:11px;color:var(--dim)}
+header .spacer{flex:1}
+.nav{display:flex;gap:6px;flex-wrap:wrap}
+.nav a{padding:5px 10px;border-radius:999px;border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.nav a:hover{border-color:var(--line);color:var(--fg)}
+.nav a.on{color:#06131c;background:linear-gradient(135deg,var(--cyan),var(--blue));border-color:transparent;font-weight:700}
+main{max-width:1380px;margin:0 auto;padding:28px 26px 60px}
+.intro p{margin:6px 0 0;color:var(--muted);max-width:1000px}
+h2{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+.layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:16px;margin-top:18px;align-items:start}
+.panel{background:linear-gradient(145deg,rgba(21,34,56,.96),rgba(12,21,37,.96));
+  border:1px solid var(--line);border-radius:16px;padding:18px 20px;
+  box-shadow:0 18px 55px rgba(0,0,0,.28)}
+.field{display:flex;flex-direction:column;gap:5px;margin-bottom:11px;min-width:0}
+.field label{font-size:11px;color:var(--dim);letter-spacing:.03em}
+input,select,textarea{
+  background:rgba(6,12,23,.82);border:1px solid var(--line);color:var(--fg);border-radius:9px;
+  padding:8px 10px;font:inherit;font-size:12.5px;outline:none;width:100%;
+}
+input:focus,select:focus,textarea:focus{border-color:var(--cyan)}
+select{color-scheme:dark}
+textarea{min-height:390px;resize:vertical;font:11.5px/1.65 ui-monospace,Consolas,"Cascadia Mono",monospace;
+  white-space:pre;overflow:auto;tab-size:2}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.hint{font-size:11px;color:var(--dim);line-height:1.75;margin-top:6px}
+.btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button{
+  border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--fg);
+  border-radius:10px;padding:8px 12px;font:inherit;font-size:12.5px;cursor:pointer;
+}
+button:hover{border-color:var(--cyan)}
+button.primary{color:#06131c;background:linear-gradient(135deg,var(--cyan),var(--blue));border-color:transparent;font-weight:750}
+button:disabled{opacity:.35;cursor:not-allowed}
+.check{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;margin:2px 0 4px}
+.check input{width:auto;accent-color:var(--green)}
+.status{margin-top:10px;font-size:12px;color:var(--muted);min-height:20px}
+.status.err{color:var(--red)} .status.ok{color:var(--green)}
+.result-box{margin-top:14px;display:flex;flex-direction:column;gap:12px}
+.result{background:rgba(16,26,44,.8);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.result.pass{border-color:rgba(56,217,150,.35)} .result.fail{border-color:rgba(255,123,138,.45)}
+.result h3{font-size:14px;margin:0 0 6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-weight:400}
+.badge.pass{color:var(--green);border-color:rgba(56,217,150,.4)}
+.badge.fail{color:var(--red);border-color:rgba(255,123,138,.4)}
+pre{margin:9px 0 0;background:#050a12;border:1px solid var(--line);border-radius:10px;
+  padding:12px 13px;overflow:auto;color:#cfe3ff;font:11.5px/1.7 ui-monospace,Consolas,"Cascadia Mono",monospace;
+  white-space:pre-wrap;word-break:break-word;max-height:360px}
+.summary{font-size:12px;color:var(--muted);line-height:1.8}
+.summary b{color:var(--fg)}
+.kv{display:grid;grid-template-columns:110px 1fr;gap:4px 12px;margin:8px 0}
+.kv .k{color:var(--dim);font-size:11px}
+.kv .v{font-size:12px;word-break:break-word}
+.steps{font-size:12px;color:var(--muted);line-height:1.9}
+.steps b{color:var(--fg)}
+.linkbox{margin-top:10px;padding:10px 12px;border:1px solid rgba(77,212,255,.3);
+  border-radius:11px;background:rgba(77,212,255,.05);font-size:12px;line-height:1.8}
+@media(max-width:1050px){ .layout{grid-template-columns:1fr} header{flex-wrap:wrap;padding:12px 16px} main{padding:20px 16px 40px} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">OK</div>
+  <div><h1>OpenKB-Eval · 添加适配器</h1><div class="sub">改配置 → 测试连接 → 保存并注册 → 马上可用</div></div>
+  <div class="spacer"></div>
+  <nav class="nav">
+    <a href="/ui">控制台</a>
+    <a href="/demo/probes">探针演示</a>
+    <a class="on" href="/demo/adapter">添加适配器</a>
+    <a href="/live">实时进度</a>
+  </nav>
+</header>
+<main>
+  <section class="intro">
+    <h2>新增适配器</h2>
+    <p>复制一份模板，改 <b>base_url / endpoints / response / fields</b> 四块；先在页面测试能否真的连上知识库，再保存并注册。注册后即可用 <span class="mono">--adapter &lt;name&gt;</span> 或演示页直接调用。</p>
+  </section>
+
+  <div class="layout">
+    <section class="panel">
+      <div class="row">
+        <div class="field">
+          <label>示例 / 模板</label>
+          <select id="example"></select>
+        </div>
+        <div class="field">
+          <label>测试问题（连接测试用）</label>
+          <input id="question" value="研究生网上评教的系统网址是什么？">
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label>目录 ID（写入 adapters/&lt;slug&gt;/adapter.yaml）</label>
+          <input id="slug" value="demo-new" spellcheck="false">
+        </div>
+        <div class="field">
+          <label>适配器名称（--adapter 用的 name）</label>
+          <input id="name" value="demo_new" spellcheck="false">
+        </div>
+      </div>
+      <label class="check"><input type="checkbox" id="overwrite"> 如果目录已存在，覆盖其 adapter.yaml（仅演示环境用）</label>
+      <div class="field">
+        <label>adapter.yaml（可直接编辑）</label>
+        <textarea id="yaml" spellcheck="false"></textarea>
+      </div>
+      <div class="btn-row">
+        <button id="test">测试连接（不保存）</button>
+        <button id="save" class="primary">保存并注册（先自动测试）</button>
+        <button id="reload">重新载入示例</button>
+      </div>
+      <div class="status" id="status">准备中…</div>
+      <div class="hint">
+        凭据只写环境变量名（如 <span class="mono">token_env: MY_KB_KEY</span>），不要把密钥写进 YAML。
+        保存/测试时以「适配器名称」覆盖 YAML 中的 <span class="mono">name</span>；YAML 里其余字段原样写入。
+      </div>
+    </section>
+
+    <section class="panel">
+      <h3 style="margin:0 0 8px;font-size:15px">接入步骤</h3>
+      <div class="steps">
+        <b>1.</b> 选择模板，或直接使用 demo_kb 示例。<br>
+        <b>2.</b> 改 YAML 里的 <span class="mono">base_url</span> 与 <span class="mono">endpoints</span>（请求怎么发）、<span class="mono">response</span>（响应字段怎么解）、<span class="mono">fields</span>（哪些能力真实存在）。<br>
+        <b>3.</b> 点「测试连接」：页面会真发一次 query 和/或 retrieve。<br>
+        <b>4.</b> 点「保存并注册」：先自动测试，通过后写入适配器目录并登记到本地注册表。<br>
+        <b>5.</b> 打开<a href="/demo/probes">探针演示页</a>选择新适配器，继续验证四类探针。
+      </div>
+      <div class="result-box" id="results"></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let examples = [];
+let busy = false;
+
+function setStatus(text, cls = ""){ $("status").className = "status " + cls; $("status").textContent = text; }
+async function apiPost(path, body){
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const msg = data && (data.detail || data.error) ? (data.detail || data.error) : `${r.status} ${r.statusText}`;
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  return data;
+}
+function syncName(){
+  const name = $("name").value.trim();
+  if (!name) return;
+  const text = $("yaml").value;
+  if (/^name:\s*.*$/m.test(text)) {
+    $("yaml").value = text.replace(/^name:\s*.*$/m, "name: " + name);
+  } else {
+    $("yaml").value = text.replace(/\n*$/, "\n") + "name: " + name + "\n";
+  }
+}
+function loadExample(){
+  const ex = examples.find(x => x.key === $("example").value) || examples[0];
+  if (!ex) { setStatus("没有可用示例", "err"); return; }
+  $("yaml").value = ex.yaml_text;
+  syncName();
+  setStatus("已载入：" + ex.label);
+}
+function renderResult(title, ok, bodyHtml, json){
+  const el = document.createElement("div");
+  el.className = "result " + (ok ? "pass" : "fail");
+  el.innerHTML = `<h3>${esc(title)} <span class="badge ${ok ? "pass" : "fail"}">${ok ? "成功" : "失败"}</span></h3>
+    ${bodyHtml || ""}${json ? `<pre>${esc(JSON.stringify(json, null, 2))}</pre>` : ""}`;
+  $("results").prepend(el);
+}
+function renderTest(data, ms){
+  const ok = !!data.ok;
+  const q = data.query || {}, r = data.retrieve || {};
+  let html = `<div class="summary">
+    适配器 <b class="mono">${esc(data.name || "—")}</b> · probes <b class="mono">${esc((data.probes || []).join(" / "))}</b> · modes <b>${esc((data.modes || []).join(" / "))}</b> · ${ms} ms<br>
+    ${data.query ? `query：refusal=<b>${esc(q.refusal)}</b> · citations=<b>${esc(q.citations_count)}</b> · trace_id=<b class="mono">${esc(q.trace_id || "—")}</b><br>答案：${esc((q.answer || "").slice(0, 220))}<br>` : ""}
+    ${data.retrieve ? `retrieve：<b>${esc(r.count)}</b> 条${(r.chunks || []).slice(0, 3).map(c => `<br>· ${esc(c.doc_id)} <span class="dim">score=${esc(c.score)}</span> ${esc((c.text || "").slice(0, 90))}`).join("")}<br>` : ""}
+    ${data.errors && Object.keys(data.errors).length ? `<span style="color:var(--red)">错误：${esc(JSON.stringify(data.errors))}</span>` : ""}
+  </div>`;
+  renderResult("连接测试", ok, html, data);
+  return ok;
+}
+function renderSave(data){
+  const sig = data.slug || "";
+  const link = sig ? `<div class="linkbox">新适配器已可用：
+      <a href="/demo/probes?slug=${encodeURIComponent(sig)}" target="_blank" rel="noreferrer">去探针演示页验证 ↗</a>
+      <br><span class="mono">python scripts/metrics_run_adapter.py --adapter ${esc(data.name || "")} --qa eval/datasets/LOCAL-2026/qa.jsonl</span>
+    </div>` : "";
+  const html = `<div class="kv">
+      <div class="k">适配器名称</div><div class="v mono">${esc(data.name || "—")}</div>
+      <div class="k">目录</div><div class="v mono">${esc(sig || "—")}</div>
+      <div class="k">配置文件</div><div class="v mono">${esc(data.config_path || "—")}</div>
+      <div class="k">注册表</div><div class="v">${data.registered ? "已登记，可按名字使用" : "未登记"}</div>
+    </div>${link}`;
+  renderResult("保存并注册", !!data.ok, html, data);
+}
+async function payload(){
+  const name = $("name").value.trim();
+  syncName();
+  return {
+    name: name,
+    slug: $("slug").value.trim(),
+    yaml_text: $("yaml").value,
+    question: $("question").value.trim(),
+  };
+}
+async function testConnection(){
+  const p = await payload();
+  const t0 = performance.now();
+  const data = await apiPost("/ui/api/demo/adapter/test", p);
+  return {data, ms: Math.round(performance.now() - t0)};
+}
+async function onTest(){
+  if (busy) return;
+  busy = true; $("test").disabled = $("save").disabled = true;
+  setStatus("正在测试连接…");
+  try {
+    const {data, ms} = await testConnection();
+    renderTest(data, ms);
+    setStatus(data.ok ? "连接测试通过" : "连接测试失败：" + (data.error || Object.keys(data.errors || {}).join("/")), data.ok ? "ok" : "err");
+  } catch (e) {
+    renderResult("连接测试", false, `<div class="summary">${esc(e.message)}</div>`);
+    setStatus("连接测试失败：" + e.message, "err");
+  } finally {
+    busy = false; $("test").disabled = $("save").disabled = false;
+  }
+}
+async function onSave(){
+  if (busy) return;
+  const p = await payload();
+  if (!p.slug) { setStatus("请填写目录 ID", "err"); return; }
+  busy = true; $("test").disabled = $("save").disabled = true;
+  try {
+    setStatus("先自动测试连接…");
+    const {data: test, ms} = await testConnection();
+    renderTest(test, ms);
+    if (!test.ok) {
+      setStatus("连接测试未通过，未保存：" + (test.error || Object.keys(test.errors || {}).join("/")), "err");
+      return;
+    }
+    setStatus("测试通过，正在保存并注册…");
+    const saved = await apiPost("/ui/api/demo/adapter/save", {
+      slug: p.slug, name: p.name, yaml_text: p.yaml_text,
+      overwrite: $("overwrite").checked,
+    });
+    renderSave(saved);
+    setStatus("已保存并注册：" + saved.name + "（可用 --adapter " + saved.name + "）", "ok");
+  } catch (e) {
+    renderResult("保存并注册", false, `<div class="summary">${esc(e.message)}</div>`);
+    setStatus("保存失败：" + e.message, "err");
+  } finally {
+    busy = false; $("test").disabled = $("save").disabled = false;
+  }
+}
+async function loadExamples(){
+  try {
+    const r = await fetch("/ui/api/demo/adapter/examples", {cache: "no-store"});
+    const data = await r.json();
+    examples = data.items || [];
+    $("example").innerHTML = examples.map(x => `<option value="${esc(x.key)}">${esc(x.label)}</option>`).join("");
+    loadExample();
+  } catch (e) {
+    setStatus("加载示例失败：" + e.message, "err");
+  }
+}
+$("example").addEventListener("change", loadExample);
+$("reload").addEventListener("click", loadExample);
+$("name").addEventListener("input", syncName);
+$("test").addEventListener("click", onTest);
+$("save").addEventListener("click", onSave);
+loadExamples();
+</script>
+</body>
+</html>

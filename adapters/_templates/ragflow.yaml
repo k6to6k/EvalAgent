@@ -1,0 +1,51 @@
+# RAGFlow 适配器
+#
+# 用法：
+#   mkdir adapters/my-ragflow
+#   cp adapters/_templates/ragflow.yaml adapters/my-ragflow/adapter.yaml
+#   把下面 2~3 个 REPLACE_ 项改成真实值，然后：
+#   python -m openkb_eval capability --adapter httpjson --config adapters/my-ragflow/adapter.yaml
+#   python -m openkb_eval retrieve   --adapter httpjson --config adapters/my-ragflow/adapter.yaml \
+#       --query "你的问题" --k 5
+#
+# 需要准备：① API Key（RAGFlow → 设置 → API）；② 知识库 ID（前端的 kb_id）。
+
+name: ragflow
+version: 1.0.0
+probe_version: 1.0.0
+modes: [blackbox]
+probes: [retrieve]
+base_url: "REPLACE_BASE_URL"          # 默认 http://your-host:9380
+
+auth:
+  type: bearer
+  token_env: RAGFLOW_API_KEY
+
+endpoints:
+  retrieve:
+    method: POST
+    path: /api/v1/retrieval
+    body:
+      question: "{query}"
+      dataset_ids:
+        - "REPLACE_DATASET_ID"
+      top_k: "{k}"
+      similarity_threshold: 0.2
+      vector_similarity_weight: 0.3
+
+response:
+  # 响应是 {code, data: {chunks: [...], total}}，data 外壳会被自动拆掉，
+  # 两种写法都行：chunks 或 data.chunks
+  chunk_paths: [chunks, data.chunks]
+  id_keys: [document_id, doc_id]
+  chunk_id_keys: [id, chunk_id]
+  text_keys: [content, content_with_weight]
+  score_keys: [similarity, score]
+  title_keys: [document_keyword, doc_name]
+  total_paths: [total, data.total]
+
+fields:
+  citations: true
+  acl_label: false
+  refusal: "absent"
+  tokens: "absent"

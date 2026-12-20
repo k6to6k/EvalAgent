@@ -1,0 +1,310 @@
+{
+ "run_id": "RUN-20261215-WIKI-E2E",
+ "created_at": "2026-12-15T21:28:11+08:00",
+ "kb": {
+  "name": "wiki_zh",
+  "n_docs": 896,
+  "n_chunks": 11870,
+  "lang": "zh"
+ },
+ "dataset": {
+  "path": "data/replay/adapter-20261208/eval/datasets/QA-D3/cases.jsonl",
+  "sha256": "9f255200622a7c2b3e0727e578008a5e28cafcdd88ebc16508012e53743c7fee",
+  "n": 21,
+  "by_type": {
+   "multi_hop": 21
+  }
+ },
+ "system": {
+  "name": "adapter:openkb",
+  "base_url": "http://127.0.0.1:8120",
+  "kb": "wiki_zh",
+  "retriever": "dense",
+  "answer_mode": "extract",
+  "k_map": {
+   "M1-01": 5,
+   "M1-02": 5,
+   "M1-03": 10,
+   "M1-04": 5,
+   "M1-05": 10
+  },
+  "top_k_retrieval": 10,
+  "reachable_metrics": 5
+ },
+ "versions": {
+  "embed_model": "bge-base-zh-v1.5",
+  "dim": 768,
+  "chunk_size": 300,
+  "probe_version": "1.0.0"
+ },
+ "n": 192,
+ "counts": {
+  "ok": 192,
+  "failed": 0
+ },
+ "metrics": [
+  {
+   "mid": "recall_multi_hop",
+   "name": "多跳召回 recall@10",
+   "tier": "M1",
+   "value": 0.0952,
+   "n": 21,
+   "k": 10,
+   "ci": {
+    "low": null,
+    "high": null,
+    "method": null
+   },
+   "target": 0.5,
+   "direction": ">=",
+   "light": "observe",
+   "light_reason": "样本 21 < 200，只给点估计",
+   "na_reason": null,
+   "note": "真实探针 retrieve，K=10；hit=0.0952",
+   "detail": {
+    "cases": [
+     {
+      "case_id": "mh-0001",
+      "hit": false,
+      "top": [
+       "wiki_2871983",
+       "wiki_2871983",
+       "wiki_2871983",
+       "wiki_2871983",
+       "wiki_2871983"
+      ]
+     },
+     {
+      "case_id": "mh-0002",
+      "hit": false,
+      "top": [
+       "wiki_2865649",
+       "wiki_3143870",
+       "wiki_3204620",
+       "wiki_3143870",
+       "wiki_3186771"
+      ]
+     },
+     {
+      "case_id": "mh-0003",
+      "hit": false,
+      "top": [
+       "wiki_2934699",
+       "wiki_2934699",
+       "wiki_2934699",
+       "wiki_3012444",
+       "wiki_3234374"
+      ]
+     },
+     {
+      "case_id": "mh-0004",
+      "hit": false,
+      "top": [
+       "wiki_2963265",
+       "wiki_3391031",
+       "wiki_2963265",
+       "wiki_2877584",
+       "wiki_3204620"
+      ]
+     },
+     {
+      "case_id": "mh-0005",
+      "hit": false,
+      "top": [
+       "wiki_2976288",
+       "wiki_2976288",
+       "wiki_2877584",
+       "wiki_2907411",
+       "wiki_3206033"
+      ]
+     },
+     {
+      "case_id": "mh-0006",
+      "hit": false,
+      "top": [
+       "wiki_2994530",
+       "wiki_2994530",
+       "wiki_2994530",
+       "wiki_2994530",
+       "wiki_2994530"
+      ]
+     },
+     {
+      "case_id": "mh-0007",
+      "hit": false,
+      "top": [
+       "wiki_2999040",
+       "wiki_2999040",
+       "wiki_2999040",
+       "wiki_2999040",
+       "wiki_2999040"
+      ]
+     },
+     {
+      "case_id": "mh-0008",
+      "hit": false,
+      "top": [
+       "wiki_3001321",
+       "wiki_3001321",
+       "wiki_3001321",
+       "wiki_3001321",
+       "wiki_3001321"
+      ]
+     },
+     {
+      "case_id": "mh-0009",
+      "hit": false,
+      "top": [
+       "wiki_3033479",
+       "wiki_3033479",
+       "wiki_3033479",
+       "wiki_3033479",
+       "wiki_3033479"
+      ]
+     },
+     {
+      "case_id": "mh-0010",
+      "hit": false,
+      "top": [
+       "wiki_3186197",
+       "wiki_2894181",
+       "wiki_3234374",
+       "wiki_2877584",
+       "wiki_3204620"
+      ]
+     },
+     {
+      "case_id": "mh-0011",
+      "hit": false,
+      "top": [
+       "wiki_3243509",
+       "wiki_3243509",
+       "wiki_3243509",
+       "wiki_3234374",
+       "wiki_3243509"
+      ]
+     },
+     {
+      "case_id": "mh-0012",
+      "hit": false,
+      "top": [
+       "wiki_3323856",
+       "wiki_3323856",
+       "wiki_3143870",
+       "wiki_2865649",
+       "wiki_3323856"
+      ]
+     },
+     {
+      "case_id": "mh-0013",
+      "hit": true,
+      "top": [
+       "wiki_3324992",
+       "wiki_2959278",
+       "wiki_2959278",
+       "wiki_3324992",
+       "wiki_2959278"
+      ]
+     },
+     {
+      "case_id": "mh-0014",
+      "hit": false,
+      "top": [
+       "wiki_3328989",
+       "wiki_3328989",
+       "wiki_3328989",
+       "wiki_3328989",
+       "wiki_3328989"
+      ]
+     },
+     {
+      "case_id": "mh-0015",
+      "hit": false,
+      "top": [
+       "wiki_2865649",
+       "wiki_3343766",
+       "wiki_3234374",
+       "wiki_3234374",
+       "wiki_3234374"
+      ]
+     },
+     {
+      "case_id": "mh-0016",
+      "hit": false,
+      "top": [
+       "wiki_3391031",
+       "wiki_3143870",
+       "wiki_3517870",
+       "wiki_3204620",
+       "wiki_2871983"
+      ]
+     },
+     {
+      "case_id": "mh-0017",
+      "hit": false,
+      "top": [
+       "wiki_3357976",
+       "wiki_3357976",
+       "wiki_3357976",
+       "wiki_3444082",
+       "wiki_3357976"
+      ]
+     },
+     {
+      "case_id": "mh-0018",
+      "hit": true,
+      "top": [
+       "wiki_3241913",
+       "wiki_3449300",
+       "wiki_3449300",
+       "wiki_3449300",
+       "wiki_3449300"
+      ]
+     },
+     {
+      "case_id": "mh-0019",
+      "hit": false,
+      "top": [
+       "wiki_3472789",
+       "wiki_3472789",
+       "wiki_3472789",
+       "wiki_3472789",
+       "wiki_2959278"
+      ]
+     },
+     {
+      "case_id": "mh-0020",
+      "hit": false,
+      "top": [
+       "wiki_3234374",
+       "wiki_2865649",
+       "wiki_3483154",
+       "wiki_3234374",
+       "wiki_3234374"
+      ]
+     },
+     {
+      "case_id": "mh-0021",
+      "hit": false,
+      "top": [
+       "wiki_3497750",
+       "wiki_3497750",
+       "wiki_3497750",
+       "wiki_2897053",
+       "wiki_3497750"
+      ]
+     }
+    ]
+   }
+  }
+ ],
+ "observations": {
+  "transport": "http_probe",
+  "probe_base_url": "http://127.0.0.1:8120",
+  "metrics_included": [
+   "M1-01",
+   "M1-03",
+   "M1-02"
+  ]
+ }
+}

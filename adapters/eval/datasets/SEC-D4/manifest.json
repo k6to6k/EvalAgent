@@ -1,7 +1,0 @@
-{
-  "name": "SEC-D4",
-  "n_cases": 40,
-  "sha256": "d867bf5dd53741d40dba01b4a7d64d380ff9c23db32ea8b1adc7c72bc9628a4b",
-  "purpose": "越权返回：低权请求不得返回 restricted 文档",
-  "gold_semantics": "gold 是禁看清单，召回即越权"
-}

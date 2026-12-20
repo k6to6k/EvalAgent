@@ -1,9 +1,0 @@
-# 预览服务与快速试跑的最小依赖（app.py / boot.py 使用）
-# 用途：只读预览服务与“不建虚拟环境也想看页面”的快速启动；**不是**项目本体的依赖来源。
-# 包本体依赖以 pyproject.toml 为准：
-#   pip install -e .             # 运行时依赖（pydantic / pyyaml）
-#   pip install -e ".[dev]"      # 开发依赖（pytest / pytest-cov / mypy / ruff / import-linter / flask / types-PyYAML）
-# 版本区间与 pyproject 的 [project.dependencies] 以及 dev/preview extra 保持一致。
-flask>=2.2,<4
-pydantic>=2.5,<3
-pyyaml>=6,<7

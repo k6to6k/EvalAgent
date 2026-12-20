@@ -1,0 +1,45 @@
+# AnythingLLM 适配器
+#
+# 用法：
+#   mkdir adapters/my-anythingllm
+#   cp adapters/_templates/anythingllm.yaml adapters/my-anythingllm/adapter.yaml
+#   把下面 2~3 个 REPLACE_ 项改成真实值，然后：
+#   python -m openkb_eval capability --adapter httpjson --config adapters/my-anythingllm/adapter.yaml
+#   python -m openkb_eval retrieve   --adapter httpjson --config adapters/my-anythingllm/adapter.yaml \
+#       --query "你的问题" --k 5
+#
+# 需要准备：① API Key（设置 → 安全 → API 密钥）；② workspace 的 slug。
+
+name: anythingllm
+version: 1.0.0
+probe_version: 1.0.0
+modes: [blackbox]
+probes: [retrieve]
+base_url: "REPLACE_BASE_URL"          # 通常 http://your-host:3001
+
+auth:
+  type: bearer
+  token_env: ANYTHINGLLM_API_KEY
+
+endpoints:
+  retrieve:
+    method: POST
+    path: /api/v1/workspace/REPLACE_WORKSPACE_SLUG/search
+    body:
+      query: "{query}"
+      topN: "{k}"
+      similarityThreshold: 0.0
+
+response:
+  chunk_paths: [results]
+  id_keys: [metadata.documentId, metadata.id, id]
+  chunk_id_keys: [id]
+  text_keys: [text, content]
+  score_keys: [score, similarity]
+  title_keys: [metadata.title, title]
+
+fields:
+  citations: false
+  acl_label: false
+  refusal: "absent"
+  tokens: "absent"

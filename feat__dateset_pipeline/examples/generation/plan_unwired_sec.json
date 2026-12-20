@@ -1,5 +1,0 @@
-{
-  "plan_id": "PLAN-DEMO-003",
-  "targets": {"SEC-D1": "qa"},
-  "delivery_targets": {"SEC-D1": 1}
-}

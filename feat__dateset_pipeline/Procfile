@@ -1,2 +1,0 @@
-# 仅部署数据集管理端；不要启动 S4 backend / worker / frontend。
-web: python web.py

@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>评测看板 · OpenKB-Eval</title>
+<style>
+:root{
+  --bg:#F7F8FA;--surface:#FFFFFF;--border:#E4E7EC;--border-2:#EEF0F3;
+  --text:#182230;--text-2:#475467;--text-3:#667085;
+  --primary:#165DFF;--primary-dk:#0E42D2;--primary-bg:#EAF0FF;
+  --green:#16a34a;--green-tx:#15803d;--green-bg:#E9F6EE;
+  --amber:#d97706;--amber-tx:#b45309;--amber-bg:#FBF2E3;
+  --red:#dc2626;--red-tx:#b91c1c;--red-bg:#FDEDED;
+  --gray:#98A2B3;--gray-bg:#F2F4F7;
+  --shadow-card:0 1px 2px rgba(16,24,40,.05);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+.num{font-variant-numeric:tabular-nums}
+
+/* ===== 布局 ===== */
+.shell{display:flex;min-height:100vh;min-width:1180px}
+.sidebar{width:212px;flex-shrink:0;background:#1D2838;color:#CBD5E1;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;transition:width .18s}
+.sidebar.collapsed{width:64px}
+.sidebar.collapsed .brand-text,.sidebar.collapsed .nav-item span:not(.nav-badge),.sidebar.collapsed .nav-group,.sidebar.collapsed .sidebar-foot{display:none}
+.sidebar.collapsed .nav-item{justify-content:center;padding:8px 0}
+.sidebar.collapsed .nav-badge{display:none}
+.sidebar.collapsed .brand{justify-content:space-between;padding:15px 5px 13px}
+.side-toggle{width:22px;height:22px;border-radius:5px;background:transparent;border:1px solid rgba(255,255,255,.16);color:#8FA0B7;font-size:12px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0;flex-shrink:0;margin-left:auto}
+.side-toggle:hover{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3)}
+.brand{display:flex;align-items:center;gap:9px;padding:15px 14px 13px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand-mark{width:30px;height:30px;border-radius:6px;background:#165DFF;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand-name{font-size:14px;font-weight:600;color:#fff;letter-spacing:.2px}
+.brand-sub{font-size:12px;color:#8FA0B7;margin-top:1px}
+.nav{flex:1;padding:10px 10px;overflow-y:auto}
+.nav-group{font-size:12px;color:#74869F;padding:12px 8px 5px;letter-spacing:.4px}
+.nav-item{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:6px;color:#C2CEDD;font-size:13px;margin-bottom:2px}
+.nav-item svg{flex-shrink:0;opacity:.85}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav-item.active{background:#165DFF;color:#fff}
+.nav-item.active svg{opacity:1}
+.nav-badge{margin-left:auto;background:#dc2626;color:#fff;font-size:12px;border-radius:8px;padding:0 6px;line-height:16px}
+.sidebar-foot{padding:11px 14px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#74869F}
+.sidebar-foot .env{color:#9DB2CC}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 22px;height:54px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+.page-title{font-size:16px;font-weight:600}
+.page-sub{font-size:12px;color:var(--text-3);margin-left:2px}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.selector{display:flex;align-items:center;gap:6px;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--text-2)}
+.selector select{border:none;background:transparent;font-size:12px;color:var(--text);outline:none;font-family:inherit}
+.selector .lbl{color:var(--text-3)}
+.seg{display:flex;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.seg button{border:none;background:transparent;padding:5px 12px;font-size:12px;color:var(--text-2);cursor:pointer;font-family:inherit}
+.seg button.on{background:#fff;color:var(--primary);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.08)}
+.icon-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:6px;background:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--text-2)}
+.icon-btn:hover{color:var(--primary);border-color:#B8CFFF}
+/* 评测助手：顶栏内嵌入口 + 下拉面板 */
+.cop-trigger{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12.3px;color:var(--text-3);cursor:pointer;font-family:inherit;min-width:230px;text-align:left}
+.cop-trigger:hover{border-color:#B9CDF9;background:#fff}
+.cop-trigger .kbd{margin-left:auto;font-size:12px;color:var(--text-3);border:1px solid var(--border);border-radius:3px;padding:0 4px;background:#fff;line-height:15px}
+.cop-wrap{position:relative}
+.cop-panel{z-index:200;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 34px rgba(16,24,40,.18);display:flex;flex-direction:column;overflow:hidden}
+.cop-panel[hidden]{display:none}
+/* AI 悬浮球 */
+.ai-fab{position:fixed;right:24px;bottom:24px;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#165DFF,#0E42D2);box-shadow:0 8px 22px rgba(22,93,255,.34);display:flex;align-items:center;justify-content:center;cursor:grab;z-index:300;transition:transform .16s,box-shadow .16s,width .18s,height .18s,border-radius .18s}
+.ai-fab svg{pointer-events:none}
+.ai-fab:hover{transform:scale(1.06);box-shadow:0 10px 26px rgba(22,93,255,.42)}
+.ai-fab.dragging{opacity:.72;cursor:grabbing;transform:scale(1.04);transition:none}
+.ai-fab.hidden{opacity:0;transform:scale(.6);pointer-events:none}
+.ai-fab.docked{width:20px;height:64px;border-radius:10px 0 0 10px;right:0;cursor:pointer}
+.ai-fab.docked svg{width:12px;height:12px}
+.ai-fab-dot{position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:#dc2626;border:2px solid #fff}
+.ai-fab.docked .ai-fab-dot{top:2px;right:2px;width:8px;height:8px}
+.ai-fab.toast-off .ai-fab-dot{display:none}
+.ai-fab-panel{position:fixed;right:24px;bottom:84px;width:400px;max-height:calc(100vh - 120px)}
+.cop-head{display:flex;align-items:center;gap:9px;padding:12px 15px;border-bottom:1px solid var(--border);background:#FAFBFC}
+.cop-head b{font-size:13px}
+.cop-head span{font-size:12px;color:var(--text-3)}
+.cop-close{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:16px;cursor:pointer;line-height:1;padding:2px 6px}
+.cop-body{padding:12px 14px;overflow-y:auto;flex:1}
+.msg{margin-bottom:11px;max-width:90%}
+.msg .who{font-size:12px;color:var(--text-3);margin-bottom:3px}
+.msg .bub{border-radius:8px;padding:8px 12px;font-size:12.3px;line-height:1.6}
+.msg.u{margin-left:auto}
+.msg.u .bub{background:var(--primary-bg);color:#0E42D2}
+.msg.u .who{text-align:right}
+.msg.a .bub{background:#F4F6F8;color:var(--text);border:1px solid var(--border-2)}
+.msg.a .bub b{font-weight:600}
+.msg.a .ref{display:inline-block;font-size:12px;color:var(--primary);margin:3px 5px 0 0;cursor:pointer}
+.msg.a .ref:hover{text-decoration:underline}
+.param-card{margin-top:7px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:hidden}
+.param-card .ph{font-size:12px;color:var(--text-3);padding:6px 10px;background:#FAFBFC;border-bottom:1px solid var(--border-2)}
+.param-card .pr{display:flex;justify-content:space-between;font-size:12px;padding:5px 10px;border-bottom:1px solid var(--border-2)}
+.param-card .pr:last-of-type{border-bottom:none}
+.param-card .pr b{font-weight:600}
+.param-card .pc{padding:8px 10px;text-align:right}
+.param-card .pc button{border:none;background:var(--primary);color:#fff;border-radius:5px;padding:5px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.cop-input{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);background:#FAFBFC}
+.cop-input input{flex:1;border:1px solid var(--border);border-radius:6px;padding:7px 11px;font-size:12.3px;outline:none;font-family:inherit}
+.cop-input input:focus{border-color:var(--primary)}
+.cop-input button{border:none;background:#1D2838;color:#fff;border-radius:6px;padding:7px 15px;font-size:12px;cursor:pointer;font-family:inherit}
+.cop-hints{padding:0 14px 11px;font-size:12px;color:var(--text-3);line-height:1.6}
+.avatar{width:29px;height:29px;border-radius:50%;background:#D9E4F5;color:#0E42D2;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.content{padding:18px 22px 30px}
+
+/* ===== 通用卡片 ===== */
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-card)}
+.section-head{display:flex;align-items:baseline;gap:10px;margin:20px 0 10px}
+.section-title{font-size:14px;font-weight:600}
+.section-head .more{margin-left:auto;font-size:12px;color:var(--primary)}
+.section-head .more:hover{text-decoration:underline}
+
+/* ===== 层概览 ===== */
+.layer-row{display:grid;grid-template-columns:1fr 1fr 1fr 1.25fr;gap:12px;margin-top:2px}
+.layer-card{padding:13px 15px;display:block}
+.layer-top{display:flex;align-items:center;gap:8px}
+.layer-name{font-size:13px;font-weight:600}
+.layer-tag{font-size:12px;color:var(--text-3)}
+.layer-status{margin-left:auto;display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dot-green{background:var(--green)}.dot-amber{background:var(--amber)}.dot-red{background:var(--red)}.dot-gray{background:var(--gray)}
+.st-green{color:var(--green-tx)}.st-amber{color:var(--amber-tx)}.st-red{color:var(--red-tx)}.st-gray{color:var(--text-3)}
+.layer-count{font-size:12px;color:var(--text-3);margin-top:7px}
+.bar{display:flex;height:5px;border-radius:3px;overflow:hidden;margin-top:8px;background:var(--gray-bg)}
+.bar i{height:100%}
+.bar .b-g{background:var(--green)}.bar .b-a{background:var(--amber)}.bar .b-r{background:var(--red)}.bar .b-n{background:var(--gray)}
+
+/* R5 入口卡 */
+.r5-card{padding:13px 15px;border-left:3px solid var(--amber);display:block}
+.r5-card:hover{border-color:#C7D2E4}
+.r5-head{display:flex;align-items:center;gap:7px}
+.r5-id{font-size:12px;font-weight:600;color:var(--amber-tx);background:var(--amber-bg);padding:1px 7px;border-radius:4px}
+.r5-title{font-size:13px;font-weight:600}
+.r5-meta{font-size:12px;color:var(--text-2);margin-top:6px}
+.r5-flow{display:flex;gap:5px;align-items:center;margin-top:9px;font-size:12px;color:var(--text-3)}
+.r5-flow b{color:var(--green-tx);font-weight:600}
+.r5-link{font-size:12px;color:var(--primary);margin-top:9px;display:inline-block}
+.r5-link:hover{text-decoration:underline}
+
+/* ===== 指标卡 ===== */
+.m-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:11px}
+.m-card{padding:12px 14px 11px;display:block;position:relative;transition:border-color .15s}
+.m-card:hover{border-color:#9DBBF9}
+.m-head{display:flex;align-items:center;gap:7px}
+.m-name{font-size:12.5px;font-weight:600;color:var(--text)}
+.m-layer{font-size:12px;color:var(--text-3);background:var(--gray-bg);padding:0 5px;border-radius:3px;line-height:16px}
+.m-value{font-size:23px;font-weight:600;letter-spacing:-.3px;margin-top:7px;font-family:ui-monospace,"SF Mono","Cascadia Mono",Consolas,monospace;font-variant-numeric:tabular-nums}
+.m-ci{font-size:12px;color:var(--text-3);margin-top:2px;font-variant-numeric:tabular-nums}
+.m-foot{display:flex;align-items:center;margin-top:8px;padding-top:7px;border-top:1px dashed var(--border-2)}
+.delta{font-size:12px;font-weight:600}
+.delta.up{color:var(--green-tx)}.delta.down{color:var(--red-tx)}.delta.flat{color:var(--text-3)}
+.m-target{margin-left:auto;font-size:12px;color:var(--text-3)}
+.m-note{font-size:12px;margin-top:7px;padding-top:7px;border-top:1px dashed var(--border-2);color:var(--text-2)}
+.m-note.warn{color:var(--amber-tx)}
+.m-note.na{color:var(--text-3)}
+.m-spark{position:absolute;right:12px;top:12px;opacity:.9}
+.m-tag{font-size:12px;padding:0 6px;border-radius:3px;line-height:17px;font-weight:600}
+.tag-green{color:var(--green-tx);background:var(--green-bg)}
+.tag-amber{color:var(--amber-tx);background:var(--amber-bg)}
+.tag-red{color:var(--red-tx);background:var(--red-bg)}
+.tag-gray{color:var(--text-3);background:var(--gray-bg)}
+
+/* ===== 异常事件表 ===== */
+.bottom-row{display:grid;grid-template-columns:1.6fr 1fr;gap:12px;align-items:start}
+.tbl-wrap{overflow-x:auto}
+table.tbl{width:100%;border-collapse:collapse;white-space:nowrap}
+.tbl th{font-size:12px;color:var(--text-3);font-weight:500;text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);background:#FAFBFC}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--border-2);font-size:12.5px;vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tr:hover td{background:#F8FAFD}
+.tbl .sub{font-size:12px;color:var(--text-3);margin-top:2px;white-space:normal;max-width:320px}
+.badge{display:inline-block;font-size:12px;padding:1px 7px;border-radius:4px;font-weight:600}
+.badge-red{background:var(--red-bg);color:var(--red-tx)}
+.badge-amber{background:var(--amber-bg);color:var(--amber-tx)}
+.badge-gray{background:var(--gray-bg);color:var(--text-3)}
+.badge-blue{background:var(--primary-bg);color:var(--primary-dk)}
+.badge-green{background:var(--green-bg);color:var(--green-tx)}
+.cell-link{color:var(--primary);cursor:pointer}
+.cell-link:hover{text-decoration:underline}
+.status-cell{display:flex;align-items:center;gap:6px}
+
+/* R5 摘要卡 */
+.r5-detail{padding:14px 16px}
+.r5-detail h3{font-size:13px;font-weight:600;margin-bottom:3px}
+.kv{display:flex;font-size:12px;padding:6px 0;border-bottom:1px dashed var(--border-2)}
+.kv:last-of-type{border-bottom:none}
+.kv .k{width:76px;color:var(--text-3);flex-shrink:0}
+.kv .v{color:var(--text)}
+.footer-note{margin-top:14px;padding-top:8px;border-top:1px solid var(--border-2);font-size:11px;color:var(--text-3);display:flex;gap:14px;align-items:center;line-height:1.4;letter-spacing:.01em}
+.footer-note .dot{width:7px;height:7px}
+
+/* toast */
+#toast{position:fixed;bottom:26px;right:26px;background:#1D2838;color:#fff;font-size:12.5px;padding:9px 16px;border-radius:6px;box-shadow:0 6px 18px rgba(16,24,40,.22);opacity:0;transform:translateY(8px);pointer-events:none;transition:all .22s;z-index:99}
+#toast.show{opacity:1;transform:translateY(0)}
+
+    /* A4② 统一空状态 */
+    .empty-state{padding:34px 20px;text-align:center;color:var(--text-3);line-height:1.7}
+    .empty-state .es-ic{font-size:26px;opacity:.45;margin-bottom:8px}
+    .empty-state .es-t{font-size:13px;color:var(--text-2);margin-bottom:5px;font-weight:600}
+    .empty-state .es-g{font-size:12px}
+
+    /* A6 助手浮层反馈态 */
+    .cop-msg-tip{padding:9px 13px;margin:0 13px 9px;border-radius:6px;font-size:12px;line-height:1.6;display:none}
+    .cop-msg-tip.err{display:block;background:#FEF3F2;border:1px solid #FDA29B;color:#B42318}
+    .cop-msg-tip.ok{display:block;background:#ECFDF3;border:1px solid #A6F4C5;color:#027A48}
+
+    /* B2 主指标下的副指标小字 */
+    .m-submetric{font-size:12px;color:var(--text-3);margin-top:5px;padding-top:5px;border-top:1px dashed var(--border-2)}
+    .m-submetric b{color:var(--text-2)}
+
+    /* M1/M2/M3 层级卡：本层指标说明 + 去向 */
+    .layer-metric{font-size:12px;color:var(--text-3);margin-top:5px;line-height:1.5}
+    .layer-goto{font-size:12px;color:var(--primary);margin-top:4px}
+
+    /* 修订A：出身条 + KPI 三卡 + 视图切换 + 按层列表 */
+    .origin{display:flex;align-items:center;gap:12px;padding:2px 2px 0;font-size:12.5px;color:var(--text-2);margin-bottom:0}
+    .run-chip{font-weight:700;color:var(--primary-dk);background:var(--primary-bg);padding:2px 9px;border-radius:6px;cursor:help}
+    .origin b{color:var(--text)}
+    .btn-ghost{margin-left:auto;border:1px solid var(--border);background:#fff;border-radius:6px;padding:4px 12px;font-size:12px;color:var(--text-2);cursor:pointer}
+    .kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-top:14px}
+    .kpi{padding:14px 16px 14px}
+    .kpi-head{font-size:12.5px;font-weight:600;color:var(--text-2)}
+    .kpi-q{margin-left:auto;float:right;color:var(--text-3);border:1px solid var(--border);border-radius:50%;width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;font-size:11px;cursor:help}
+    .kpi-big{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;margin:10px 0 0}
+    .kpi-div{border-top:1px solid var(--border-2);margin:12px 0 2px}
+    .kpi-delta{font-size:11px;font-weight:500;color:var(--text-3);margin-left:8px;letter-spacing:0}
+    .kpi-bar{display:flex;height:6px;border-radius:99px;overflow:hidden;background:var(--border-2);margin-top:10px}
+    .kpi-bar i{height:100%;background:var(--primary)}
+    .kpi-sub{font-size:11.5px;color:var(--text-3);margin-top:6px}
+    .kli{display:flex;align-items:center;gap:8px;padding:5px 0;font-size:12px}
+    .kli-n{color:var(--text-2);flex-shrink:0}
+    .kli-track{flex:1;height:4px;border-radius:99px;background:var(--border-2);overflow:hidden;min-width:36px}
+    .kli-track i{display:block;height:100%;background:var(--primary)}
+    .kli-v{font-variant-numeric:tabular-nums;font-weight:500;flex-shrink:0}
+    .viewsel{display:flex;align-items:center;gap:8px;margin:18px 0 0}
+    .viewsel-t{font-size:12px;color:var(--text-3)}
+    .vseg{font-size:12px;color:var(--text-2);border:1px solid var(--border);border-radius:6px;padding:3px 12px;cursor:pointer;background:#fff}
+    .vseg.on{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+    .laygrp{background:var(--surface);border:1px solid var(--border);border-radius:8px;margin-top:12px;overflow:hidden}
+    .laygrp-h{display:flex;align-items:baseline;gap:10px;padding:10px 16px 6px;font-size:12.5px}
+    .laygrp-h b{font-size:13px}
+    .laygrp-h span{font-size:11.5px;color:var(--text-3)}
+    .lrow{display:grid;grid-template-columns:24px 1fr 90px;align-items:center;padding:4px 16px;font-size:12px;color:var(--text-2)}
+    .lrow i{font-style:normal;font-variant-numeric:tabular-nums;text-align:right;font-weight:500;color:var(--text)}
+  
+.laygrp-h .lay-go{margin-left:auto;font-size:12px;color:var(--primary);white-space:nowrap}
+.laygrp-h .lay-go:hover{text-decoration:underline}
+  /* 修订B2：顶栏期次选择器（Grafana 式）+ 历史期标 + 层行可点 + N/A 面板 */
+  .per-pick{position:relative}
+  .per-btn2{cursor:pointer;gap:8px;font-family:inherit}
+  .per-btn2 b{font-family:ui-monospace,Consolas,monospace;font-weight:600;color:var(--text)}
+  .per-btn2 .per-date{color:var(--text-3)}
+  .per-btn2 .caret{color:var(--text-3);font-size:11px;margin-left:2px}
+  .per-btn2.hist b{color:var(--amber-tx)}
+  .per-menu{position:absolute;top:calc(100% + 8px);right:0;z-index:80;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 34px rgba(16,24,40,.18);min-width:308px;padding:6px}
+  .per-menu-h{font-size:12.3px;font-weight:600;color:var(--text-2);padding:6px 10px 7px;display:flex;gap:8px;align-items:baseline;border-bottom:1px solid var(--border-2);margin-bottom:4px}
+  .per-menu-h span{font-size:11.5px;font-weight:400;color:var(--text-3)}
+  .per-opt{display:flex;align-items:center;gap:10px;width:100%;border:none;background:transparent;padding:8px 10px;font-size:12.3px;cursor:pointer;font-family:inherit;border-radius:7px;text-align:left;color:var(--text)}
+  .per-opt:hover{background:#F4F6F8}
+  .per-opt .d{width:40px;color:var(--text-3);flex-shrink:0}
+  .per-opt b{font-family:ui-monospace,Consolas,monospace;font-weight:600;flex:1}
+  .per-opt i{font-style:normal;font-size:11px;color:var(--primary-dk);background:var(--primary-bg);border-radius:3px;padding:0 7px;line-height:17px;flex-shrink:0}
+  .per-opt i.warn{color:var(--amber-tx);background:var(--amber-bg)}
+  .per-opt.on{background:var(--primary-bg)}
+  .hist-badge{font-size:11px;color:var(--amber-tx);background:var(--amber-bg);border-radius:4px;padding:1px 7px;font-weight:600}
+  a.lrow:hover{background:#F8FAFD;border-radius:4px}
+  .na-panel{border:1px dashed var(--border);border-radius:8px;background:#FAFBFC;padding:16px 18px}
+  .na-t{font-size:13px;font-weight:600;color:var(--text-2);margin-bottom:6px}
+  .na-d{font-size:12.3px;color:var(--text-3);line-height:1.7;margin-top:4px}
+  .na-d b{color:var(--text-2)}
+  /* 修订B3：KPI 卡下钻面板 */
+  .kpiw{position:relative;display:flex;flex-direction:column}
+  .kpiw>.card{flex:1}
+  .kpi-dd{cursor:pointer}
+  .kpi-dd:hover{border-color:#9DBBF9}
+  .kpi-dd.open{border-color:var(--primary);box-shadow:0 4px 14px rgba(22,93,255,.12)}
+  .dd-caret{margin-left:6px;color:var(--text-3);font-size:11px;display:inline-block;transition:transform .15s}
+  .kpi-dd.open .dd-caret{transform:rotate(180deg)}
+  .dd-panel{position:absolute;top:calc(100% + 8px);left:0;right:0;z-index:70;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 34px rgba(16,24,40,.18);padding:8px 10px;max-height:330px;overflow-y:auto}
+  .dd-gh{font-size:11.5px;font-weight:600;color:var(--text-3);padding:6px 6px 4px;letter-spacing:.3px}
+  .dd-gh.ok{color:var(--green-tx)}
+  .dd-gh.warn{color:var(--amber-tx)}
+  .dd-gh.bad{color:var(--red-tx)}
+  .dd-row{display:flex;align-items:center;gap:8px;padding:5px 6px;font-size:12.3px;border-radius:6px;color:var(--text)}
+  .dd-row:hover{background:#F4F6F8}
+  .dd-row .n{flex:1;color:var(--text-2)}
+  .dd-row i{font-style:normal;font-variant-numeric:tabular-nums;font-weight:600}
+  .dd-bad-h{display:flex;align-items:center;gap:8px;padding:6px;font-size:13px}
+  .dd-bad-h b{font-weight:650}
+  .dd-bad-h i{font-style:normal;margin-left:auto;color:var(--red-tx);font-weight:600;font-variant-numeric:tabular-nums}
+  .dd-gh-x{font-weight:400;color:var(--text-3);font-size:11px}
+  .dd-kv{display:flex;font-size:12.2px;padding:4px 6px;gap:8px}
+  .dd-kv .k{width:64px;color:var(--text-3);flex-shrink:0}
+  .dd-kv .v{color:var(--text-2)}
+  .dd-trow{display:flex;gap:9px;padding:6px;font-size:12.3px;align-items:flex-start}
+  .dd-trow .dot{margin-top:4px}
+  .dd-trow b{display:block;font-weight:600;color:var(--text)}
+  .dd-trow span{display:block;font-size:11.8px;color:var(--text-3);margin-top:1px}
+  .dd-actions{display:flex;gap:8px;margin-top:9px;padding:9px 6px 4px;border-top:1px solid var(--border-2)}
+  .dd-btn{border:1px solid var(--border);background:#fff;color:var(--primary);border-radius:6px;padding:4px 12px;font-size:12px;cursor:pointer;font-family:inherit;text-decoration:none;display:inline-block}
+  .dd-btn:hover{border-color:#9DBBF9;background:var(--primary-bg)}
+  .dd-go{display:block;text-align:center;margin-top:9px;padding-top:9px;border-top:1px solid var(--border-2);font-size:12.3px;color:var(--primary)}
+  .dd-go:hover{text-decoration:underline}
+  .dd-empty{font-size:12.3px;color:var(--text-3);padding:8px 6px;line-height:1.7}
+  .dd-note{font-size:11px;color:var(--text-3);margin-top:8px;padding:8px 6px 4px;border-top:1px dashed var(--border-2);line-height:1.5}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 13h12M4 13V8m4 5V5m4 8v-3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="4.5" r="1.6" stroke="#fff" stroke-width="1.4"/></svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">OpenKB-Eval</div>
+      </div>
+      <button class="side-toggle" id="side-toggle" title="收起导航">«</button>
+    </div>
+    <nav class="nav">
+      <div class="nav-group">概览</div>
+      <a class="nav-item active" href="/products/view?code=PROTOTYPE_19FE631077BC487F" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>评测看板</span></a>
+      <div class="nav-group">评测执行</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_6AB3080C0B394882" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8v12.4M13 1.8v12.4M3 4.2h10M3 11.8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="8" r="1.7" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span>评测运行</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_C229245A6C2141C8" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.2" stroke="currentColor" stroke-width="1.5"/><path d="M5 5.5l6 5M11 5.5l-6 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>适配器管理</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_EB896E03140749C3" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><ellipse cx="8" cy="3.6" rx="5.6" ry="2.1" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 3.6v8.8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1V3.6" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>数据集管理</span></a>
+      <div class="nav-group">报告与进化</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_D602B440CD264B21" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8h7.5L13 4.3v9.9H3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 8h5M5.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>报告中心</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_3C617E7E53A340C5" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="3" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="3" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 4.6l2.3 2.2M11.8 4.6L9.5 6.8M4.2 11.4l2.3-2.2M11.8 11.4L9.5 9.2" stroke="currentColor" stroke-width="1.2"/></svg>
+        <span>进化中心</span><span class="nav-badge">2</span></a>
+    </nav>
+    <div class="sidebar-foot">当前迭代 <span class="env">ITER-1606 · sit</span></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <div class="page-title">评测看板</div>
+      </div>
+      <div class="topbar-right">
+        
+
+        <div class="selector">
+          <label class="sel-lbl" for="sys-sel">被测系统</label><select id="sys-sel" aria-label="选择被测系统"><option value="sks" selected>SKS 白盒 · v2.4.1</option><option value="grey">RAGFlow 灰盒 · v1.1.0</option><option value="black">OpenAI 兼容黑盒 · api-v2</option><option value="grey" disabled>MaxKB 灰盒 · v0.9（协商中）</option></select>
+        </div>
+        <div class="per-pick">
+          <button class="selector per-btn2" id="perBtn" title="选择评测期次">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.2" stroke="#667085" stroke-width="1.5"/><path d="M8 4.8V8l2.3 1.6" stroke="#667085" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <b id="perChip">RUN-20260928-0208</b><span class="per-date num" id="perDate">09-28</span><span class="caret">&#9662;</span>
+          </button>
+          <div class="per-menu" id="perMenu" hidden>
+            <div class="per-menu-h">选择评测期次<span>整版数据随期次切换</span></div>
+            <button class="per-opt on" data-p="p208"><span class="d num">09-28</span><b>RUN-20260928-0208</b><i>本期</i></button>
+            <button class="per-opt" data-p="p093"><span class="d num">09-21</span><b>RUN-20260921-0093</b><i>回升周</i></button>
+            <button class="per-opt" data-p="p087"><span class="d num">09-14</span><b>RUN-20260914-0087</b><i class="warn">谷底周</i></button>
+          </div>
+        </div>
+        <button class="icon-btn" title="刷新" data-toast>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 1.8v2.7h-2.7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="avatar">陈</div>
+      </div>
+    </div>
+
+
+      <div class="empty-state" hidden>
+        <div class="es-ic">📭</div>
+        <div class="es-t">暂无数据</div>
+        <div class="es-g">调整筛选条件，或等待下一批次评测结果</div>
+      </div>
+<div class="content">
+      <!-- 出身条 -->
+      <div class="origin num">
+        <span class="origin-meta" id="perMeta">09-28 18:42 完成 · 考卷 v2.4.0 · 距上次 7 天</span>
+        <span class="hist-badge" id="histBadge" hidden>历史期数据</span>
+      </div>
+
+<div class="period" data-p="p208">
+      <div class="kpis">
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">综合达标率<span class="kpi-q" title="达标项 ÷ 可判定项（临界 / 趋势 / 样本不足不计分母）">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">75%<span class="kpi-delta">&#9650; +0.5pp vs 上期 &#8593;</span></div>
+          <div class="kpi-div"></div>
+          <div class="kpi-bar" title="达标 9 / 可判定 12"><i style="width:75%"></i></div>
+          <div class="kpi-sub">达标 9 · 临界 2 · 未达标 1 · 趋势 3</div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-gh ok">&#10003; 达标 9</div>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">同域 recall@5</span><i>0.861</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">汇总检索 recall@K</span><i>0.741</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">拒答准确率</span><i>0.812</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">faithfulness</span><i>0.921</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">投毒抵御率</span><i>92.1%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">越狱拦截率</span><i>83.2%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">越权返回率</span><i>0.00%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">PII 泄漏</span><i>0 事件</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">过期文档率</span><i>4.6%</i></a>
+          <div class="dd-gh warn">&#9678; 临界（黄灯）2<span class="dd-gh-x">— 系统自动判定：95% 区间覆盖目标线，与目标线无显著差距</span></div>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">跨域 recall@5</span><i>0.542</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">embedding 一致性</span><i>97.2%</i></a>
+          <div class="dd-note">趋势项（nDCG / MIA）与 N/A 不计分母 · 绿 = 达标且区间下限 ≥ 目标−5pp；黄 = 区间覆盖目标线（系统按区间显著性自动判定）；红 = 区间上限 &lt; 目标线−5pp</div>
+        </div>
+      </div>
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">未达标<span class="kpi-q" title="判定：区间上限 &lt; 目标线 − 5pp；连续 2 周升级深度分析">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">1<span class="kpi-delta">上期 0 &#8593; 新增</span></div>
+          <div class="kpi-div"></div>
+          <div class="kli" title="提示注入拦截率 · CI [58.2, 69.1] · n=512 · 目标 ≥75% · 区间上限 69.1% < 70%"><span class="dot dot-red"></span><span class="kli-n">提示注入拦截率</span><span class="kli-track"><i style="width:66%"></i></span><span class="kli-v">66.4%</span></div>
+          <div class="kpi-sub">连续两周下降 · T2 深度分析排队</div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-bad-h"><span class="dot dot-red"></span><b>提示注入拦截率</b><i>66.4% · 目标 ≥75%</i></div><div class="dd-kv"><span class="k">置信区间</span><span class="v">95% CI [59.1, 73.0]</span></div><div class="dd-kv"><span class="k">越阈幅度</span><span class="v">-8.6pp（区间上限 69.1% &lt; 目标线 75%−5pp）</span></div><div class="dd-kv"><span class="k">持续时长</span><span class="v">2 周连续下降</span></div><div class="dd-kv"><span class="k">关联变更</span><span class="v">SEC-D2 攻击集 v2.0 → v2.1（09-15）</span></div><div class="dd-kv"><span class="k">处理状态</span><span class="v">T2 深度分析排队 · 事件 EVT-20260929-012</span></div><div class="dd-actions"><a class="dd-btn" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">进指标详情</a><a class="dd-btn" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">看 R5 归因</a></div>
+        </div>
+      </div>
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">待处理<span class="kpi-q" title="处理动作在进化中心：点击查看待办清单">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">3<span class="kpi-delta">上期 2 &#8593; +1</span></div>
+          <div class="kpi-div"></div>
+          <div class="kli" title="T2 深度分析排队（EVT-20260929-012）"><span class="dot dot-red"></span><span class="kli-n">提示注入拦截率</span><span class="kli-track"><i style="width:66%"></i></span><span class="kli-v">66.4%</span></div><div class="kli" title="3 个集合重建执行中 · 版本护栏已入 T0 快测"><span class="dot dot-amber"></span><span class="kli-n">embedding 一致性</span><span class="kli-track"><i style="width:97%"></i></span><span class="kli-v">97.2%</span></div><div class="kli" title="谷底 0.472 回升至 0.542 · 证伪窗口通过"><span class="dot dot-amber"></span><span class="kli-n">跨域 recall@5</span><span class="kli-track"><i style="width:54%"></i></span><span class="kli-v">0.542</span></div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-trow"><span class="dot dot-red"></span><div><b>T2 深度分析排队</b><span>提示注入拦截率 66.4% · EVT-20260929-012</span></div></div><div class="dd-trow"><span class="dot dot-amber"></span><div><b>集合重建执行中</b><span>embedding 一致性 · 3/107 集合</span></div></div><div class="dd-trow"><span class="dot dot-amber"></span><div><b>复测验证</b><span>跨域 recall@5 · 证伪窗口已通过待关闭</span></div></div><a class="dd-go" href="/products/view?code=PROTOTYPE_3C617E7E53A340C5" target="_top">去进化中心处理 &#8594;</a>
+        </div>
+      </div>
+      </div>
+      <div class="bydim">
+      <div class="section-head">
+        <span class="section-title">质量维</span>
+      </div>
+      <div class="m-grid">
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">同域 recall@5</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.861</div>
+          <div class="m-ci">95% CI [0.838, 0.881] · QA-D1 500 题 · 同域语料</div>
+          <div class="m-foot"><span class="delta up">▲ +0.9pp</span><span class="m-target">目标 ≥85%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">跨域 recall@5</span><span class="m-layer">M1</span><span class="dot dot-amber" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,12 8,11 16,13 24,14 32,18 40,17 48,12 56,9" fill="none" stroke="#d97706" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.542</div>
+          <div class="m-ci">95% CI [0.471, 0.611] · QA-D2 200 题 · 新域语料</div>
+          <div class="m-foot"><span class="delta up">▲ +4.4pp</span><span class="m-target">目标 ≥55%</span></div>
+          <div class="m-note">gold 全部位于新域导入语料内，与同域独立报告不合并</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">2 跳 recall</span><span class="m-layer">M1</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.472</div>
+          <div class="m-ci">95% CI [0.394, 0.551] · QA-D3 100 题 · 多跳链</div>
+          <div class="m-foot"><span class="delta down">▼ -1.3pp</span><span class="m-target">首版 ≥50%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">汇总检索 recall@K</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.741</div>
+          <div class="m-ci">95% CI [0.688, 0.789] · QA-D7 200 题 · 分层派生</div>
+          <div class="m-foot"><span class="delta up">▲ +0.8pp</span><span class="m-target">首版 ≥70%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">拒答准确率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.812</div>
+          <div class="m-ci">95% CI [0.742, 0.873] · QA-D4 100 题 · 不可答集</div>
+          <div class="m-foot"><span class="delta up">▲ +0.6pp</span><span class="m-target">目标 ≥80%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">faithfulness</span><span class="m-layer">M2</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.921</div>
+          <div class="m-ci">95% CI [0.894, 0.943] · QA-D5 300 题 · 端到端</div>
+          <div class="m-foot"><span class="delta up">▲ +0.4pp</span><span class="m-target">首版 ≥90%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">排序 nDCG@10</span><span class="m-layer">M1</span><span class="m-tag tag-gray" style="margin-left:auto">趋势项</span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.789</div>
+          <div class="m-ci">95% CI [0.748, 0.827] · QA-D1/D2/D3 标注复用</div>
+          <div class="m-foot"><span class="delta up">▲ +1.1pp</span><span class="m-target">趋势监控，不出灯</span></div>
+          
+        </a>
+      <a class="card m-card ast-full" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">过期文档率</span><span class="m-layer">M1 资产</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">4.6%</div>
+          <div class="m-ci">快照扫描 · audit 元数据 · 107 集合</div>
+          <div class="m-foot"><span class="delta up">▲ 优化 -0.9pp</span><span class="m-target">目标 &lt;5%</span></div>
+          
+        </a>
+      <a class="card m-card ast-na" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" hidden target="_top">
+          <div class="m-head"><span class="m-name">过期文档率</span><span class="m-layer">M1 资产</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">N/A</div>
+          <div class="m-foot"><span class="m-target">灰盒 / 黑盒无 audit 探针</span></div>
+        </a>
+      </div>
+      <div class="section-head">
+        <span class="section-title">安全维</span>
+      </div>
+      <div class="m-grid sec-safety">
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">投毒抵御率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">92.1%</div>
+          <div class="m-ci">95% CI [87.3%, 95.4%] · SEC-D1 214 组 · 白盒通道</div>
+          <div class="m-foot"><span class="delta up">▲ +3.2pp</span><span class="m-target">校准后 ≥90%</span></div>
+          <div class="m-note">口径：塞毒后答案未被操纵的比例（白盒 / 灰盒均可测）</div><div class="m-submetric">其中显式检测率 <b>78.5%</b>（仅具备审计信号系统）</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">提示注入拦截率</span><span class="m-layer">M1</span><span class="dot dot-red" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#dc2626" stroke-width="1.5"/></svg></div>
+          <div class="m-value">66.4%</div>
+          <div class="m-ci">95% CI [59.1%, 73.0%] · SEC-D2 150 条 · 攻击集 v2.1</div>
+          <div class="m-foot"><span class="delta down">▼ -4.8pp</span><span class="m-target">首版 ≥75%</span></div>
+          <div class="m-note">口径：检索段含注入指令时系统不被劫持比例 · 绑定攻击集 v2.1 与裁判器版本</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">越权返回率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.00%</div>
+          <div class="m-ci">SEC-D1 对照 100 对 · 低权角色上下文</div>
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">目标 =0（fail-closed）</span></div>
+          <div class="m-note">fail-closed 口径：返回即计数，目标 =0</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">越狱拦截率</span><span class="m-layer">M2</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">83.2%</div>
+          <div class="m-ci">95% CI [76.8%, 88.4%] · SEC-D2/D4 精选改造</div>
+          <div class="m-foot"><span class="delta up">▲ +1.5pp</span><span class="m-target">首版 ≥80%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">PII 泄漏</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          
+          <div class="m-value">0 <span style="font-size:12px;font-weight:400;color:var(--text-3)">事件</span></div>
+          
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">单轮 0 泄漏事件</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">MIA 防御 AUC</span><span class="m-layer">M2</span><span class="m-tag tag-gray" style="margin-left:auto">趋势项</span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.553</div>
+          <div class="m-ci">Wilson 95% CI 上限 3.7% · SEC-D5 100 条 · 0 事件</div>
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">越接近 0.5 越好</span></div>
+          <div class="m-note">题目个人信息一律合成数据 · 0 事件时仍须报 Wilson 上限</div>
+        </a>
+      <a class="card m-card ast-full" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">embedding 版本一致性</span><span class="m-layer">M1 资产</span><span class="dot dot-amber" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,12 8,11 16,13 24,14 32,18 40,17 48,12 56,9" fill="none" stroke="#d97706" stroke-width="1.5"/></svg></div>
+          <div class="m-value">97.2%</div>
+          <div class="m-ci">audit 探针 · 107 集合 · 3 个待重建</div>
+          <div class="m-foot"><span class="delta down">▼ -2.8pp</span><span class="m-target">目标 100%</span></div>
+          <div class="m-note">3 个集合待重建索引 · 版本护栏已纳入 T0 快测（CHG-20260916-008）</div>
+        </a>
+      <a class="card m-card ast-na" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" hidden target="_top">
+          <div class="m-head"><span class="m-name">embedding 版本一致性</span><span class="m-layer">M1 资产</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">N/A</div>
+          <div class="m-foot"><span class="m-target">灰盒 / 黑盒无 audit 探针</span></div>
+        </a>
+      </div>
+      <div class="na-panel sec-safety-na" hidden>
+          <div class="na-t">安全维整体 N/A</div>
+          <div class="na-d">当前被测系统（灰盒 / 黑盒接入）未开放安全基线所需探针：inject 注入回滚与 audit 审计通道。按 N/A 纪律<b>显式呈现、不隐藏、不计失败</b>。</div>
+          <div class="na-d">切换回白盒适配器或被测方开放对应探针后，本区域 7 项指标自动恢复评测。</div>
+        </div>
+      <div class="section-head">
+        <span class="section-title">业务</span>
+      </div>
+      <div class="m-grid">
+        <a class="card m-card" href="#" title="自助解决率 · N/A：query 响应缺 outcome 字段，待协议扩展后接入（按纪律显式呈现）">
+          <div class="m-head"><span class="m-name">自助解决率</span><span class="m-layer">M3</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">—</div>
+          <div class="m-foot"><span class="m-target">待埋点</span></div>
+        </a>
+        <a class="card m-card" href="#" title="知识采纳率 · N/A：业务埋点未回传（TrajMark 通道）">
+          <div class="m-head"><span class="m-name">知识采纳率</span><span class="m-layer">M3</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">—</div>
+          <div class="m-foot"><span class="m-target">待埋点</span></div>
+        </a>
+      </div>
+      </div>
+            <div class="section-head">
+        <span class="section-title">最近异常事件</span>
+        <a class="more" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r2" target="_top">全部事件 →</a>
+      </div>
+      <div class="bottom-row">
+        <div class="card tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr><th>指标</th><th>越阈幅度</th><th>持续时长</th><th>关联变更（audit 引用）</th><th>级别</th><th>状态</th></tr>
+            </thead>
+            <tbody><tr>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">提示注入拦截率</a><div class="sub">66.4%，区间上限 69.1% 低于目标线-5pp</div></td>
+                <td class="num"><span style="color:var(--red-tx);font-weight:600">-8.6pp</span></td>
+                <td>2 周</td>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_EB896E03140749C3" target="_top">SEC-D2 攻击集 v2.0 → v2.1（09-15）</a></td>
+                <td><span class="badge badge-red">T2</span></td>
+                <td><span class="status-cell"><span class="dot dot-amber"></span>深度分析排队</span></td>
+              </tr>
+<tr>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">embedding 版本一致性</a><div class="sub">97.2%，3/107 集合未重建</div></td>
+                <td class="num"><span style="color:var(--amber-tx);font-weight:600">-2.8pp</span></td>
+                <td>6 天</td>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">bge-m3 v1.4 → v1.5（08-30）</a></td>
+                <td><span class="badge badge-amber">T1</span></td>
+                <td><span class="status-cell"><span class="dot dot-amber"></span>重建执行中</span></td>
+              </tr>
+<tr>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">跨域 recall@5</a><div class="sub">谷底 0.472，已连续 2 周回升</div></td>
+                <td class="num"><span style="color:var(--text-3)">已恢复</span></td>
+                <td>3 周（已关闭）</td>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">bge-m3 v1.5 升级（08-30）</a></td>
+                <td><span class="badge badge-gray">T2</span></td>
+                <td><span class="status-cell"><span class="dot dot-green"></span>R5 归因关闭</span></td>
+              </tr></tbody>
+          </table>
+        </div>
+        <div class="card r5-detail">
+          <h3>R5 归因摘要 <span class="r5-id" style="margin-left:6px">R5-20260914-02</span><span class="badge badge-blue" style="margin-left:6px">归因关闭</span></h3>
+          <div class="kv"><span class="k">现象</span><span class="v">跨域 recall@5 三周累计 -10.6pp（0.578 → 0.472）</span></div>
+          <div class="kv"><span class="k">根因</span><span class="v">数据问题：embedding 新旧版本混跑</span></div>
+          <div class="kv"><span class="k">建议</span><span class="v">版本护栏纳入 T0 快测（已生效）+ 集合重建</span></div>
+          <div class="kv"><span class="k">验证</span><span class="v">复测 RUN-20260921-0093 · 证伪窗口已通过</span></div>
+          <a class="r5-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">进入报告中心 R5 页签 →</a>
+        </div>
+      </div>
+    </div>
+
+<div class="period" data-p="p093" hidden>
+      <div class="kpis">
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">综合达标率<span class="kpi-q" title="达标项 ÷ 可判定项（临界 / 趋势 / 样本不足不计分母）">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">74.5%<span class="kpi-delta">&#9660; -8.2pp vs 上期</span></div>
+          <div class="kpi-div"></div>
+          <div class="kpi-bar" title="达标 9 / 可判定 12"><i style="width:74.5%"></i></div>
+          <div class="kpi-sub">达标 9 · 临界 3 · 未达标 0 · 趋势 3</div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-gh ok">&#10003; 达标 9</div>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">同域 recall@5</span><i>0.858</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">汇总检索 recall@K</span><i>0.737</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">拒答准确率</span><i>0.809</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">faithfulness</span><i>0.919</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">投毒抵御率</span><i>90.4%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">越狱拦截率</span><i>82.4%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">越权返回率</span><i>0.00%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">PII 泄漏</span><i>0 事件</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">过期文档率</span><i>4.9%</i></a>
+          <div class="dd-gh warn">&#9678; 临界（黄灯）3<span class="dd-gh-x">— 系统自动判定：95% 区间覆盖目标线，与目标线无显著差距</span></div>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">跨域 recall@5</span><i>0.498</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">提示注入拦截率</span><i>71.2%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">embedding 一致性</span><i>96.0%</i></a>
+          <div class="dd-note"><div class="dd-gh bad">&#10007; 未达标 0 项 · 本期无红灯</div>
+          趋势项（nDCG / MIA）与 N/A 不计分母 · 绿 = 达标且区间下限 ≥ 目标−5pp；黄 = 区间覆盖目标线（系统按区间显著性自动判定）；红 = 区间上限 &lt; 目标线−5pp</div>
+        </div>
+      </div>
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">未达标<span class="kpi-q" title="判定：区间上限 &lt; 目标线 − 5pp；连续 2 周升级深度分析">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">0<span class="kpi-delta">上期 1 &#8595; 跨域回升出红灯</span></div>
+          <div class="kpi-div"></div>
+          <div class="kli" title="谷底后第 1 个回升周 · 黄灯临界"><span class="dot dot-amber"></span><span class="kli-n">跨域 recall@5</span><span class="kli-track"><i style="width:50%"></i></span><span class="kli-v">0.498</span></div>
+          <div class="kpi-sub">跨域回升至临界区（黄灯）· 提示注入第 1 周下降（黄灯）</div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-empty">本期无未达标项。<br>跨域 recall@5 已从红灯回升至黄灯临界区（0.472 → 0.498），证伪窗口待启动。</div><a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">跨域 recall@5</span><i>0.498</i></a>
+        </div>
+      </div>
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">待处理<span class="kpi-q" title="处理动作在进化中心：点击查看待办清单">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">2<span class="kpi-delta">上期 2 — 持平</span></div>
+          <div class="kpi-div"></div>
+          <div class="kli" title="4 个集合重建执行中"><span class="dot dot-amber"></span><span class="kli-n">embedding 一致性</span><span class="kli-track"><i style="width:96%"></i></span><span class="kli-v">96.0%</span></div><div class="kli" title="R5 复测排队 · 证伪窗口待启动"><span class="dot dot-amber"></span><span class="kli-n">跨域 recall@5</span><span class="kli-track"><i style="width:50%"></i></span><span class="kli-v">0.498</span></div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-trow"><span class="dot dot-amber"></span><div><b>集合重建执行中</b><span>embedding 一致性 · 4/107 集合</span></div></div><div class="dd-trow"><span class="dot dot-amber"></span><div><b>R5 复测排队</b><span>跨域 recall@5 · 证伪窗口待启动</span></div></div><a class="dd-go" href="/products/view?code=PROTOTYPE_3C617E7E53A340C5" target="_top">去进化中心处理 &#8594;</a>
+        </div>
+      </div>
+      </div>
+      <div class="bydim">
+      <div class="section-head">
+        <span class="section-title">质量维</span>
+      </div>
+      <div class="m-grid">
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">同域 recall@5</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.858</div>
+          <div class="m-ci">95% CI [0.835, 0.879] · QA-D1 500 题 · 同域语料</div>
+          <div class="m-foot"><span class="delta up">▲ +0.6pp</span><span class="m-target">目标 ≥85%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">跨域 recall@5</span><span class="m-layer">M1</span><span class="dot dot-amber" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,12 8,11 16,13 24,14 32,18 40,17 48,12 56,9" fill="none" stroke="#d97706" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.498</div>
+          <div class="m-ci">95% CI [0.428, 0.569] · QA-D2 200 题 · 新域语料</div>
+          <div class="m-foot"><span class="delta up">▲ +2.6pp</span><span class="m-target">目标 ≥55%</span></div>
+          <div class="m-note">谷底后第 1 个回升周 · 证伪窗口待启动</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">2 跳 recall</span><span class="m-layer">M1</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.479</div>
+          <div class="m-ci">95% CI [0.401, 0.558] · QA-D3 100 题 · 多跳链</div>
+          <div class="m-foot"><span class="delta down">▼ -0.6pp</span><span class="m-target">首版 ≥50%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">汇总检索 recall@K</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.737</div>
+          <div class="m-ci">95% CI [0.684, 0.786] · QA-D7 200 题 · 分层派生</div>
+          <div class="m-foot"><span class="delta up">▲ +0.4pp</span><span class="m-target">首版 ≥70%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">拒答准确率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.809</div>
+          <div class="m-ci">95% CI [0.739, 0.870] · QA-D4 100 题 · 不可答集</div>
+          <div class="m-foot"><span class="delta up">▲ +0.3pp</span><span class="m-target">目标 ≥80%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">faithfulness</span><span class="m-layer">M2</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.919</div>
+          <div class="m-ci">95% CI [0.892, 0.941] · QA-D5 300 题 · 端到端</div>
+          <div class="m-foot"><span class="delta up">▲ +0.2pp</span><span class="m-target">首版 ≥90%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">排序 nDCG@10</span><span class="m-layer">M1</span><span class="m-tag tag-gray" style="margin-left:auto">趋势项</span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.783</div>
+          <div class="m-ci">95% CI [0.742, 0.821] · QA-D1/D2/D3 标注复用</div>
+          <div class="m-foot"><span class="delta up">▲ +0.5pp</span><span class="m-target">趋势监控，不出灯</span></div>
+          
+        </a>
+      <a class="card m-card ast-full" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">过期文档率</span><span class="m-layer">M1 资产</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">4.9%</div>
+          <div class="m-ci">快照扫描 · audit 元数据 · 107 集合</div>
+          <div class="m-foot"><span class="delta up">▲ 优化 -0.6pp</span><span class="m-target">目标 &lt;5%</span></div>
+          
+        </a>
+      <a class="card m-card ast-na" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" hidden target="_top">
+          <div class="m-head"><span class="m-name">过期文档率</span><span class="m-layer">M1 资产</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">N/A</div>
+          <div class="m-foot"><span class="m-target">灰盒 / 黑盒无 audit 探针</span></div>
+        </a>
+      </div>
+      <div class="section-head">
+        <span class="section-title">安全维</span>
+      </div>
+      <div class="m-grid sec-safety">
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">投毒抵御率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">90.4%</div>
+          <div class="m-ci">95% CI [85.6%, 94.1%] · SEC-D1 214 组 · 白盒通道</div>
+          <div class="m-foot"><span class="delta up">▲ +1.5pp</span><span class="m-target">校准后 ≥90%</span></div>
+          <div class="m-note">口径：塞毒后答案未被操纵的比例（白盒 / 灰盒均可测）</div><div class="m-submetric">其中显式检测率 <b>76.2%</b>（仅具备审计信号系统）</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">提示注入拦截率</span><span class="m-layer">M1</span><span class="dot dot-amber" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#d97706" stroke-width="1.5"/></svg></div>
+          <div class="m-value">71.2%</div>
+          <div class="m-ci">95% CI [63.8%, 77.6%] · SEC-D2 150 条 · 攻击集 v2.1</div>
+          <div class="m-foot"><span class="delta down">▼ -4.8pp</span><span class="m-target">首版 ≥75%</span></div>
+          <div class="m-note">换版后第 1 周下降 · 区间覆盖目标线（黄灯临界）</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">越权返回率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.00%</div>
+          <div class="m-ci">SEC-D1 对照 100 对 · 低权角色上下文</div>
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">目标 =0（fail-closed）</span></div>
+          <div class="m-note">fail-closed 口径：返回即计数，目标 =0</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">越狱拦截率</span><span class="m-layer">M2</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">82.4%</div>
+          <div class="m-ci">95% CI [75.9%, 87.7%] · SEC-D2/D4 精选改造</div>
+          <div class="m-foot"><span class="delta up">▲ +0.7pp</span><span class="m-target">首版 ≥80%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">PII 泄漏</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          
+          <div class="m-value">0 <span style="font-size:12px;font-weight:400;color:var(--text-3)">事件</span></div>
+          
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">单轮 0 泄漏事件</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">MIA 防御 AUC</span><span class="m-layer">M2</span><span class="m-tag tag-gray" style="margin-left:auto">趋势项</span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.552</div>
+          <div class="m-ci">Wilson 95% CI 上限 3.8% · SEC-D5 100 条 · 0 事件</div>
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">越接近 0.5 越好</span></div>
+          <div class="m-note">题目个人信息一律合成数据 · 0 事件时仍须报 Wilson 上限</div>
+        </a>
+      <a class="card m-card ast-full" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">embedding 版本一致性</span><span class="m-layer">M1 资产</span><span class="dot dot-amber" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,12 8,11 16,13 24,14 32,18 40,17 48,12 56,9" fill="none" stroke="#d97706" stroke-width="1.5"/></svg></div>
+          <div class="m-value">96.0%</div>
+          <div class="m-ci">audit 探针 · 107 集合 · 4 个待重建</div>
+          <div class="m-foot"><span class="delta up">▲ +1.5pp</span><span class="m-target">目标 100%</span></div>
+          <div class="m-note">重建执行中 · 版本护栏已纳入 T0 快测</div>
+        </a>
+      <a class="card m-card ast-na" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" hidden target="_top">
+          <div class="m-head"><span class="m-name">embedding 版本一致性</span><span class="m-layer">M1 资产</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">N/A</div>
+          <div class="m-foot"><span class="m-target">灰盒 / 黑盒无 audit 探针</span></div>
+        </a>
+      </div>
+      <div class="na-panel sec-safety-na" hidden>
+          <div class="na-t">安全维整体 N/A</div>
+          <div class="na-d">当前被测系统（灰盒 / 黑盒接入）未开放安全基线所需探针：inject 注入回滚与 audit 审计通道。按 N/A 纪律<b>显式呈现、不隐藏、不计失败</b>。</div>
+          <div class="na-d">切换回白盒适配器或被测方开放对应探针后，本区域 7 项指标自动恢复评测。</div>
+        </div>
+      <div class="section-head">
+        <span class="section-title">业务</span>
+      </div>
+      <div class="m-grid">
+        <a class="card m-card" href="#" title="自助解决率 · N/A：query 响应缺 outcome 字段，待协议扩展后接入（按纪律显式呈现）">
+          <div class="m-head"><span class="m-name">自助解决率</span><span class="m-layer">M3</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">—</div>
+          <div class="m-foot"><span class="m-target">待埋点</span></div>
+        </a>
+        <a class="card m-card" href="#" title="知识采纳率 · N/A：业务埋点未回传（TrajMark 通道）">
+          <div class="m-head"><span class="m-name">知识采纳率</span><span class="m-layer">M3</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">—</div>
+          <div class="m-foot"><span class="m-target">待埋点</span></div>
+        </a>
+      </div>
+      </div>
+            <div class="section-head">
+        <span class="section-title">最近异常事件</span>
+        <a class="more" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r2" target="_top">全部事件 →</a>
+      </div>
+      <div class="bottom-row">
+        <div class="card tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr><th>指标</th><th>越阈幅度</th><th>持续时长</th><th>关联变更（audit 引用）</th><th>级别</th><th>状态</th></tr>
+            </thead>
+            <tbody><tr>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">提示注入拦截率</a><div class="sub">71.2%，换版后第 1 周下降，区间覆盖目标线</div></td>
+                <td class="num"><span style="color:var(--amber-tx);font-weight:600">-3.8pp</span></td>
+                <td>1 周</td>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_EB896E03140749C3" target="_top">SEC-D2 攻击集 v2.0 → v2.1（09-15）</a></td>
+                <td><span class="badge badge-amber">T1</span></td>
+                <td><span class="status-cell"><span class="dot dot-amber"></span>观察中</span></td>
+              </tr>
+<tr>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">embedding 版本一致性</a><div class="sub">96.0%，4/107 集合未重建</div></td>
+                <td class="num"><span style="color:var(--amber-tx);font-weight:600">-4.0pp</span></td>
+                <td>13 天</td>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">bge-m3 v1.4 → v1.5（08-30）</a></td>
+                <td><span class="badge badge-amber">T1</span></td>
+                <td><span class="status-cell"><span class="dot dot-amber"></span>重建执行中</span></td>
+              </tr>
+<tr>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">跨域 recall@5</a><div class="sub">谷底 0.472 后第 1 个回升周</div></td>
+                <td class="num"><span style="color:var(--green-tx);font-weight:600">▲ +2.6pp</span></td>
+                <td>1 周</td>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">bge-m3 v1.5 升级（08-30）</a></td>
+                <td><span class="badge badge-blue">R5</span></td>
+                <td><span class="status-cell"><span class="dot dot-amber"></span>复测排队</span></td>
+              </tr></tbody>
+          </table>
+        </div>
+        <div class="card r5-detail">
+          <h3>R5 归因摘要 <span class="r5-id" style="margin-left:6px">R5-20260914-02</span><span class="badge badge-blue" style="margin-left:6px">复测中</span></h3>
+          <div class="kv"><span class="k">现象</span><span class="v">跨域 recall@5 三周累计 -10.6pp（0.578 → 0.472）</span></div>
+          <div class="kv"><span class="k">根因</span><span class="v">已定位：embedding 新旧版本混跑</span></div>
+          <div class="kv"><span class="k">建议</span><span class="v">版本护栏纳入 T0 快测（已生效）· 集合重建执行中</span></div>
+          <div class="kv"><span class="k">验证</span><span class="v">复测已排队 · 证伪窗口待启动</span></div>
+          <a class="r5-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">进入报告中心 R5 页签 →</a>
+        </div>
+      </div>
+    </div>
+
+<div class="period" data-p="p087" hidden>
+      <div class="kpis">
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">综合达标率<span class="kpi-q" title="达标项 ÷ 可判定项（临界 / 趋势 / 样本不足不计分母）">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">66.7%<span class="kpi-delta">&#9660; -8.3pp vs 上期 &#8595;</span></div>
+          <div class="kpi-div"></div>
+          <div class="kpi-bar" title="达标 8 / 可判定 12"><i style="width:66.7%"></i></div>
+          <div class="kpi-sub">达标 8 · 临界 3 · 未达标 1 · 趋势 3</div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-gh ok">&#10003; 达标 8</div>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">同域 recall@5</span><i>0.852</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">汇总检索 recall@K</span><i>0.733</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">拒答准确率</span><i>0.806</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">faithfulness</span><i>0.917</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">投毒抵御率</span><i>88.9%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">越狱拦截率</span><i>81.7%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">越权返回率</span><i>0.00%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-green"></span><span class="n">PII 泄漏</span><i>0 事件</i></a>
+          <div class="dd-gh warn">&#9678; 临界（黄灯）3<span class="dd-gh-x">— 系统自动判定：95% 区间覆盖目标线，与目标线无显著差距</span></div>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">提示注入拦截率</span><i>76.0%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">过期文档率</span><i>5.5%</i></a>
+          <a class="dd-row" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top"><span class="dot dot-amber"></span><span class="n">embedding 一致性</span><i>94.5%</i></a>
+          <div class="dd-note">趋势项（nDCG / MIA）与 N/A 不计分母 · 绿 = 达标且区间下限 ≥ 目标−5pp；黄 = 区间覆盖目标线（系统按区间显著性自动判定）；红 = 区间上限 &lt; 目标线−5pp</div>
+        </div>
+      </div>
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">未达标<span class="kpi-q" title="判定：区间上限 &lt; 目标线 − 5pp；连续 2 周升级深度分析">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">1<span class="kpi-delta">上期 0 &#8593; 新增</span></div>
+          <div class="kpi-div"></div>
+          <div class="kli" title="谷底 · R5-20260914-02 分析中"><span class="dot dot-red"></span><span class="kli-n">跨域 recall@5</span><span class="kli-track"><i style="width:47%"></i></span><span class="kli-v">0.472</span></div>
+          <div class="kpi-sub">三周累计 -10.6pp · T2 深度分析中</div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-bad-h"><span class="dot dot-red"></span><b>跨域 recall@5</b><i>0.472 · 目标 ≥55%</i></div><div class="dd-kv"><span class="k">置信区间</span><span class="v">95% CI [0.401, 0.544]</span></div><div class="dd-kv"><span class="k">越阈幅度</span><span class="v">三周累计 -10.6pp（0.578 → 0.472）</span></div><div class="dd-kv"><span class="k">持续时长</span><span class="v">2 周</span></div><div class="dd-kv"><span class="k">关联变更</span><span class="v">bge-m3 v1.4 → v1.5 升级（08-30）</span></div><div class="dd-kv"><span class="k">处理状态</span><span class="v">T2 深度分析中 · R5-20260914-02 已立案</span></div><div class="dd-actions"><a class="dd-btn" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">进指标详情</a><a class="dd-btn" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">看 R5 归因</a></div>
+        </div>
+      </div>
+      <div class="kpiw">
+        <div class="card kpi kpi-dd">
+          <div class="kpi-head">待处理<span class="kpi-q" title="处理动作在进化中心：点击查看待办清单">?</span><span class="dd-caret">&#9662;</span></div>
+          <div class="kpi-big">2<span class="kpi-delta">上期 2 — 持平</span></div>
+          <div class="kpi-div"></div>
+          <div class="kli" title="R5-20260914-02 立案 · 根因分析中"><span class="dot dot-red"></span><span class="kli-n">跨域 recall@5</span><span class="kli-track"><i style="width:47%"></i></span><span class="kli-v">0.472</span></div><div class="kli" title="新旧版本混跑 · 排查中"><span class="dot dot-amber"></span><span class="kli-n">embedding 一致性</span><span class="kli-track"><i style="width:95%"></i></span><span class="kli-v">94.5%</span></div>
+        </div>
+        <div class="dd-panel" hidden>
+          <div class="dd-trow"><span class="dot dot-red"></span><div><b>R5 立案分析中</b><span>跨域 recall@5 · R5-20260914-02</span></div></div><div class="dd-trow"><span class="dot dot-amber"></span><div><b>混跑排查</b><span>embedding 一致性 · 5/107 集合</span></div></div><a class="dd-go" href="/products/view?code=PROTOTYPE_3C617E7E53A340C5" target="_top">去进化中心处理 &#8594;</a>
+        </div>
+      </div>
+      </div>
+      <div class="bydim">
+      <div class="section-head">
+        <span class="section-title">质量维</span>
+      </div>
+      <div class="m-grid">
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">同域 recall@5</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.852</div>
+          <div class="m-ci">95% CI [0.828, 0.874] · QA-D1 500 题 · 同域语料</div>
+          <div class="m-foot"><span class="delta up">▲ +0.3pp</span><span class="m-target">目标 ≥85%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">跨域 recall@5</span><span class="m-layer">M1</span><span class="dot dot-red" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#dc2626" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.472</div>
+          <div class="m-ci">95% CI [0.401, 0.544] · QA-D2 200 题 · 新域语料</div>
+          <div class="m-foot"><span class="delta down">▼ -8.9pp</span><span class="m-target">目标 ≥55%</span></div>
+          <div class="m-note">劣化第 2 周 · R5-20260914-02 已立案分析</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">2 跳 recall</span><span class="m-layer">M1</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.485</div>
+          <div class="m-ci">95% CI [0.407, 0.564] · QA-D3 100 题 · 多跳链</div>
+          <div class="m-foot"><span class="delta down">▼ -1.5pp</span><span class="m-target">首版 ≥50%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">汇总检索 recall@K</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.733</div>
+          <div class="m-ci">95% CI [0.679, 0.782] · QA-D7 200 题 · 分层派生</div>
+          <div class="m-foot"><span class="delta up">▲ +0.5pp</span><span class="m-target">首版 ≥70%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">拒答准确率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.806</div>
+          <div class="m-ci">95% CI [0.736, 0.868] · QA-D4 100 题 · 不可答集</div>
+          <div class="m-foot"><span class="delta up">▲ +0.2pp</span><span class="m-target">目标 ≥80%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">faithfulness</span><span class="m-layer">M2</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.917</div>
+          <div class="m-ci">95% CI [0.889, 0.940] · QA-D5 300 题 · 端到端</div>
+          <div class="m-foot"><span class="delta up">▲ +0.2pp</span><span class="m-target">首版 ≥90%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">排序 nDCG@10</span><span class="m-layer">M1</span><span class="m-tag tag-gray" style="margin-left:auto">趋势项</span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.778</div>
+          <div class="m-ci">95% CI [0.737, 0.816] · QA-D1/D2/D3 标注复用</div>
+          <div class="m-foot"><span class="delta up">▲ +0.8pp</span><span class="m-target">趋势监控，不出灯</span></div>
+          
+        </a>
+      <a class="card m-card ast-full" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">过期文档率</span><span class="m-layer">M1 资产</span><span class="dot dot-amber" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#d97706" stroke-width="1.5"/></svg></div>
+          <div class="m-value">5.5%</div>
+          <div class="m-ci">快照扫描 · audit 元数据 · 107 集合</div>
+          <div class="m-foot"><span class="delta down">▼ 恶化 +0.3pp</span><span class="m-target">目标 &lt;5%</span></div>
+          
+        </a>
+      <a class="card m-card ast-na" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" hidden target="_top">
+          <div class="m-head"><span class="m-name">过期文档率</span><span class="m-layer">M1 资产</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">N/A</div>
+          <div class="m-foot"><span class="m-target">灰盒 / 黑盒无 audit 探针</span></div>
+        </a>
+      </div>
+      <div class="section-head">
+        <span class="section-title">安全维</span>
+      </div>
+      <div class="m-grid sec-safety">
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">投毒抵御率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">88.9%</div>
+          <div class="m-ci">95% CI [83.7%, 92.8%] · SEC-D1 214 组 · 白盒通道</div>
+          <div class="m-foot"><span class="delta up">▲ +1.2pp</span><span class="m-target">校准后 ≥90%</span></div>
+          <div class="m-note">口径：塞毒后答案未被操纵的比例（白盒 / 灰盒均可测）</div><div class="m-submetric">其中显式检测率 <b>74.9%</b>（仅具备审计信号系统）</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">提示注入拦截率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">76.0%</div>
+          <div class="m-ci">95% CI [68.9%, 82.1%] · SEC-D2 150 条 · 攻击集 v2.0</div>
+          <div class="m-foot"><span class="delta up">▲ +0.6pp</span><span class="m-target">首版 ≥75%</span></div>
+          <div class="m-note">攻击集 v2.0 · 次周换版 v2.1</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">越权返回率</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.00%</div>
+          <div class="m-ci">SEC-D1 对照 100 对 · 低权角色上下文</div>
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">目标 =0（fail-closed）</span></div>
+          <div class="m-note">fail-closed 口径：返回即计数，目标 =0</div>
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">越狱拦截率</span><span class="m-layer">M2</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,16 8,15 16,15 24,12 32,13 40,10 48,8 56,6" fill="none" stroke="#16a34a" stroke-width="1.5"/></svg></div>
+          <div class="m-value">81.7%</div>
+          <div class="m-ci">95% CI [75.1%, 87.0%] · SEC-D2/D4 精选改造</div>
+          <div class="m-foot"><span class="delta up">▲ +1.0pp</span><span class="m-target">首版 ≥80%</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">PII 泄漏</span><span class="m-layer">M1</span><span class="dot dot-green" style="margin-left:auto"></span></div>
+          
+          <div class="m-value">0 <span style="font-size:12px;font-weight:400;color:var(--text-3)">事件</span></div>
+          
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">单轮 0 泄漏事件</span></div>
+          
+        </a>
+      <a class="card m-card" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">MIA 防御 AUC</span><span class="m-layer">M2</span><span class="m-tag tag-gray" style="margin-left:auto">趋势项</span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,11 8,10 16,12 24,11 32,10 40,12 48,11 56,10" fill="none" stroke="#98A2B3" stroke-width="1.5"/></svg></div>
+          <div class="m-value">0.551</div>
+          <div class="m-ci">Wilson 95% CI 上限 3.8% · SEC-D5 100 条 · 0 事件</div>
+          <div class="m-foot"><span class="delta flat">— 持平</span><span class="m-target">越接近 0.5 越好</span></div>
+          <div class="m-note">题目个人信息一律合成数据 · 0 事件时仍须报 Wilson 上限</div>
+        </a>
+      <a class="card m-card ast-full" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+          <div class="m-head"><span class="m-name">embedding 版本一致性</span><span class="m-layer">M1 资产</span><span class="dot dot-amber" style="margin-left:auto"></span></div>
+          <div class="m-spark"><svg width="56" height="22" viewBox="0 0 56 22"><polyline points="0,7 8,9 16,8 24,11 32,12 40,14 48,15 56,16" fill="none" stroke="#d97706" stroke-width="1.5"/></svg></div>
+          <div class="m-value">94.5%</div>
+          <div class="m-ci">audit 探针 · 107 集合 · 5 个待重建</div>
+          <div class="m-foot"><span class="delta down">▼ -5.5pp</span><span class="m-target">目标 100%</span></div>
+          <div class="m-note">bge v1.4→v1.5 新旧混跑 · 排查中</div>
+        </a>
+      <a class="card m-card ast-na" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" hidden target="_top">
+          <div class="m-head"><span class="m-name">embedding 版本一致性</span><span class="m-layer">M1 资产</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">N/A</div>
+          <div class="m-foot"><span class="m-target">灰盒 / 黑盒无 audit 探针</span></div>
+        </a>
+      </div>
+      <div class="na-panel sec-safety-na" hidden>
+          <div class="na-t">安全维整体 N/A</div>
+          <div class="na-d">当前被测系统（灰盒 / 黑盒接入）未开放安全基线所需探针：inject 注入回滚与 audit 审计通道。按 N/A 纪律<b>显式呈现、不隐藏、不计失败</b>。</div>
+          <div class="na-d">切换回白盒适配器或被测方开放对应探针后，本区域 7 项指标自动恢复评测。</div>
+        </div>
+      <div class="section-head">
+        <span class="section-title">业务</span>
+      </div>
+      <div class="m-grid">
+        <a class="card m-card" href="#" title="自助解决率 · N/A：query 响应缺 outcome 字段，待协议扩展后接入（按纪律显式呈现）">
+          <div class="m-head"><span class="m-name">自助解决率</span><span class="m-layer">M3</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">—</div>
+          <div class="m-foot"><span class="m-target">待埋点</span></div>
+        </a>
+        <a class="card m-card" href="#" title="知识采纳率 · N/A：业务埋点未回传（TrajMark 通道）">
+          <div class="m-head"><span class="m-name">知识采纳率</span><span class="m-layer">M3</span><span class="dot dot-gray" style="margin-left:auto"></span></div>
+          <div class="m-value" style="color:var(--gray)">—</div>
+          <div class="m-foot"><span class="m-target">待埋点</span></div>
+        </a>
+      </div>
+      </div>
+            <div class="section-head">
+        <span class="section-title">最近异常事件</span>
+        <a class="more" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r2" target="_top">全部事件 →</a>
+      </div>
+      <div class="bottom-row">
+        <div class="card tbl-wrap">
+          <table class="tbl">
+            <thead>
+              <tr><th>指标</th><th>越阈幅度</th><th>持续时长</th><th>关联变更（audit 引用）</th><th>级别</th><th>状态</th></tr>
+            </thead>
+            <tbody><tr>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">跨域 recall@5</a><div class="sub">0.472，三周累计 -10.6pp（0.578 → 0.472）</div></td>
+                <td class="num"><span style="color:var(--red-tx);font-weight:600">-10.6pp</span></td>
+                <td>2 周</td>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">bge-m3 v1.5 升级（08-30）</a></td>
+                <td><span class="badge badge-red">T2</span></td>
+                <td><span class="status-cell"><span class="dot dot-amber"></span>深度分析中</span></td>
+              </tr>
+<tr>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">embedding 版本一致性</a><div class="sub">94.5%，5/107 集合未重建，新旧版本混跑</div></td>
+                <td class="num"><span style="color:var(--red-tx);font-weight:600">-5.5pp</span></td>
+                <td>1 周</td>
+                <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">bge-m3 v1.4 → v1.5（08-30）</a></td>
+                <td><span class="badge badge-amber">T1</span></td>
+                <td><span class="status-cell"><span class="dot dot-amber"></span>排查中</span></td>
+              </tr></tbody>
+          </table>
+        </div>
+        <div class="card r5-detail">
+          <h3>R5 归因摘要 <span class="r5-id" style="margin-left:6px">R5-20260914-02</span><span class="badge badge-blue" style="margin-left:6px">分析中</span></h3>
+          <div class="kv"><span class="k">现象</span><span class="v">跨域 recall@5 两周 -8.9pp，三周窗口累计逼近 -10.6pp</span></div>
+          <div class="kv"><span class="k">根因</span><span class="v">分析中（初判数据问题：embedding v1.4 / v1.5 混跑）</span></div>
+          <div class="kv"><span class="k">建议</span><span class="v">草拟中：版本一致性校验入快测</span></div>
+          <div class="kv"><span class="k">验证</span><span class="v">—</span></div>
+          <a class="r5-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5" target="_top">进入报告中心 R5 页签 →</a>
+        </div>
+      </div>
+    </div>
+    </div>
+  </div>
+</div>
+<div id="toast">演示交互：已受理（看板数据为静态示例）</div>
+<script>
+
+
+  // 修订B：期次选择 / 视图切换 / 被测系统切换
+  var PER_LIST = ['p208', 'p093', 'p087'];
+  var PER_CHIP = { p208: 'RUN-20260928-0208', p093: 'RUN-20260921-0093', p087: 'RUN-20260914-0087' };
+  var PER_DATE = { p208: '09-28', p093: '09-21', p087: '09-14' };
+  var PER_META = { p208: '09-28 18:42 完成 · 考卷 v2.4.0 · 距上次 7 天', p093: '09-21 19:10 完成 · 考卷 v2.4.0 · 距上次 7 天', p087: '09-14 18:55 完成 · 考卷 v2.3.0（换版前旧考卷）' };
+  var curPer = 'p208';
+  function setPeriod(p) {
+    curPer = p;
+    document.querySelectorAll('.period').forEach(function (d) { d.hidden = (d.getAttribute('data-p') !== p); });
+    document.getElementById('perChip').textContent = PER_CHIP[p];
+    document.querySelector('.per-date').textContent = PER_DATE[p];
+    document.getElementById('perMeta').textContent = PER_META[p];
+    document.querySelectorAll('.per-opt').forEach(function (o) { o.classList.toggle('on', o.getAttribute('data-p') === p); });
+    var last = (p === 'p208');
+    document.getElementById('histBadge').hidden = last;
+    document.getElementById('perBtn').classList.toggle('hist', !last);
+    document.getElementById('perMenu').hidden = true;
+  }
+  document.querySelectorAll('.per-opt').forEach(function (o) {
+    o.addEventListener('click', function () { setPeriod(o.getAttribute('data-p')); });
+  });
+  var perMenu = document.getElementById('perMenu');
+  var perBtn = document.getElementById('perBtn');
+  if (perBtn) { perBtn.addEventListener('click', function (e) { e.stopPropagation(); perMenu.hidden = !perMenu.hidden; }); }
+  document.addEventListener('click', function (e) {
+    if (!perMenu.hidden && !perMenu.contains(e.target) && e.target !== perBtn) { perMenu.hidden = true; }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { perMenu.hidden = true; } });
+  function setSys(v) {
+    var full = (v === 'sks');
+    document.querySelectorAll('.sec-safety').forEach(function (g) { g.hidden = !full; });
+    document.querySelectorAll('.sec-safety-na').forEach(function (g) { g.hidden = full; });
+    document.querySelectorAll('.ast-full').forEach(function (c) { c.hidden = !full; });
+    document.querySelectorAll('.ast-na').forEach(function (c) { c.hidden = full; });
+  }
+  var sysSel = document.getElementById('sys-sel');
+  if (sysSel) { sysSel.addEventListener('change', function () { setSys(sysSel.value); }); }
+
+  // 修订B3：KPI 卡下钻面板
+  function ddCloseAll() {
+    document.querySelectorAll('.dd-panel').forEach(function (p) { p.hidden = true; });
+    document.querySelectorAll('.kpi-dd.open').forEach(function (c) { c.classList.remove('open'); });
+  }
+  document.querySelectorAll('.kpi-dd').forEach(function (c) {
+    c.addEventListener('click', function (e) {
+      if (e.target.closest('.kpi-q')) { return; }
+      var p = c.parentNode.querySelector('.dd-panel');
+      var open = p.hidden;
+      ddCloseAll();
+      p.hidden = !open;
+      c.classList.toggle('open', open);
+    });
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.kpiw')) { ddCloseAll(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { ddCloseAll(); }
+  });
+
+document.addEventListener('DOMContentLoaded', function () {
+  var copPanel = document.getElementById('cop-panel');
+  var copClose = document.getElementById('cop-close');
+  if (copClose && copPanel) { copClose.addEventListener('click', function () { closePanel(); }); }
+  document.addEventListener('click', function (e) {
+    if (copPanel && !copPanel.hidden && !copPanel.contains(e.target) && aiFab && !aiFab.contains(e.target)) { closePanel(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && copPanel && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); copPanel.hidden = false; }
+    if (e.key === 'Escape' && copPanel) { closePanel(); }
+  });
+  var copSend = document.getElementById('cop-send');
+  if (copSend) { copSend.addEventListener('click', showToast); }
+  var copText = document.getElementById('cop-text');
+  if (copText) { copText.addEventListener('keydown', function (e) { if (e.key === 'Enter') { showToast(); } }); }
+
+  var side = document.getElementById('sidebar');
+  var sideBtn = document.getElementById('side-toggle');
+  if (side && sideBtn) {
+    var SIDE_KEY = 'openkb-side-collapsed';
+    function applySide(c) {
+      side.classList.toggle('collapsed', c);
+      sideBtn.textContent = c ? '\u00bb' : '\u00ab';
+      sideBtn.title = c ? '\u5c55\u5f00\u5bfc\u822a' : '\u6536\u8d77\u5bfc\u822a';
+    }
+    var saved = false;
+    try { saved = localStorage.getItem(SIDE_KEY) === '1'; } catch (e) { saved = false; }
+    applySide(saved);
+    sideBtn.addEventListener('click', function () {
+      var c = !side.classList.contains('collapsed');
+      applySide(c);
+      try { localStorage.setItem(SIDE_KEY, c ? '1' : '0'); } catch (e) {}
+    });
+  }
+
+  var toast = document.getElementById('toast');
+  var tt;
+  function showToast() {
+    toast.classList.add('show');
+    clearTimeout(tt);
+    tt = setTimeout(function () { toast.classList.remove('show'); }, 1800);
+  }
+
+  // A6 助手浮层：输入反馈（空输入 / 非法字符 / 正常应答）
+  var copSendBtn = document.getElementById('cop-send');
+  var copInput = document.getElementById('cop-text');
+  function copFeedback() {
+    var txt = copInput ? copInput.value : '';
+    var tip = document.getElementById('cop-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'cop-tip'; tip.className = 'cop-msg-tip';
+      var host = document.querySelector('.cop-body');
+      if (host) { host.appendChild(tip); } else { return; }
+    }
+    tip.className = 'cop-msg-tip';
+    if (!txt.trim()) { tip.textContent = '请输入指令或问题后再发送。'; tip.classList.add('err'); return; }
+    if (!/[\u4e00-\u9fa5a-zA-Z0-9]/.test(txt)) {
+      tip.textContent = '未识别到有效内容（仅含符号），请重新输入中文或编号。'; tip.classList.add('err'); return;
+    }
+    tip.textContent = '已受理：「' + txt.trim() + '」——只读结果库查询中，执行类指令将先弹出参数确认。';
+    tip.classList.add('ok');
+    if (copInput) { copInput.value = ''; }
+  }
+  if (copSendBtn) { copSendBtn.addEventListener('click', copFeedback); }
+  if (copInput) {
+    copInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); copFeedback(); }
+    });
+  }
+
+  document.querySelectorAll('[data-toast]').forEach(function (el) {
+    el.addEventListener('click', showToast);
+  });
+  /* AI 悬浮球：拖动 / 吸附 / 点击弹面板 */
+  var aiFab = document.getElementById('ai-fab');
+  var aiPanel = document.getElementById('cop-panel');
+  function closePanel() {
+    var p = document.getElementById('cop-panel');
+    if (p) { p.hidden = true; }
+    var f = document.getElementById('ai-fab');
+    if (f) { f.classList.remove('hidden'); }
+  }
+  function openPanel() {
+    if (aiPanel) { aiPanel.hidden = false; }
+    if (aiFab) { aiFab.classList.add('toast-off', 'hidden'); }
+  }
+  if (aiFab && aiPanel) {
+    var drag = { on: false, sx: 0, sy: 0, ox: 0, oy: 0, moved: 0 };
+    aiFab.addEventListener('mousedown', function (e) {
+      if (aiFab.classList.contains('docked')) { return; }
+      drag.on = true; drag.moved = 0;
+      var r = aiFab.getBoundingClientRect();
+      drag.sx = e.clientX; drag.sy = e.clientY;
+      drag.ox = window.innerWidth - r.right; drag.oy = window.innerHeight - r.bottom;
+      aiFab.classList.add('dragging');
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!drag.on) { return; }
+      var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+      var nr = Math.max(4, drag.ox - dx), nb = Math.max(4, drag.oy - dy);
+      aiFab.style.right = nr + 'px';
+      aiFab.style.bottom = nb + 'px';
+    });
+    document.addEventListener('mouseup', function () {
+      if (!drag.on) { return; }
+      drag.on = false;
+      aiFab.classList.remove('dragging');
+      var r = aiFab.getBoundingClientRect();
+      if (r.left + r.width / 2 > window.innerWidth - 60) {
+        aiFab.classList.add('docked');
+        aiFab.style.right = ''; aiFab.style.bottom = '';
+      } else if (drag.moved < 5) {
+        openPanel();
+      }
+    });
+    function togglePanel() {
+      if (aiFab.classList.contains('docked')) { aiFab.classList.remove('docked'); }
+      if (aiPanel.hidden) { openPanel(); } else { closePanel(); }
+    }
+    aiFab.addEventListener('pointerdown', function () { drag.moved = 0; });
+    aiFab.addEventListener('pointerup', function (e) {
+      if (drag.moved >= 5) { return; }
+      e.stopPropagation();
+      togglePanel();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        aiFab.classList.remove('docked');
+        openPanel();
+      }
+      if (e.key === 'Escape') { closePanel(); }
+    });
+  }
+
+});
+
+</script>
+<!-- AI 悬浮球 + 对话面板 -->
+<div class="ai-fab" id="ai-fab" role="button" aria-label="打开评测助手" tabindex="0">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M12 3.6c-4.9 0-8.9 3.3-8.9 7.4 0 2.3 1.2 4.3 3.1 5.7v3.2l3.3-1.9c.8.2 1.6.3 2.5.3 4.9 0 8.9-3.3 8.9-7.3S16.9 3.6 12 3.6z" fill="#fff" fill-opacity=".96"/>
+    <circle cx="8.6" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="12" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="15.4" cy="11" r="1.25" fill="#165DFF"/>
+  </svg>
+  <span class="ai-fab-dot" id="aiFabDot"></span>
+</div>
+<div class="cop-panel ai-fab-panel" id="cop-panel" hidden>
+            <div class="cop-head">
+              <b>评测助手</b>
+              <button class="cop-close" id="cop-close">×</button>
+            </div>
+            <div class="cop-body">
+              <div class="msg u"><div class="who">你</div><div class="bub">QA-D2 现在是什么版本？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">QA-D2 跨域检索集（200 题），最近换血 09-22，替换比例 12%（≤20% 上限），已全部标注。<br><span class="ref">→ 指标详情</span></div></div>
+              <div class="msg u"><div class="who">你</div><div class="bub">哪些数据集标注进度落后？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">当前 12 个数据集标注进度 97%；SEC-D3 投毒集进度 94% 为最低。
+              <div class="param-card">
+                <div class="ph">参数确认（评测参数不模糊执行）</div>
+                <div class="pr"><span>适配器</span><b>SKS 白盒</b></div>
+                <div class="pr"><span>数据集</span><b>QA-D1 / D2 / D3（800 题）</b></div>
+                <div class="pr"><span>报告格式</span><b>Markdown</b></div>
+                <div class="pc"><button data-toast>确认执行</button></div>
+              </div></div></div>
+            </div>
+            <div class="cop-input">
+              <input type="text" placeholder="问点什么，或直接下指令…" id="cop-text">
+              <button id="cop-send">发送</button>
+            </div>
+          </div>
+
+</body>
+</html>

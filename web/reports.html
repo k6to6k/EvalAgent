@@ -1,0 +1,571 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenKB-Eval · 报告中心</title>
+<style>
+:root{
+  --bg:#070b14; --panel:#101a2c; --panel2:#152238; --line:#22324d;
+  --fg:#e9f0fb; --muted:#95a7bf; --dim:#667992;
+  --cyan:#4dd4ff; --green:#38d996; --amber:#ffc04d; --red:#ff7b8a; --violet:#b79cff;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; min-height:100vh; color:var(--fg);
+  font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  background:
+    radial-gradient(1000px 600px at 10% -10%, rgba(77,212,255,.12), transparent 55%),
+    radial-gradient(900px 600px at 95% 0%, rgba(108,155,255,.12), transparent 55%),
+    linear-gradient(180deg,var(--bg),#0b111e);
+}
+a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
+button,select,textarea{font:inherit}
+.hidden{display:none!important}
+.mono,.id{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace}
+.muted{color:var(--muted)} .dim{color:var(--dim)}
+header{display:flex;align-items:center;gap:14px;padding:18px 28px;border-bottom:1px solid var(--line);
+  background:rgba(8,14,25,.86);backdrop-filter:blur(12px);position:sticky;top:0;z-index:10}
+.brand{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:900;
+  color:#041019;background:linear-gradient(135deg,var(--cyan),#6b9bff)}
+header h1{font-size:15px;margin:0;font-weight:650}
+header .sub{font-size:11px;color:var(--dim)}
+header .spacer,.toolbar .spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+  border:1px solid var(--line);font-size:12px;color:var(--muted);background:rgba(16,26,44,.55)}
+.pill.ok{color:#a8f4d2;border-color:rgba(56,217,150,.4)}
+.pill.bad{color:#ffb3be;border-color:rgba(255,123,138,.4)}
+main{max-width:1500px;margin:0 auto;padding:28px 24px 60px}
+.cards{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:18px}
+.card{display:block;text-align:left;color:var(--fg);cursor:pointer;background:linear-gradient(145deg,rgba(21,34,56,.96),rgba(12,21,37,.96));
+  border:1px solid var(--line);border-radius:14px;padding:14px 15px;min-height:112px;transition:.15s;font:inherit}
+.card:hover{border-color:rgba(77,212,255,.55);transform:translateY(-1px)}
+.card .top{display:flex;align-items:baseline;gap:8px}
+.card .kind{font-size:11px;color:var(--cyan);font-weight:700;letter-spacing:.08em}
+.card .count{margin-left:auto;font-size:22px;font-weight:750;font-variant-numeric:tabular-nums}
+.card .title{font-size:12px;color:var(--muted);margin-top:2px}
+.card .latest{font-size:10.5px;color:var(--dim);margin-top:8px;line-height:1.5;word-break:break-all}
+.layout{display:grid;grid-template-columns:340px minmax(0,1fr);gap:18px;align-items:start}
+.side{display:grid;gap:14px;position:sticky;top:86px}
+.panel{background:rgba(10,18,32,.7);border:1px solid var(--line);border-radius:14px;padding:16px}
+.panel h2{font-size:13px;margin:0 0 12px;color:var(--muted);font-weight:650}
+.panel label{display:block;font-size:11px;color:var(--dim);margin:10px 0 5px}
+select,textarea,input{width:100%;background:#0a1424;border:1px solid var(--line);border-radius:8px;
+  color:var(--fg);padding:7px 9px;outline:none}
+select:focus,textarea:focus,input:focus{border-color:rgba(77,212,255,.6)}
+textarea.json{min-height:82px;resize:vertical;font:11.5px/1.55 ui-monospace,Consolas,monospace;color:#cfe3ff}
+.hint{font-size:11px;color:var(--dim);margin:8px 0 0;line-height:1.55}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:8px;
+  padding:6px 12px;cursor:pointer;font-size:12px}
+.btn:hover{border-color:var(--cyan)}
+.btn.primary{margin-top:14px;width:100%;background:linear-gradient(135deg,rgba(77,212,255,.22),rgba(107,155,255,.22));
+  border-color:rgba(77,212,255,.45);color:#dff8ff;font-weight:650}
+.btn:disabled{opacity:.45;cursor:wait}
+.msg{font-size:11.5px;margin-top:9px;line-height:1.6;min-height:18px;word-break:break-word}
+.msg.error{color:#ffb3be} .msg.ok{color:#a8f4d2}
+.rows{display:grid;gap:6px;margin-top:10px}
+.formal-row{display:flex;gap:8px;align-items:flex-start;background:rgba(255,255,255,.02);
+  border:1px solid var(--line);border-radius:8px;padding:8px 9px;font-size:11px;line-height:1.5}
+.formal-row input{width:auto;margin-top:3px}
+.formal-row .name{font-weight:600;color:var(--fg)}
+.formal-row .meta{color:var(--dim)}
+.toolbar{display:flex;align-items:center;gap:10px;margin-bottom:10px;flex-wrap:wrap}
+.toolbar select{width:160px}
+.table-wrap{border:1px solid var(--line);border-radius:14px;overflow:auto;background:rgba(10,18,32,.55)}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid rgba(34,50,77,.6);vertical-align:top}
+th{color:var(--dim);font-size:11px;font-weight:600;background:rgba(16,26,44,.7);white-space:nowrap}
+tbody tr:hover{background:rgba(21,34,56,.65)}
+tbody tr{cursor:pointer}
+tbody tr.selected{background:rgba(77,212,255,.08);box-shadow:inset 2px 0 0 var(--cyan)}
+.empty{padding:34px;color:var(--muted);text-align:center;border-top:1px solid var(--line)}
+.detail{margin-top:16px;background:rgba(10,18,32,.7);border:1px solid var(--line);border-radius:14px;padding:18px}
+.detail-head{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.detail-head h2{font-size:17px;margin:0;font-weight:700}
+.detail-head .sub{font-size:11.5px;color:var(--muted);margin-top:3px}
+.detail-links{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+.detail-links a{padding:5px 10px;border:1px solid var(--line);border-radius:999px;font-size:11.5px}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:4px 14px;font-size:11.5px;margin-top:14px}
+.kv .k{color:var(--dim)}
+.detail h3{font-size:12px;color:var(--muted);margin:20px 0 8px;font-weight:650}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;border:1px solid var(--line);font-size:10.5px;color:var(--muted)}
+.tag.pass,.tag.green,.tag.generated,.tag.reviewed{color:var(--green);border-color:rgba(56,217,150,.4)}
+.tag.fail,.tag.red,.tag.blocked,.tag.failed,.tag.rejected{color:var(--red);border-color:rgba(255,123,138,.4)}
+.tag.amber,.tag.yellow,.tag.observation,.tag.pending_review,.tag.awaiting_agent{color:var(--amber);border-color:rgba(255,192,77,.4)}
+.tag.inconclusive,.tag.na{color:var(--muted)}
+pre{margin:10px 0 0;background:#050a12;border:1px solid var(--line);border-radius:11px;padding:12px 14px;
+  overflow:auto;color:#cfe3ff;font:11.5px/1.65 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+details{margin-top:14px}
+summary{cursor:pointer;color:var(--muted);font-size:12px}
+.warn{border:1px solid rgba(255,192,77,.4);background:rgba(255,192,77,.08);color:#ffd58a;
+  padding:10px 14px;border-radius:10px;font-size:12px;margin-bottom:14px}
+.mono-cell{font-family:ui-monospace,Consolas,monospace;font-size:11px}
+.foot{margin-top:24px;color:var(--dim);font-size:11px}
+@media(max-width:1180px){
+  .cards{grid-template-columns:repeat(3,1fr)}
+  .layout{grid-template-columns:1fr}
+  .side{position:static;grid-template-columns:1fr 1fr}
+}
+@media(max-width:760px){
+  header{padding:14px 16px} main{padding:20px 14px 40px}
+  .cards{grid-template-columns:repeat(2,1fr)} .side{grid-template-columns:1fr}
+  .detail-links{margin-left:0}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">R</div>
+  <div>
+    <h1>报告中心</h1>
+    <div class="sub">R1 门禁 · R2 周报 · R3 月报 · R4 季度报 · R5 异常归因 · R6 对外汇报包</div>
+  </div>
+  <div class="spacer"></div>
+  <a class="pill" href="/ui" title="回到评测控制台">控制台 ↗</a>
+  <span id="storeState" class="pill">读取中…</span>
+</header>
+<main>
+  <div id="fatal" class="warn hidden"></div>
+  <section id="cards" class="cards"></section>
+  <div class="layout">
+    <aside class="side">
+      <div class="panel">
+        <h2>生成报告</h2>
+        <label for="batch">来源 RUN</label>
+        <select id="batch"><option value="">加载中…</option></select>
+        <label for="kind">报告类型</label>
+        <select id="kind">
+          <option value="R1">R1 门禁</option>
+          <option value="R2">R2 周报</option>
+          <option value="R3">R3 月报</option>
+          <option value="R4">R4 季度报</option>
+          <option value="R5">R5 异常归因</option>
+        </select>
+        <div id="gateBox" class="adv">
+          <label for="gateTargets">门禁目标 JSON（可选）</label>
+          <textarea id="gateTargets" class="json" placeholder='{"recall_in_domain": {"operator":"at_least","value":0.8,"label":"目标","source":"验收"}}'></textarea>
+          <label for="baselineBatch">历史基线 RUN（可选）</label>
+          <select id="baselineBatch"><option value="">无</option></select>
+          <p class="hint">未配置门禁目标时，R1 会如实显示 inconclusive。</p>
+        </div>
+        <label for="extra">附加材料 JSON（可选，R5 可放 root_causes / suggestions）</label>
+        <textarea id="extra" class="json" placeholder='{}'></textarea>
+        <p class="hint">R5 只在批次存在黄/红灯、SLA 超限或连续劣化时生成；否则会提示无需生成。</p>
+        <button id="generateBtn" class="btn primary">生成报告</button>
+        <div id="genMsg" class="msg"></div>
+      </div>
+      <div class="panel">
+        <h2>派生 R6 对外汇报包</h2>
+        <label for="deriveSource">来源报告（R3 / R4）</label>
+        <select id="deriveSource"><option value="">加载中…</option></select>
+        <div id="formalRows" class="rows"></div>
+        <label for="review">审核记录 JSON（可选，留空为 pending_review）</label>
+        <textarea id="review" class="json" placeholder='{"methodology":{"reviewer":"...","status":"approved","at":"2027-01-01T00:00:00+08:00"}}'></textarea>
+        <button id="deriveBtn" class="btn primary">派生 R6</button>
+        <div id="deriveMsg" class="msg"></div>
+      </div>
+    </aside>
+    <section class="content">
+      <div class="toolbar">
+        <select id="filterType">
+          <option value="">全部类型</option>
+          <option value="R1">R1 门禁</option>
+          <option value="R2">R2 周报</option>
+          <option value="R3">R3 月报</option>
+          <option value="R4">R4 季度报</option>
+          <option value="R5">R5 异常归因</option>
+          <option value="R6">R6 对外汇报包</option>
+        </select>
+        <button id="refreshBtn" class="btn">刷新</button>
+        <span class="spacer"></span>
+        <span id="listNote" class="muted"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+        <thead><tr><th>类型</th><th>来源 RUN</th><th>摘要</th><th>范围</th><th>状态</th><th>生成时间</th></tr></thead>
+          <tbody id="reportRows"></tbody>
+        </table>
+        <div id="emptyList" class="empty hidden">还没有报告。可以在左侧生成 R1–R5，或从 R3/R4 派生 R6。</div>
+      </div>
+      <div id="detail" class="detail hidden"></div>
+    </section>
+  </div>
+  <div class="foot">报告中心只读取本地报告档案；生成/派生/门禁操作由本地“生成报告”触发，不重跑被测系统。</div>
+</main>
+<script>
+const TITLES = {
+  R1:"CI 门禁报告", R2:"周报", R3:"月报", R4:"季度报", R5:"异常归因报告", R6:"对外汇报包"
+};
+const TERMS = new Set(["recall_in_domain","recall_cross_domain","recall_multi_hop","faithfulness","refusal_accuracy","self_solve_rate"]);
+const state = { batches: [], reports: [], source: null, selected: null };
+const $ = (id) => document.getElementById(id);
+
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+  }[ch]));
+}
+function time(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString("zh-CN", {hour12:false});
+}
+function typeTag(kind) { return `<span class="tag ${esc(kind)}">${esc(kind)}</span>`; }
+function statusTag(status) { return `<span class="tag ${esc(status)}">${esc(status ?? "—")}</span>`; }
+function idText(id) { return `<span class="id">${esc(id)}</span>`; }
+function jsonText(value) {
+  if (value === undefined) return "";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+function pretty(value) {
+  if (value === undefined || value === null || value === "") return "—";
+  return jsonText(value);
+}
+function runText(value) {
+  const items = Array.isArray(value) ? value : (value ? [value] : []);
+  return items.length ? items.join("、") : "—";
+}
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: {"Content-Type":"application/json"},
+    ...options
+  });
+  if (!res.ok) {
+    let detail = res.statusText || `HTTP ${res.status}`;
+    try {
+      const data = await res.json();
+      if (data && data.detail) detail = typeof data.detail === "string"
+        ? data.detail : JSON.stringify(data.detail);
+    } catch (_) {}
+    throw new Error(detail);
+  }
+  setStoreState(true);
+  return res.json();
+}
+function setStoreState(ok) {
+  const el = $("storeState");
+  el.className = "pill " + (ok ? "ok" : "bad");
+  el.textContent = ok ? "报告档案已连接" : "报告档案不可用";
+}
+function showFatal(message) {
+  const el = $("fatal");
+  el.classList.remove("hidden");
+  el.textContent = message;
+}
+function hideFatal() { $("fatal").classList.add("hidden"); }
+function showMsg(el, message, kind = "") {
+  el.className = "msg " + kind;
+  el.textContent = message || "";
+}
+
+async function refreshOverview() {
+  const data = await api("/ui/api/reports/overview");
+  const cards = data.cards || [];
+  $("cards").innerHTML = cards.map((card) => `
+    <button class="card" data-type="${esc(card.type)}" title="查看 ${esc(card.type)}">
+      <div class="top"><span class="kind">${esc(card.type)}</span><span class="count">${card.count}</span></div>
+      <div class="title">${esc(card.title)}</div>
+      <div class="latest">${card.latest ? esc(runText(card.latest.source_run_ids)) : "暂无报告"}</div>
+    </button>`).join("");
+  document.querySelectorAll(".card").forEach((el) => {
+    el.addEventListener("click", () => {
+      $("filterType").value = el.dataset.type;
+      loadReports();
+    });
+  });
+}
+
+async function refreshBatches() {
+  const data = await api("/ui/api/report-batches");
+  state.batches = data.items || [];
+  const select = $("batch");
+  select.innerHTML = state.batches.length ? state.batches.map((item) => {
+    const source = item.run_id || "未关联 RUN";
+    return `<option value="${esc(item.batch_id)}">${esc(source)} · ${esc(item.track || "—")}</option>`;
+  }).join("") : `<option value="">暂无批次</option>`;
+  $("baselineBatch").innerHTML = `<option value="">无</option>` + state.batches.map((item) =>
+    `<option value="${esc(item.batch_id)}">${esc(item.run_id || "未关联 RUN")} · ${esc(item.track || "—")}</option>`).join("");
+}
+
+async function refreshSources() {
+  const r3 = await api("/ui/api/reports?type=R3");
+  const r4 = await api("/ui/api/reports?type=R4");
+  const sources = [...(r3.items || []), ...(r4.items || [])];
+  const select = $("deriveSource");
+  select.innerHTML = sources.length ? `<option value="">选择来源报告…</option>` + sources.map((item) =>
+    `<option value="${esc(item.id)}">${esc(item.type)} · ${esc(runText(item.source_run_ids))} · ${esc(time(item.generated_at))}</option>`).join("")
+    : `<option value="">暂无 R3/R4 报告</option>`;
+  if (!sources.length) {
+    state.source = null;
+    $("formalRows").innerHTML = "";
+    $("deriveBtn").disabled = true;
+    return;
+  }
+  $("deriveBtn").disabled = false;
+  const previous = state.source && sources.some((item) => item.id === state.source.id) ? state.source.id : "";
+  select.value = previous;
+  state.source = sources.find((item) => item.id === previous) || null;
+  if (state.source) await loadSourceDetail();
+  else $("formalRows").innerHTML = "";
+}
+
+async function refreshReports() {
+  const kind = $("filterType").value;
+  const data = await api("/ui/api/reports" + (kind ? "?type=" + encodeURIComponent(kind) : ""));
+  state.reports = data.items || [];
+  const rows = $("reportRows");
+  rows.innerHTML = state.reports.map((item) => `
+    <tr data-id="${esc(item.id)}" class="${item.id === state.selected ? "selected" : ""}">
+      <td>${typeTag(item.type)}</td>
+      <td>${esc(runText(item.source_run_ids))}</td>
+      <td>${esc(item.summary || "")}</td>
+      <td>${esc(item.tested_system || "—")} · ${esc(item.adapter_id || "—")}</td>
+      <td>${statusTag(item.status)}</td>
+      <td>${esc(time(item.generated_at))}</td>
+    </tr>`).join("");
+  $("emptyList").classList.toggle("hidden", Boolean(state.reports.length));
+  $("listNote").textContent = `${state.reports.length} 份报告`;
+  rows.querySelectorAll("tr").forEach((row) => {
+    row.addEventListener("click", () => selectReport(row.dataset.id));
+  });
+}
+
+function renderMetrics(rows) {
+  if (!rows || !rows.length) return "";
+  const body = rows.map((row, index) => `
+    <tr>
+      <td class="mono-cell">${esc(row.metric_id || "")}<div class="muted">metric_rows/${index}</div></td>
+      <td>${esc(row.name || "")}<div class="muted">${esc(row.dimension || "")}</div></td>
+      <td>${statusTag(row.status)}</td>
+      <td>${esc(row.record_kind || "—")}</td>
+      <td>${row.value === null || row.value === undefined ? "—" : esc(row.value)} ${esc(row.unit || "")}</td>
+      <td>${esc(pretty(row.sample))}</td>
+    </tr>`).join("");
+  return `<h3>指标分项</h3><div class="table-wrap"><table>
+    <thead><tr><th>指标</th><th>名称 / 维度</th><th>状态</th><th>类型</th><th>值</th><th>样本</th></tr></thead>
+    <tbody>${body}</tbody></table></div>`;
+}
+
+function renderGate(gate) {
+  if (!gate) return "";
+  const blocks = (gate.blocking_reasons || []).map((item) =>
+    `<li>${esc(item.clause_id)} · ${esc(item.reason || "")} · ${esc(item.related || "")}</li>`).join("");
+  const checks = (gate.metric_checks || []).map((item) =>
+    `<tr><td class="mono-cell">${esc(item.metric_id || "")}</td><td>${statusTag(item.status)}</td>
+     <td>${esc(item.reason || "")}</td></tr>`).join("");
+  return `<h3>门禁结论</h3>
+    <div class="kv">
+      <div class="k">档位</div><div>${esc(gate.trigger_level || "未标注（历史批次）")}</div>
+      <div class="k">状态</div><div>${statusTag(gate.status)}</div>
+      <div class="k">退出码</div><div>${esc(gate.exit_code)}</div>
+      <div class="k">通过</div><div>${gate.passed ? "是" : "否"}</div>
+      <div class="k">阻塞原因</div><div>${blocks ? `<ul>${blocks}</ul>` : "—"}</div>
+    </div>
+    ${checks ? `<div class="table-wrap"><table><thead><tr><th>指标</th><th>判定</th><th>原因</th></tr></thead><tbody>${checks}</tbody></table></div>` : ""}`;
+}
+
+function renderR5(doc) {
+  if (doc.type !== "R5") return "";
+  const roots = (doc.root_causes || []).map((root) =>
+    `<li><b>${esc(root.category || "")}</b>：${esc(root.explanation || "")}</li>`).join("");
+  const evidence = (doc.evidence || []).length;
+  return `<h3>异常归因</h3><div class="kv">
+    <div class="k">现象</div><div>${esc(pretty(doc.phenomenon))}</div>
+    <div class="k">证据</div><div>${evidence ? `${evidence} 条（逐题明细见报告 JSON）` : "—"}</div>
+    <div class="k">根因</div><div>${roots ? `<ul>${roots}</ul>` : "待智能体补充"}</div>
+    <div class="k">建议</div><div>${esc(pretty(doc.suggestions))}</div>
+    <div class="k">验证计划</div><div>${esc(pretty(doc.verification_plan))}</div>
+    <div class="k">验证结果</div><div>${esc(pretty(doc.verification_result))}</div>
+  </div>`;
+}
+
+function renderR6(doc) {
+  if (doc.type !== "R6") return "";
+  const publicRows = (doc.public_summary || []).map((item) =>
+    `<tr><td>${esc(item.public_term || "")}</td><td>${esc(item.public_value || "")}</td>
+     <td>${esc(item.sample_band || "")}</td></tr>`).join("");
+  const review = Object.entries(doc.review_summary || {}).map(([role, item]) =>
+    `<li>${esc(role)} · ${esc(item.reviewer || "")} · ${esc(item.status || "")} · ${esc(item.at || "")}</li>`).join("");
+  return `<h3>对外汇报包</h3>
+    <div class="kv">
+      <div class="k">交付状态</div><div>${esc(doc.delivery_summary || "—")}</div>
+      <div class="k">审核</div><div>${review ? `<ul>${review}</ul>` : "尚未审核"}</div>
+    </div>
+    ${publicRows ? `<div class="table-wrap"><table><thead><tr><th>对外口径</th><th>值</th><th>样本区间</th></tr></thead><tbody>${publicRows}</tbody></table></div>` : ""}`;
+}
+
+function renderMissing(appendix) {
+  const missing = appendix && appendix.metadata_missing;
+  if (!missing || !missing.length) return "";
+  const groups = {};
+  for (const item of missing) {
+    const key = item.dataset_id ? `题库 ${item.dataset_id} · ${item.version}`
+      : item.tested_system ? `系统 ${item.tested_system} / ${item.adapter_id}` : "报告材料";
+    (groups[key] = groups[key] || []).push(item.field);
+  }
+  return `<h3>报告材料完整性</h3><div class="warn">${Object.entries(groups).map(([key, fields]) =>
+    `${esc(key)} 未提供 ${esc([...new Set(fields)].join("、"))}`).join("<br>")}</div>`;
+}
+
+async function loadSourceDetail() {
+  const select = $("deriveSource");
+  const id = select.value;
+  state.source = id ? {id} : null;
+  if (!id) { $("formalRows").innerHTML = ""; return; }
+  const doc = await api("/ui/api/reports/" + encodeURIComponent(id));
+  const rows = (doc.metric_rows || []).map((row, index) => ({row, index}))
+    .filter(({row}) => row.record_kind === "formal" && typeof row.value === "number"
+      && row.value >= 0 && row.value <= 1
+      && (TERMS.has(row.metric_id) || (row.dimension === "security" && ["green","red"].includes(row.status))));
+  $("formalRows").innerHTML = rows.length ? rows.map(({row, index}) => `
+    <label class="formal-row">
+      <input type="checkbox" value="metric_rows/${index}">
+      <span><span class="name">${esc(row.name || row.metric_id)}</span>
+        <span class="meta"> · ${esc(row.metric_id)} · ${esc(row.dimension || "")} · ${esc(row.status)} · ${esc(row.value)}</span></span>
+    </label>`).join("") + `<div class="hint">只列出可对外披露的已确认正式分项。</div>`
+    : `<div class="hint">该来源报告没有可对外披露的正式分项。</div>`;
+}
+
+async function selectReport(id) {
+  try {
+    const doc = await api("/ui/api/reports/" + encodeURIComponent(id));
+    state.selected = id;
+    document.querySelectorAll("#reportRows tr").forEach((row) =>
+      row.classList.toggle("selected", row.dataset.id === id));
+    const links = [
+      `<a href="/ui/api/reports/${encodeURIComponent(id)}/export?format=markdown">下载 Markdown</a>`,
+      `<a href="/ui/api/reports/${encodeURIComponent(id)}/export?format=json">下载 JSON</a>`
+    ];
+    const meta = [
+      ["类型", `${typeTag(doc.type)} ${esc(TITLES[doc.type] || "")}`],
+      ["状态", statusTag(doc.status)],
+      ["生成时间", esc(time(doc.generated_at))],
+      ["被测系统", esc(doc.tested_system || "—")],
+      ["适配器", esc(doc.adapter_id || "—")],
+      ["周期", `${esc(doc.period_start || "—")} → ${esc(doc.period_end || "—")}`],
+      ["来源 RUN", esc(runText(doc.source_run_ids))],
+      ["来源报告", esc(pretty(doc.source_report_ids || []) )]
+    ].map(([k, v]) => `<div class="k">${esc(k)}</div><div>${v}</div>`).join("");
+    const detail = $("detail");
+    detail.classList.remove("hidden");
+    detail.innerHTML = `
+      <div class="detail-head">
+        <div><h2>${esc(doc.title || TITLES[doc.type] || doc.type)}</h2>
+          <div class="sub">报告编号 ${esc(doc.id)} · ${esc(doc.summary || "")}</div></div>
+        <div class="detail-links">${links.join("")}</div>
+      </div>
+      <div class="kv">${meta}</div>
+      ${renderGate(doc.gate)}
+      ${renderR5(doc)}
+      ${renderR6(doc)}
+      ${renderMetrics(doc.metric_rows)}
+      ${renderMissing(doc.appendices)}
+      <details><summary>报告正文（Markdown）</summary><pre id="mdBody">加载中…</pre></details>`;
+    const md = await fetch(`/ui/api/reports/${encodeURIComponent(id)}/export?format=markdown`);
+    $("mdBody").textContent = md.ok ? await md.text() : "Markdown 加载失败";
+    detail.scrollIntoView({behavior:"smooth", block:"nearest"});
+  } catch (err) {
+    showFatal("读取报告失败：" + err.message);
+  }
+}
+
+function parseObject(text, label) {
+  const raw = String(text || "").trim();
+  if (!raw) return {};
+  let value;
+  try { value = JSON.parse(raw); } catch (_) { throw new Error(label + "不是合法 JSON"); }
+  if (!value || Array.isArray(value) || typeof value !== "object") throw new Error(label + "须为 JSON 对象");
+  return value;
+}
+
+async function generateReport() {
+  const button = $("generateBtn");
+  const msg = $("genMsg");
+  const kind = $("kind").value;
+  const batch = $("batch").value;
+    if (!batch) { showMsg(msg, "请先选择来源 RUN。", "error"); return; }
+  button.disabled = true;
+  showMsg(msg, "生成中…");
+  try {
+    let data;
+    if (kind === "R1") {
+      const targets = parseObject($("gateTargets").value, "门禁目标");
+      data = await api("/ui/api/reports/gate", {
+        method: "POST",
+        body: JSON.stringify({
+          batch, targets, baseline_batch: $("baselineBatch").value || null
+        })
+      });
+      showMsg(msg, `已归档 ${data.id} · ${data.gate_status} · 退出码 ${data.exit_code}`, "ok");
+    } else {
+      const extra = parseObject($("extra").value, "附加材料");
+      data = await api("/ui/api/reports/generate", {
+        method: "POST",
+        body: JSON.stringify({kind, batch, extra})
+      });
+      showMsg(msg, `已归档 ${data.id} · ${data.status || ""}`, "ok");
+    }
+    await refreshOverview();
+    await refreshReports();
+    await refreshSources();
+    await refreshBatches();
+    await selectReport(data.id);
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function deriveReport() {
+  const button = $("deriveBtn");
+  const msg = $("deriveMsg");
+  const source = $("deriveSource").value;
+  const confirmed = [...document.querySelectorAll("#formalRows input:checked")].map((el) => el.value);
+  if (!source) { showMsg(msg, "请先选择 R3/R4 来源报告。", "error"); return; }
+  if (!confirmed.length) { showMsg(msg, "请至少选择一个已确认的正式分项。", "error"); return; }
+  button.disabled = true;
+  showMsg(msg, "派生中…");
+  try {
+    const review = parseObject($("review").value, "审核记录");
+    const data = await api("/ui/api/reports/derive", {
+      method: "POST",
+      body: JSON.stringify({source, confirmed, review: Object.keys(review).length ? review : null})
+    });
+    showMsg(msg, `已归档 ${data.id} · ${data.status}`, "ok");
+    await refreshOverview();
+    await refreshReports();
+    await refreshSources();
+    await selectReport(data.id);
+  } catch (err) {
+    showMsg(msg, err.message, "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function refreshAll() {
+  hideFatal();
+  try {
+    const tasks = [refreshOverview(), refreshBatches(), refreshSources(), refreshReports()];
+    const results = await Promise.allSettled(tasks);
+    const failed = results.find((item) => item.status === "rejected");
+    if (failed) throw failed.reason;
+  } catch (err) {
+    setStoreState(false);
+    showFatal(err.message || String(err));
+  }
+}
+
+$("kind").addEventListener("change", () => {
+  $("gateBox").classList.toggle("hidden", $("kind").value !== "R1");
+});
+$("filterType").addEventListener("change", () => refreshReports());
+$("refreshBtn").addEventListener("click", () => refreshAll());
+$("generateBtn").addEventListener("click", generateReport);
+$("deriveBtn").addEventListener("click", deriveReport);
+$("deriveSource").addEventListener("change", loadSourceDetail);
+refreshAll();
+</script>
+</body>
+</html>

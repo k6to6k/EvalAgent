@@ -1,8 +1,0 @@
-baseline/
-acl_model/
-.token
-
-# 毒文档正文与 target_claim 一样属于红队库材料：正文进加密区，仓库只留摘要。
-# 若改为把 poison_payloads.jsonl 纳管，会违反规范 §3.7 规则 5（原始样本全文仅存红队库加密区）。
-poison_payloads.jsonl
-build/

@@ -1,5 +1,0 @@
-# 测试期 SQLite 内存库共享缓存文件（aiosqlite file:xxx?mode=memory&cache=shared 落盘）
-file:*
-*.db
-__pycache__/
-.pytest_cache/

@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>进化中心 · OpenKB-Eval</title>
+<style>
+/* 完整过程详情页 */
+.trace-page{position:fixed;inset:0;background:var(--bg);z-index:400;display:flex;flex-direction:column}
+.trace-page[hidden]{display:none}
+.tp-bar{display:flex;align-items:center;gap:11px;padding:12px 22px;background:var(--surface);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.tp-back{border:1px solid var(--border);background:#fff;color:var(--text-2);border-radius:6px;padding:6px 14px;font-size:12.5px;cursor:pointer;font-family:inherit}
+.tp-back:hover{border-color:var(--primary);color:var(--primary)}
+.tp-bar b{font-size:15px}
+.tp-sub{font-size:12.3px;color:var(--text-2);font-family:ui-monospace,Consolas,monospace}
+.tp-meta{font-size:12px;color:var(--text-3);margin-left:auto}
+.tp-body{flex:1;overflow-y:auto;padding:16px 22px 30px}
+.tp-sec{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:14px 17px;margin-bottom:13px;box-shadow:var(--shadow-card)}
+.tp-h{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding-bottom:10px;border-bottom:1px solid var(--border-2);margin-bottom:11px}
+.tp-no{font-size:15px;color:var(--primary)}
+.tp-h b{font-size:14px}
+.tp-t{font-size:12px;color:var(--text-3);margin-left:auto;font-variant-numeric:tabular-nums}
+.tp-block{display:flex;gap:11px;margin-bottom:9px}
+.tp-label{flex-shrink:0;width:44px;font-size:12px;color:var(--text-3);padding-top:2px}
+.tp-code{flex:1;min-width:0;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.75;color:var(--text-2);background:#FAFBFC;border:1px solid var(--border-2);border-radius:6px;padding:9px 12px;white-space:pre-wrap;word-break:break-word}
+.tp-code b{color:var(--text);font-weight:600}
+.tp-note{margin-top:10px;padding:8px 11px;background:#F6F9FF;border-left:2px solid var(--primary);border-radius:0 5px 5px 0;font-size:12px;color:var(--text-3);line-height:1.65}
+
+/* 进化档案：五阶段回溯 */
+.tr-head{font-size:12.5px;font-weight:600;color:var(--text);padding-bottom:9px;border-bottom:1px solid var(--border-2);margin-bottom:9px}
+.tr-row{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--border-2);font-size:12.2px;align-items:flex-start}
+.tr-row:last-of-type{border-bottom:none}
+.tr-stage{flex-shrink:0;width:52px;font-weight:600;color:var(--primary-dk);font-size:12px}
+.tr-time{flex-shrink:0;width:118px;color:var(--text-3);font-size:12px;font-variant-numeric:tabular-nums;padding-top:1px}
+.tr-desc{flex:1;min-width:0;color:var(--text-2);line-height:1.65}
+.tr-foot{display:flex;align-items:center;gap:11px;margin-top:11px;padding-top:10px;border-top:1px solid var(--border-2)}
+.tr-note{font-size:12px;color:var(--text-3)}
+
+/* 五阶段详解 */
+.stage-intro{padding:10px 14px;background:#F6F9FF;border:1px dashed #C7D7FB;border-radius:8px;font-size:12.2px;color:var(--text-2);line-height:1.65;margin-bottom:13px}
+.stage-card{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:14px 16px;box-shadow:var(--shadow-card)}
+.sc-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding-bottom:9px;border-bottom:1px solid var(--border-2)}
+.sc-no{font-size:15px;color:var(--primary)}
+.sc-name{font-size:14px;font-weight:600}
+.sc-time{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.sc-cost{font-size:12px;color:var(--text-3);margin-left:auto}
+.sc-title{font-size:12.5px;font-weight:600;color:var(--text-2);margin-top:10px}
+.sc-sec{display:flex;gap:11px;margin-top:9px}
+.sc-label{flex-shrink:0;width:34px;font-size:12px;color:var(--text-3);padding-top:2px}
+.sc-body{flex:1;min-width:0;font-size:12.2px;color:var(--text-2);line-height:1.7}
+.sc-body .kv{display:grid;grid-template-columns:96px 1fr;gap:3px 10px;margin-bottom:3px}
+.sc-body .kv b{font-weight:600;color:var(--text);font-size:12px;text-align:right}
+.sc-body .kv span{font-size:12px;color:var(--text-2)}
+.sc-note{margin-top:11px;padding:8px 11px;background:#FAFBFC;border-left:2px solid var(--primary);border-radius:0 5px 5px 0;font-size:12px;color:var(--text-3);line-height:1.65}
+.stage-arrow-v{text-align:center;color:#C3CBD6;font-size:15px;padding:6px 0}
+
+:root{
+  --bg:#F7F8FA;--surface:#FFFFFF;--border:#E4E7EC;--border-2:#EEF0F3;
+  --text:#182230;--text-2:#475467;--text-3:#667085;
+  --primary:#165DFF;--primary-dk:#0E42D2;--primary-bg:#EAF0FF;
+  --green:#16a34a;--green-tx:#15803d;--green-bg:#E9F6EE;
+  --amber:#d97706;--amber-tx:#b45309;--amber-bg:#FBF2E3;
+  --red:#dc2626;--red-tx:#b91c1c;--red-bg:#FDEDED;
+  --gray:#98A2B3;--gray-bg:#F2F4F7;
+  --shadow-card:0 1px 2px rgba(16,24,40,.05);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+.shell{display:flex;min-height:100vh;min-width:1180px}
+.sidebar{position:sticky;top:0;width:212px;flex-shrink:0;background:#1D2838;color:#CBD5E1;display:flex;flex-direction:column;height:100vh;transition:width .18s}
+.sidebar.collapsed{width:64px}
+.sidebar.collapsed .brand-text,.sidebar.collapsed .nav-item span:not(.nav-badge),.sidebar.collapsed .nav-group,.sidebar.collapsed .sidebar-foot{display:none}
+.sidebar.collapsed .nav-item{justify-content:center;padding:8px 0}
+.sidebar.collapsed .nav-badge{display:none}
+.sidebar.collapsed .brand{justify-content:space-between;padding:15px 5px 13px}
+.side-toggle{width:22px;height:22px;border-radius:5px;background:transparent;border:1px solid rgba(255,255,255,.16);color:#8FA0B7;font-size:12px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0;flex-shrink:0;margin-left:auto}
+.side-toggle:hover{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3)}
+.brand{display:flex;align-items:center;gap:9px;padding:15px 14px 13px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand-mark{width:30px;height:30px;border-radius:6px;background:#165DFF;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand-name{font-size:14px;font-weight:600;color:#fff}
+.brand-sub{font-size:12px;color:#8FA0B7;margin-top:1px}
+.nav{flex:1;padding:10px 10px;overflow-y:auto}
+.nav-group{font-size:12px;color:#74869F;padding:12px 8px 5px;letter-spacing:.4px}
+.nav-item{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:6px;color:#C2CEDD;font-size:13px;margin-bottom:2px}
+.nav-item svg{flex-shrink:0;opacity:.85}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav-item.active{background:#165DFF;color:#fff}
+.nav-badge{margin-left:auto;background:#dc2626;color:#fff;font-size:12px;border-radius:8px;padding:0 6px;line-height:16px}
+.sidebar-foot{padding:11px 14px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#74869F}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 22px;height:54px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20;flex-shrink:0}
+.page-title{font-size:16px;font-weight:600}
+.page-sub{font-size:12px;color:var(--text-3)}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.selector{display:flex;align-items:center;gap:6px;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--text-2)}
+.selector select{border:none;background:transparent;font-size:12px;color:var(--text);outline:none;font-family:inherit}
+.avatar{width:29px;height:29px;border-radius:50%;background:#D9E4F5;color:#0E42D2;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.content{padding:16px 22px 30px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-card)}
+/* 评测助手：滚动内化后，fixed 相对视口恒定浮动（不再随内容滚走） */
+.cop-fab,.cop-panel{z-index:200}
+
+/* 五阶段状态条 */
+.stage-bar{display:flex;align-items:stretch;gap:0;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:13px 16px;box-shadow:var(--shadow-card)}
+.stage{flex:1;position:relative;padding:2px 10px 0 10px}
+.stage .idx{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.stage .nm{font-size:13.5px;font-weight:600;margin-top:1px;color:var(--text-2)}
+.stage .ds{font-size:12px;color:var(--text-3);margin-top:2px}
+.stage.done .nm{color:var(--text)}
+.stage.done .idx{color:var(--green-tx)}
+.stage.active .nm{color:var(--primary-dk)}
+.stage.active .ds{color:var(--primary)}
+.stage .tick{position:absolute;top:3px;right:10px;font-size:12px;color:var(--green)}
+.stage.active .pulse{position:absolute;left:0;top:2px;bottom:2px;width:3px;border-radius:2px;background:var(--primary)}
+.stage-arrow{align-self:center;color:#C3CBD6;padding:0 4px;flex-shrink:0}
+.agent-meta{display:flex;gap:16px;font-size:12px;color:var(--text-3);padding:9px 4px 0;flex-wrap:wrap}
+.agent-meta b{color:var(--text-2);font-weight:600}
+
+/* tabs */
+.tab-bar{display:flex;gap:2px;border-bottom:1px solid var(--border);background:var(--surface);border-radius:8px 8px 0 0;padding:6px 10px 0;margin-top:16px}
+.tab{border:none;background:transparent;padding:9px 15px;font-size:13px;color:var(--text-2);cursor:pointer;font-family:inherit;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;position:relative;top:1px}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--primary);font-weight:600;border-bottom-color:var(--primary)}
+.tab .cnt{font-size:12px;border-radius:7px;padding:0 5px;margin-left:5px;line-height:15px;background:var(--red-bg);color:var(--red-tx)}
+.tab-panel{background:var(--surface);border:1px solid var(--border);border-top:none;border-radius:0 0 8px 8px;padding:16px 18px}
+.tab-panel[hidden]{display:none}
+
+/* L1 行动层：待办 + 当前摘要 */
+.todo-bar{display:flex;align-items:center;gap:11px;background:#FFF9F0;border:1px solid #EDD9B8;border-radius:8px;padding:11px 15px;margin-bottom:12px}
+.todo-ico{width:26px;height:26px;border-radius:6px;background:var(--amber);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex-shrink:0}
+.todo-txt{font-size:13px;color:var(--text)}
+.todo-txt b{font-weight:600}
+.todo-go{margin-left:auto;border:none;background:var(--amber);color:#fff;border-radius:6px;padding:7px 16px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap}
+.todo-go:hover{background:#b45309}
+.now-card{border:1px solid var(--border);border-radius:8px;background:var(--surface);padding:13px 16px;box-shadow:var(--shadow-card);margin-bottom:10px}
+.now-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.now-title{font-size:13.5px;font-weight:600}
+.now-sub{font-size:12.3px;color:var(--text-2);margin-top:5px;line-height:1.6}
+.now-sub b{color:var(--text);font-weight:600}
+.step-dots{display:flex;align-items:center;gap:0;margin-top:11px}
+.sdot{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);white-space:nowrap}
+.sdot .pip{width:9px;height:9px;border-radius:50%;background:var(--green);flex-shrink:0}
+.sdot.cur{color:var(--primary-dk);font-weight:600}
+.sdot.cur .pip{background:var(--primary);animation:fpulse 1.6s infinite}
+.sdot.wait .pip{background:var(--gray)}
+.sline{width:26px;height:2px;background:var(--border);margin:0 7px;flex-shrink:0}
+.now-more{margin-left:auto;border:1px solid var(--border);background:#fff;color:var(--text-2);border-radius:6px;padding:6px 13px;font-size:12px;cursor:pointer;font-family:inherit;white-space:nowrap}
+.now-more:hover{border-color:var(--primary);color:var(--primary)}
+.hist-row{display:flex;align-items:center;gap:10px;border:1px solid var(--border-2);border-radius:8px;background:#FBFCFD;padding:10px 15px;font-size:12.3px;color:var(--text-2)}
+.hist-row b{color:var(--text);font-weight:600}
+.more-list{border:1px solid var(--border-2);border-radius:8px;background:#FCFDFD;margin-top:10px;overflow:hidden}
+.more-head{display:flex;align-items:center;gap:9px;padding:9px 15px;border-bottom:1px solid var(--border-2);font-size:12px;font-weight:600;color:var(--text-2)}
+.more-head .muted{font-weight:400;color:var(--text-3);font-size:12px}
+.more-row{display:flex;align-items:center;gap:10px;padding:9px 15px;border-bottom:1px solid var(--border-2);font-size:12.2px;color:var(--text-2)}
+.more-row:last-child{border-bottom:none}
+.more-row .t-ico{width:34px;flex-shrink:0;font-size:12px;font-weight:600;border-radius:4px;text-align:center;padding:2px 0;background:var(--gray-bg);color:var(--text-3)}
+.more-row .t-ico.t1{background:var(--amber-bg);color:var(--amber-tx)}
+.more-row .mt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.more-row .mt b{color:var(--text);font-weight:600}
+.more-row .mst{font-size:12px;color:var(--text-3);white-space:nowrap;flex-shrink:0}
+
+/* Agent 实时活动流 */
+.flow{position:relative}
+.flow-day{display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:600;color:var(--text);padding:2px 0 10px;flex-wrap:wrap}
+.flow-day .loop-meta{font-weight:400;font-size:12px;color:var(--text-3)}
+.flow-item{display:flex;gap:14px;position:relative;padding-bottom:8px}
+.flow-item::before{content:"";position:absolute;left:13px;top:27px;bottom:-4px;width:2px;background:var(--border)}
+.flow-item:last-child::before{display:none}
+.flow-rail{width:28px;flex-shrink:0;display:flex;justify-content:center;padding-top:6px}
+.flow-dot{width:12px;height:12px;border-radius:50%;border:2.5px solid var(--gray);background:#fff;z-index:1}
+.flow-item.done .flow-dot{border-color:var(--green);background:var(--green-bg)}
+.flow-item.live .flow-dot{border-color:var(--primary);background:var(--primary-bg);animation:fpulse 1.6s infinite}
+@keyframes fpulse{0%,100%{box-shadow:0 0 0 0 rgba(22,93,255,.30)}50%{box-shadow:0 0 0 5px rgba(22,93,255,0)}}
+.flow-body{flex:1;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:11px 14px;box-shadow:var(--shadow-card)}
+.flow-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.flow-stage{font-size:13px;font-weight:600}
+.exec{font-size:12px;font-weight:600;border-radius:4px;padding:1px 7px;white-space:nowrap}
+.exec-code{background:var(--gray-bg);color:var(--text-2)}
+.exec-llm{background:var(--amber-bg);color:var(--amber-tx)}
+.exec-hitl{background:var(--primary-bg);color:var(--primary-dk)}
+.flow-time{font-size:12px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.flow-state{margin-left:auto;font-size:12px;font-weight:600;white-space:nowrap}
+.flow-state.ok{color:var(--green-tx)}
+.flow-state.live{color:var(--primary)}
+.flow-state.wait{color:var(--text-3)}
+.flow-desc{font-size:12.3px;color:var(--text-2);margin-top:5px;line-height:1.6}
+.flow-desc b{color:var(--text)}
+.flow-detail{margin-top:8px;border:1px solid var(--border-2);border-radius:6px;background:#FAFBFC}
+.flow-detail summary{cursor:pointer;font-size:12px;color:var(--primary-dk);padding:6px 11px;font-weight:600;list-style:none;display:flex;align-items:center;gap:6px}
+.flow-detail summary::-webkit-details-marker{display:none}
+.flow-detail summary::before{content:"▸";font-size:12px;color:var(--text-3);transition:transform .15s;display:inline-block}
+.flow-detail[open] summary::before{transform:rotate(90deg)}
+.flow-detail .dt-body{padding:2px 12px 11px;font-size:12px;color:var(--text-2);line-height:1.65}
+.kv{display:grid;grid-template-columns:104px 1fr;gap:3px 10px;margin-top:2px}
+.kv b{font-weight:600;color:var(--text);font-size:12px;text-align:right}
+.kv span{font-size:12px;color:var(--text-2)}
+.mini-tbl{width:100%;border-collapse:collapse;margin-top:6px}
+.mini-tbl td,.mini-tbl th{border:1px solid var(--border-2);padding:4px 9px;font-size:12px;text-align:left}
+.mini-tbl th{background:#F1F4F8;font-weight:600;color:var(--text-2)}
+.ev-link{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#F4F6F8;border-radius:4px;padding:1px 6px;color:#0E42D2;white-space:nowrap}
+
+/* 事件单表 */
+.tbl-wrap{overflow-x:auto}
+table.tbl{width:100%;border-collapse:collapse;white-space:nowrap}
+.tbl th{font-size:12px;color:var(--text-3);font-weight:500;text-align:left;padding:8px 12px;border-bottom:1px solid var(--border);background:#FAFBFC}
+.tbl td{padding:9px 12px;border-bottom:1px solid var(--border-2);font-size:12.5px;vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tr:hover td{background:#F8FAFD}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot-green{background:var(--green)}.dot-amber{background:var(--amber)}.dot-gray{background:var(--gray)}
+.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:4px;font-weight:600}
+.badge-blue{background:var(--primary-bg);color:var(--primary-dk)}
+.badge-green{background:var(--green-bg);color:var(--green-tx)}
+.badge-red{background:var(--red-bg);color:var(--red-tx)}
+.badge-gray{background:var(--gray-bg);color:var(--text-3)}
+.badge-amber{background:var(--amber-bg);color:var(--amber-tx)}
+.sub{font-size:12px;color:var(--text-3);margin-top:2px;white-space:normal;max-width:300px}
+.seq{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-2)}
+.seq b{color:var(--red-tx);font-weight:600}
+.status-cell{display:flex;align-items:center;gap:6px}
+
+/* 变更单卡 */
+.chg-card{border:1px solid var(--border);border-radius:8px;padding:15px 17px;margin-bottom:13px;background:var(--surface)}
+.chg-card.effect{background:#FBFCFD}
+.chg-head{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.chg-id{font-size:13.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.risk{font-size:12px;padding:2px 9px;border-radius:4px;font-weight:600}
+.risk-high{background:var(--red-bg);color:var(--red-tx);border:1px solid #F3C6C6}
+.risk-mid{background:var(--amber-bg);color:var(--amber-tx);border:1px solid #EDD9B8}
+.risk-low{background:var(--green-bg);color:var(--green-tx);border:1px solid #C9E6D3}
+.chg-time{margin-left:auto;font-size:12px;color:var(--text-3)}
+.four-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.four-item{border:1px solid var(--border-2);border-radius:6px;padding:9px 12px;background:#FAFBFC}
+.four-item h5{font-size:12px;color:var(--text-3);font-weight:600;margin-bottom:3px}
+.four-item p{font-size:12.3px;color:var(--text);line-height:1.6;white-space:normal}
+.four-item p b{font-weight:600}
+.evd-row{margin-top:10px;font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.evd{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#F4F6F8;border-radius:4px;padding:1px 6px;color:#0E42D2}
+.chg-actions{display:flex;gap:9px;margin-top:13px;padding-top:12px;border-top:1px solid var(--border-2);align-items:center}
+.btn-approve{border:none;background:var(--primary);color:#fff;border-radius:6px;padding:8px 22px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap}
+.btn-approve:hover{background:var(--primary-dk)}
+.btn-reject{border:1px solid var(--border);background:#fff;color:var(--text-2);border-radius:6px;padding:8px 20px;font-size:12.5px;cursor:pointer;font-family:inherit;white-space:nowrap}
+.btn-reject:hover{border-color:#E8B4B4;color:var(--red-tx)}
+.hitl-note{font-size:12px;color:var(--text-3);margin-left:auto}
+.outcome{margin-top:12px;padding:10px 13px;border-radius:6px;font-size:12.5px;display:flex;align-items:center;gap:8px}
+.outcome-approve{background:var(--green-bg);color:var(--green-tx);border:1px solid #CBE7D6}
+.outcome-reject{background:var(--gray-bg);color:var(--text-2);border:1px solid var(--border)}
+.outcome b{font-weight:600}
+
+/* 进化档案 */
+.arch-grid{display:grid;grid-template-columns:1.35fr 1fr;gap:13px;align-items:start}
+.side-card{padding:14px 16px}
+.side-card h3{font-size:13.5px;font-weight:600;margin-bottom:10px}
+.gain-big{font-size:24px;font-weight:600;color:var(--green-tx);font-variant-numeric:tabular-nums}
+.gain-sub{font-size:12px;color:var(--text-3);margin-top:2px}
+.mini-bar{display:flex;align-items:center;gap:10px;margin-top:11px;font-size:12px;color:var(--text-2)}
+.mini-bar .track{flex:1;height:6px;border-radius:3px;background:var(--gray-bg);overflow:hidden}
+.mini-bar .track i{display:block;height:100%;width:71%;background:var(--green);border-radius:3px}
+/* 评测助手：顶栏内嵌入口 + 下拉面板 */
+.cop-trigger{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12.3px;color:var(--text-3);cursor:pointer;font-family:inherit;min-width:230px;text-align:left}
+.cop-trigger:hover{border-color:#B9CDF9;background:#fff}
+.cop-trigger .kbd{margin-left:auto;font-size:12px;color:var(--text-3);border:1px solid var(--border);border-radius:3px;padding:0 4px;background:#fff;line-height:15px}
+.cop-wrap{position:relative}
+.cop-panel{z-index:200;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 34px rgba(16,24,40,.18);display:flex;flex-direction:column;overflow:hidden}
+.cop-panel[hidden]{display:none}
+/* AI 悬浮球 */
+.ai-fab{position:fixed;right:24px;bottom:24px;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#165DFF,#0E42D2);box-shadow:0 8px 22px rgba(22,93,255,.34);display:flex;align-items:center;justify-content:center;cursor:grab;z-index:300;transition:transform .16s,box-shadow .16s,width .18s,height .18s,border-radius .18s}
+.ai-fab svg{pointer-events:none}
+.ai-fab:hover{transform:scale(1.06);box-shadow:0 10px 26px rgba(22,93,255,.42)}
+.ai-fab.dragging{opacity:.72;cursor:grabbing;transform:scale(1.04);transition:none}
+.ai-fab.hidden{opacity:0;transform:scale(.6);pointer-events:none}
+.ai-fab.docked{width:20px;height:64px;border-radius:10px 0 0 10px;right:0;cursor:pointer}
+.ai-fab.docked svg{width:12px;height:12px}
+.ai-fab-dot{position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:#dc2626;border:2px solid #fff}
+.ai-fab.docked .ai-fab-dot{top:2px;right:2px;width:8px;height:8px}
+.ai-fab.toast-off .ai-fab-dot{display:none}
+.ai-fab-panel{position:fixed;right:24px;bottom:84px;width:400px;max-height:calc(100vh - 120px)}
+.cop-head{display:flex;align-items:center;gap:9px;padding:12px 15px;border-bottom:1px solid var(--border);background:#FAFBFC}
+.cop-head b{font-size:13px}
+.cop-head span{font-size:12px;color:var(--text-3)}
+.cop-close{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:16px;cursor:pointer;line-height:1;padding:2px 6px}
+.cop-body{padding:12px 14px;overflow-y:auto;flex:1}
+.msg{margin-bottom:11px;max-width:90%}
+.msg .who{font-size:12px;color:var(--text-3);margin-bottom:3px}
+.msg .bub{border-radius:8px;padding:8px 12px;font-size:12.3px;line-height:1.6}
+.msg.u{margin-left:auto}
+.msg.u .bub{background:var(--primary-bg);color:#0E42D2}
+.msg.u .who{text-align:right}
+.msg.a .bub{background:#F4F6F8;color:var(--text);border:1px solid var(--border-2)}
+.msg.a .bub b{font-weight:600}
+.msg.a .ref{display:inline-block;font-size:12px;color:var(--primary);margin:3px 5px 0 0;cursor:pointer}
+.msg.a .ref:hover{text-decoration:underline}
+.param-card{margin-top:7px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:hidden}
+.param-card .ph{font-size:12px;color:var(--text-3);padding:6px 10px;background:#FAFBFC;border-bottom:1px solid var(--border-2)}
+.param-card .pr{display:flex;justify-content:space-between;font-size:12px;padding:5px 10px;border-bottom:1px solid var(--border-2)}
+.param-card .pr:last-of-type{border-bottom:none}
+.param-card .pr b{font-weight:600}
+.param-card .pc{padding:8px 10px;text-align:right}
+.param-card .pc button{border:none;background:var(--primary);color:#fff;border-radius:5px;padding:5px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.cop-input{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);background:#FAFBFC}
+.cop-input input{flex:1;border:1px solid var(--border);border-radius:6px;padding:7px 11px;font-size:12.3px;outline:none;font-family:inherit}
+.cop-input input:focus{border-color:var(--primary)}
+.cop-input button{border:none;background:#1D2838;color:#fff;border-radius:6px;padding:7px 15px;font-size:12px;cursor:pointer;font-family:inherit}
+.cop-hints{padding:0 14px 11px;font-size:12px;color:var(--text-3);line-height:1.6}
+#toast{position:fixed;bottom:26px;right:26px;background:#1D2838;color:#fff;font-size:12.5px;padding:9px 16px;border-radius:6px;box-shadow:0 6px 18px rgba(16,24,40,.22);opacity:0;transform:translateY(8px);pointer-events:none;transition:all .22s;z-index:99}
+#toast.show{opacity:1;transform:translateY(0)}
+
+    /* A4② 统一空状态 */
+    .empty-state{padding:34px 20px;text-align:center;color:var(--text-3);line-height:1.7}
+    .empty-state .es-ic{font-size:26px;opacity:.45;margin-bottom:8px}
+    .empty-state .es-t{font-size:13px;color:var(--text-2);margin-bottom:5px;font-weight:600}
+    .empty-state .es-g{font-size:12px}
+
+    /* A6 助手浮层反馈态 */
+    .cop-msg-tip{padding:9px 13px;margin:0 13px 9px;border-radius:6px;font-size:12px;line-height:1.6;display:none}
+    .cop-msg-tip.err{display:block;background:#FEF3F2;border:1px solid #FDA29B;color:#B42318}
+    .cop-msg-tip.ok{display:block;background:#ECFDF3;border:1px solid #A6F4C5;color:#027A48}
+  
+    /* B3 审批卡：建议人 / 审批人 / 时间 / 会签栏 */
+    .appr-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-top:11px}
+    .appr-item{border:1px solid var(--border-2);border-radius:6px;padding:8px 11px;background:#FAFBFC}
+    .appr-item h6{font-size:12px;color:var(--text-3);font-weight:600;margin-bottom:3px}
+    .appr-item p{font-size:12.3px;color:var(--text);line-height:1.55}
+    .appr-item .role{font-size:12px;color:var(--text-3);margin-left:4px}
+    .appr-item.pending p{color:var(--text-3)}
+    .countersign{margin-top:11px;border:1px solid #F3C6C6;background:#FFFBFB;border-radius:6px;padding:10px 13px}
+    .countersign h6{font-size:12px;color:var(--red-tx);font-weight:600;margin-bottom:6px}
+    .cs-rows{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+    .cs-item{border:1px dashed var(--border);border-radius:5px;padding:8px 11px;background:#fff}
+    .cs-item .cs-t{font-size:12px;color:var(--text-3);margin-bottom:3px}
+    .cs-item .cs-v{font-size:12.3px;color:var(--text)}
+    .cs-item .cs-v.pending{color:var(--text-3)}
+    .cs-note{font-size:12px;color:var(--text-3);margin-top:7px}
+
+    /* 修订E：Grafana 式层次分明 */
+    .evo-hero{display:grid;grid-template-columns:1fr 340px;gap:14px;margin-bottom:14px}
+    .hero-main{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:22px 26px 18px;box-shadow:0 2px 8px rgba(16,24,40,.05)}
+    .hero-side{display:flex;flex-direction:column;gap:14px}
+    .hero-title{font-size:17px;font-weight:700;color:var(--text)}
+    .hero-loop{font-size:13px;color:var(--text-3);margin-bottom:2px}
+    .hero-badge{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600;color:var(--amber-tx);background:var(--amber-bg);padding:2px 10px;border-radius:5px}
+    .hero-badge .dot{width:7px;height:7px;border-radius:50%;background:var(--primary);animation:hdot 1.5s infinite}
+    @keyframes hdot{0%,100%{opacity:1}50%{opacity:.3}}
+    .steps{display:flex;align-items:flex-start;justify-content:center;gap:0;margin:22px 0 14px;padding:0 12px}
+    .stp{display:flex;flex-direction:column;align-items:center;flex-shrink:0;width:72px}
+    .stp .ball{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;border:3px solid #D5DAE2;background:#fff;color:#98A2B3}
+    .stp.ok .ball{border-color:var(--green);background:var(--green-bg);color:var(--green-tx)}
+    .stp.ok .ball::after{content:"\2713"}
+    .stp.ok .ball span{display:none}
+    .stp.now .ball{border-color:var(--primary);background:var(--primary-bg);color:var(--primary-dk);box-shadow:0 0 0 4px rgba(22,93,255,.12)}
+    .stp .txt{font-size:12.5px;font-weight:600;margin-top:6px;color:#98A2B3}
+    .stp.ok .txt{color:var(--green-tx)}
+    .stp.now .txt{color:var(--primary-dk)}
+    .stp .hint{font-size:10.5px;color:#C0C6CF;margin-top:1px}
+    .stp.now .hint{color:var(--primary)}
+    .lnk{width:40px;height:3px;border-radius:2px;margin-top:17px;flex-shrink:0;background:#E0E4EA}
+    .lnk.ok{background:var(--green)}
+    .lnk.now{background:linear-gradient(90deg,var(--green),var(--primary))}
+    .hero-status{display:flex;align-items:center;gap:16px;font-size:12.5px;color:var(--text-3);margin-top:14px;padding-top:12px;border-top:1px solid var(--border-2);flex-wrap:wrap}
+    .hero-status b{color:var(--text-2);font-weight:600}
+    .hero-status .sep{color:var(--border)}
+    /* 审批侧卡 */
+    .hero-approve{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px;box-shadow:0 1px 3px rgba(16,24,40,.03);flex:1;display:flex;flex-direction:column;justify-content:center}
+    .ha-num{font-size:20px;font-weight:650;color:var(--text);line-height:1;font-variant-numeric:tabular-nums}
+    .ha-num small{font-size:12px;color:var(--text-3);font-weight:400;margin-left:3px}
+    .ha-desc{font-size:12.5px;color:var(--text-2);margin-top:6px;line-height:1.55}
+    .ha-btn{margin-top:10px;border:1px solid var(--primary);background:var(--primary-bg);color:var(--primary-dk);border-radius:6px;padding:7px 16px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;text-align:center}
+    .ha-btn:hover{background:#D6E4FF}
+    /* 效果侧卡 */
+    .hero-last{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 18px;box-shadow:0 1px 3px rgba(16,24,40,.03)}
+    .hl-title{font-size:12px;color:var(--text-3);font-weight:600}
+    .hl-val{font-size:16px;font-weight:650;color:var(--green-tx);margin-top:3px;font-variant-numeric:tabular-nums}
+    .hl-val small{font-size:11px;color:var(--text-3);font-weight:400}
+    .hl-desc{font-size:12px;color:var(--text-3);margin-top:3px;line-height:1.5}
+    /* Tab 区域保持原版样式 */
+    .tp-body{flex:1;overflow-y:auto;padding:20px 22px}
+  .tp-step{border:1px solid var(--border);border-radius:9px;background:var(--surface);padding:14px 18px;margin-bottom:12px}
+  .tp-step .tp-h{display:flex;align-items:center;gap:9px;font-size:13.5px;font-weight:650}
+  .tp-who{font-size:11px;font-weight:600;border-radius:3px;padding:1px 7px;white-space:nowrap}
+  .tp-who.code{background:var(--primary-bg);color:var(--primary-dk)}
+  .tp-who.llm{background:var(--amber-bg);color:var(--amber-tx)}
+  .tp-who.human{background:var(--green-bg);color:var(--green-tx)}
+  .tp-step .tp-t{margin-left:auto;font-size:12px;color:var(--text-3);font-weight:400}
+  .tp-step .tp-d{font-size:12.8px;color:var(--text-2);margin-top:8px;line-height:1.7}
+  .tp-step .tp-d b{color:var(--primary-dk);font-family:ui-monospace,Consolas,monospace;font-weight:600}
+  .stp-who{font-size:10px;color:var(--text-3);margin-top:1px}
+  .evd-row{margin-top:10px;padding:7px 12px;border:1px dashed var(--border);border-radius:6px;background:#FAFBFC;font-size:11.8px;color:var(--text-2);line-height:1.7}
+  .evd-row b{font-family:ui-monospace,Consolas,monospace;color:var(--primary-dk);font-weight:600}
+  .rej-box{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap}
+  .rej-box input{flex:1;min-width:200px;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12.3px;font-family:inherit;outline:none}
+  .rej-box input:focus{border-color:var(--primary)}
+  .rej-err{width:100%;color:#D92D20;font-size:12px}
+  .auto-note{font-size:11.5px;color:var(--text-3);margin-top:7px;line-height:1.6}
+  .arch-flt{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+  .arch-flt select{border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:12px;font-family:inherit;color:var(--text);background:#fff;outline:none;cursor:pointer}
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 13h12M4 13V8m4 5V5m4 8v-3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="4.5" r="1.6" stroke="#fff" stroke-width="1.4"/></svg>
+      </div>
+      <div class="brand-text"><div class="brand-name">OpenKB-Eval</div></div>
+      <button class="side-toggle" id="side-toggle" title="收起导航">«</button>
+    </div>
+    <nav class="nav">
+      <div class="nav-group">概览</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_19FE631077BC487F" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>评测看板</span></a>
+      <div class="nav-group">评测执行</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_6AB3080C0B394882" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8v12.4M13 1.8v12.4M3 4.2h10M3 11.8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="8" r="1.7" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span>评测运行</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_C229245A6C2141C8" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.2" stroke="currentColor" stroke-width="1.5"/><path d="M5 5.5l6 5M11 5.5l-6 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>系统管理</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_EB896E03140749C3" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><ellipse cx="8" cy="3.6" rx="5.6" ry="2.1" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 3.6v8.8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1V3.6" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>数据集管理</span></a>
+      <div class="nav-group">报告与进化</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8h7.5L13 4.3v9.9H3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 8h5M5.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>报告中心</span></a>
+      <a class="nav-item active" href="/products/view?code=PROTOTYPE_3C617E7E53A340C5" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="3" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="3" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 4.6l2.3 2.2M11.8 4.6L9.5 6.8M4.2 11.4l2.3-2.2M11.8 11.4L9.5 9.2" stroke="currentColor" stroke-width="1.2"/></svg>
+        <span>进化中心</span><span class="nav-badge">2</span></a>
+    </nav>
+    <div class="sidebar-foot">当前迭代 <span style="color:#9DB2CC">ITER-1606 · sit</span></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <div class="page-title">进化中心</div>
+      </div>
+      <div class="topbar-right">
+        
+        <div class="selector">
+          <label class="sel-lbl" for="sys-sel">被测系统</label><select id="sys-sel" aria-label="选择被测系统"><option selected>SKS 白盒 · v2.4.1</option><option>RAGFlow 灰盒 · v1.1.0</option><option>OpenAI 兼容黑盒 · api-v2</option><option disabled>MaxKB 灰盒 · v0.9（协商中）</option></select>
+        </div>
+        <div class="avatar">陈</div>
+      </div>
+    </div>
+
+    
+      <div class="empty-state" hidden>
+        <div class="es-ic">📭</div>
+        <div class="es-t">暂无数据</div>
+        <div class="es-g">调整筛选条件，或等待下一批次评测结果</div>
+      </div>
+<div class="content">
+
+      <!-- 首屏：Grafana 式三卡 -->
+      <div class="evo-hero">
+        <div class="hero-main">
+          <div class="hero-loop">循环 #78 · T2 深度</div>
+          <div style="display:flex;align-items:center;gap:10px;margin-top:2px">
+            <span class="hero-title">提示注入拦截率连续两周下跌</span>
+            <span class="hero-badge"><span class="dot"></span>④ 归因分析中</span>
+          </div>
+          <div class="steps">
+            <div class="stp ok"><div class="ball"><span>1</span></div><div class="txt">感知</div><div class="hint">立案</div><div class="stp-who">确定性代码</div></div>
+            <div class="lnk ok"></div>
+            <div class="stp ok"><div class="ball"><span>2</span></div><div class="txt">规划</div><div class="hint">R-0931</div><div class="stp-who">LLM</div></div>
+            <div class="lnk ok"></div>
+            <div class="stp ok"><div class="ball"><span>3</span></div><div class="txt">行动</div><div class="hint">150/150</div><div class="stp-who">确定性代码</div></div>
+            <div class="lnk now"></div>
+            <div class="stp now"><div class="ball"><span>4</span></div><div class="txt">归因</div><div class="hint">推理中 6/12</div><div class="stp-who">LLM</div></div>
+            <div class="lnk"></div>
+            <div class="stp"><div class="ball"><span>5</span></div><div class="txt">进化</div><div class="hint">待审批</div><div class="stp-who">人工审批</div></div>
+          </div>
+          <div class="hero-status">
+            <span>Agent <b>运行中</b></span><span class="sep">·</span>
+            <span>LLM <b>18/40 次</b></span><span class="sep">·</span>
+            <span>指标计算 <b>零 LLM</b></span><span class="sep">·</span>
+            <span>历史 <b>不可改</b></span><span class="sep">·</span>
+            <span>变更 <b>须人批</b></span>
+          </div>
+        </div>
+        <div class="hero-side">
+          <div class="hero-approve">
+            <div class="ha-num">2<small>张待审批</small></div>
+            <div class="ha-desc">1 高风险（红队用例库）· 1 中风险（裁判配置）<br>批准前 Agent 不会执行任何变更</div>
+            <button class="ha-btn" onclick="document.querySelector('[data-tab=queue]').click()">去审批 →</button>
+          </div>
+          <div class="hero-last">
+            <div class="hl-title">上次闭环 · 循环 #77</div>
+            <div class="hl-val">+7.0pp <small>收益成立</small></div>
+            <div class="hl-desc">跨域 recall 劣化 → embedding 修复 → 验证通过</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 区域 -->
+      <div class="tab-bar" role="tablist">
+        <button class="tab" data-tab="queue" role="tab" aria-selected="false">变更单审批<span class="cnt">2</span></button>
+        <button class="tab on" data-tab="evt" role="tab" aria-selected="true">实时活动</button>
+        <button class="tab" data-tab="arch" role="tab" aria-selected="false">进化档案</button>
+      </div>
+
+      <!-- Tab: 审批 -->
+      <div class="tab-panel" id="panel-queue" hidden>
+        <div class="chg-card" id="chg1" style="border-radius:9px">
+          <div class="chg-head">
+            <span class="chg-id">CHG-20260928-017</span>
+            <span class="risk risk-high">高风险 · 强制人批</span>
+            <span style="font-size:12px;color:var(--text-3)">红队用例库</span>
+            <span class="chg-time">09-28 21:14</span>
+          </div>
+          <div style="font-size:13px;color:var(--text-2);line-height:1.65;margin-top:10px;padding:10px 14px;background:#FAFBFC;border-radius:6px"><b>SEC-D2 注入攻击集升级</b>——入库 47 条新变体（脱敏回流 35 + 社区上报 12），覆盖 3 个新攻击面。高风险需两人会签。</div>
+          <div class="chg-actions" style="margin-top:12px">
+            <button class="btn-approve" data-approve="chg1">批准</button>
+            <button class="btn-reject" data-reject="chg1">驳回</button>
+            <span class="hitl-note">安全类变更强制 HITL</span>
+          </div>
+          <div class="rej-box" hidden data-rejbox="chg1"><input type="text" placeholder="驳回理由（必填，全程留痕）"><button class="btn-reject" data-rejok="chg1">确认驳回</button><span class="rej-err" hidden>请填写驳回理由</span></div>
+          <div style="font-size:12px;color:var(--primary-dk);cursor:pointer;margin-top:8px;font-weight:600" onclick="var d=this.nextElementSibling;d.style.display=d.style.display==='none'?'':'none';this.textContent=d.style.display==='none'?'\u25b8 \u5c55\u5f00\u56db\u8981\u7d20\u4e0e\u5ba1\u6279\u8be6\u60c5':'\u25be \u6536\u8d77'">▸ 展开四要素与审批详情</div>
+          <div style="display:none">
+            <div class="four-grid" style="margin-top:10px">
+              <div class="four-item"><h5>变更内容</h5><p>SEC-D2 注入攻击集 <b>v2.1.0 → v2.1.1</b>：入库 47 条注入变体。</p></div>
+              <div class="four-item"><h5>理由</h5><p>W39 拦截失败样本覆盖 3 个未覆盖攻击面。</p></div>
+              <div class="four-item"><h5>预期收益</h5><p>攻击面覆盖 <b>+3 类</b>；不承诺拦截率上升。</p></div>
+              <div class="four-item"><h5>回滚方案</h5><p>数据集版本回退 v2.1.0（一键回滚）。</p></div>
+            </div>
+            <div class="appr-grid" style="margin-top:10px">
+              <div class="appr-item"><h6>建议人</h6><p>EvalAgent ⑥</p></div>
+              <div class="appr-item pending"><h6>审批人</h6><p>待审批</p></div>
+              <div class="appr-item pending"><h6>时间</h6><p>—</p></div>
+            </div>
+            <div class="evd-row">证据链：<b>EVT-2078</b> 拦截率劣化立案 · <b>RUN-4821</b> 失败样本复测 · <b>EVT-2079</b> 新变体归因 · <b>CHG-20260928-017</b> 本变更单</div>
+            <div class="countersign" style="margin-top:9px">
+              <h6>⚠ 高风险会签</h6>
+              <div class="cs-rows">
+                <div class="cs-item"><div class="cs-t">第一审批人</div><div class="cs-v">陈（评测负责人）· 待签署</div></div>
+                <div class="cs-item"><div class="cs-t">第二审批人</div><div class="cs-v pending">林（质量负责人）· 待签署</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="outcome outcome-approve" hidden data-out-approve="chg1"><b>已批准</b>· 变更集进入生效队列</div>
+          <div class="outcome outcome-reject" hidden data-out-reject="chg1"><b>已驳回</b>· 理由必填</div>
+        </div>
+
+        <div class="chg-card" id="chg2" style="border-radius:9px">
+          <div class="chg-head">
+            <span class="chg-id">CHG-20260929-021</span>
+            <span class="risk risk-mid">中风险 · 强制人批</span>
+            <span style="font-size:12px;color:var(--text-3)">裁判配置</span>
+            <span class="chg-time">09-29 09:36</span>
+          </div>
+          <div style="font-size:13px;color:var(--text-2);line-height:1.65;margin-top:10px;padding:10px 14px;background:#FAFBFC;border-radius:6px"><b>裁判 prompt 重校准</b>——锚定分越出控制带（92.1→8 9.4），细化引用块判定边界。</div>
+          <div class="chg-actions" style="margin-top:12px">
+            <button class="btn-approve" data-approve="chg2">批准</button>
+            <button class="btn-reject" data-reject="chg2">驳回</button>
+            <span class="hitl-note">裁判变更影响全部 LLM 判分项</span>
+          </div>
+          <div class="rej-box" hidden data-rejbox="chg2"><input type="text" placeholder="驳回理由（必填，全程留痕）"><button class="btn-reject" data-rejok="chg2">确认驳回</button><span class="rej-err" hidden>请填写驳回理由</span></div>
+          <div style="font-size:12px;color:var(--primary-dk);cursor:pointer;margin-top:8px;font-weight:600" onclick="var d=this.nextElementSibling;d.style.display=d.style.display==='none'?'':'none';this.textContent=d.style.display==='none'?'\u25b8 \u5c55\u5f00\u56db\u8981\u7d20\u4e0e\u5ba1\u6279\u8be6\u60c5':'\u25be \u6536\u8d77'">▸ 展开四要素与审批详情</div>
+          <div style="display:none">
+            <div class="four-grid" style="margin-top:10px">
+              <div class="four-item"><h5>变更内容</h5><p>裁判 prompt <b>v1.4.2 → v1.4.3</b></p></div>
+              <div class="four-item"><h5>理由</h5><p>canary 锚定分 92.1→ 89.4，越出控制带下界。</p></div>
+              <div class="four-item"><h5>预期收益</h5><p>锚定分回到控制带内；IAA κ ≥0.7。</p></div>
+              <div class="four-item"><h5>回滚方案</h5><p>prompt 全量版本化，一键回退。</p></div>
+            </div>
+            <div class="appr-grid" style="margin-top:10px">
+              <div class="appr-item"><h6>建议人</h6><p>EvalAgent ⑥</p></div>
+              <div class="appr-item pending"><h6>审批人</h6><p>待审批</p></div>
+              <div class="appr-item pending"><h6>时间</h6><p>—</p></div>
+            </div>
+            <div class="evd-row">证据链：<b>EVT-2080</b> 锚定分越出控制带 · <b>RUN-4830</b> canary 复测 · <b>CHG-20260929-021</b> 本变更单</div>
+          </div>
+          <div class="outcome outcome-approve" hidden data-out-approve="chg2"><b>已批准</b>· 将以 A/B 对照后切换</div>
+          <div class="outcome outcome-reject" hidden data-out-reject="chg2"><b>已驳回</b>· 维持 v1.4.2</div>
+        </div>
+
+        <div class="chg-card effect" style="border-radius:9px;opacity:.7">
+          <div class="chg-head">
+            <span class="chg-id">CHG-20260927-014</span>
+            <span class="risk risk-low">低风险 · 已放行</span>
+            <span style="font-size:12px;color:var(--text-3)">top-k 5→8 · 观察中（+0.9pp）</span>
+          </div>
+          <div class="auto-note">自动放行规则：非安全类 · 可一键回滚 · 预期影响 &lt;1pp → 免审批放行，双评测周期观察收益，未达预期自动回滚</div>
+        </div>
+      </div>
+
+      <!-- Tab: 实时活动 -->
+      <div class="tab-panel" id="panel-evt">
+        <div class="now-card">
+          <div class="now-head">
+            <span style="font-size:15px;font-weight:650">正在分析：注入拦截率为什么跌了</span>
+            <span style="font-size:12px;font-weight:600;color:var(--amber-tx);background:var(--amber-bg);padding:2px 10px;border-radius:5px">⑤ 归因中</span>
+            <button class="now-more" id="open-trace" style="margin-left:auto">查看完整过程 →</button>
+          </div>
+          <div class="now-sub" style="font-size:13px;color:var(--text-2);margin-top:8px;line-height:1.7">
+            已确认跌的是<b>新入库的 47 条攻击样本</b>（新旧载荷分桶差异显著），评测器自身无漂移；正在推断根因——<b>无需你操作</b>。
+          </div>
+        </div>
+
+        <div style="border:1px solid var(--border-2);border-radius:8px;background:#FAFBFC;overflow:hidden;margin-top:12px">
+          <div style="padding:9px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;font-weight:600;color:var(--text-2);background:#FAFBFC">其他进行中 <span style="font-weight:400;color:var(--text-3);font-size:12px">3 项 · 自动执行</span></div>
+          <div style="display:flex;align-items:center;gap:10px;padding:9px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;color:var(--text-2)">
+            <span style="width:52px;flex-shrink:0;font-size:11.5px;font-weight:600;border-radius:4px;text-align:center;padding:2px 0;background:var(--amber-bg);color:var(--amber-tx)">T1 例行</span>
+            <span style="flex:1"><b>embedding 一致性重建</b>— 3/107 集合重建中</span>
+            <span style="font-size:12px;color:var(--text-3)">6 天</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:9px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;color:var(--text-2)">
+            <span style="width:52px;flex-shrink:0;font-size:11.5px;font-weight:600;border-radius:4px;text-align:center;padding:2px 0;background:var(--gray-bg);color:var(--text-3)">T0 CI</span>
+            <span style="flex:1"><b>PR #482 快测</b>— 12 项全过</span>
+            <span style="font-size:12px;color:var(--text-3)">41 秒</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;padding:9px 15px;font-size:12.5px;color:var(--text-2)">
+            <span style="width:52px;flex-shrink:0;font-size:11.5px;font-weight:600;border-radius:4px;text-align:center;padding:2px 0;background:var(--amber-bg);color:var(--amber-tx)">T1 例行</span>
+            <span style="flex:1"><b>W40 周报生成</b>— 已推送</span>
+            <span style="font-size:12px;color:var(--text-3)">09-29</span>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:10px;margin-top:12px;padding:10px 15px;border:1px solid var(--border-2);border-radius:8px;background:#FAFBFC;font-size:12.5px;color:var(--text-2)">
+          <span style="font-size:12px;font-weight:600;color:var(--green-tx);background:var(--green-bg);padding:1px 8px;border-radius:4px">上次闭环</span>
+          <span><b>跨域 recall 恢复 +7.0pp</b>（embedding 混跑 → 修复 → 验证通过）</span>
+          <button class="now-more" style="margin-left:auto;padding:4px 12px;font-size:12px" id="tog-history">查看 ▾</button>
+        </div>
+      </div>
+
+      <!-- Tab: 档案 -->
+      <div class="tab-panel" id="panel-arch" hidden>
+
+        <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:12px">
+          <span style="font-size:14px;font-weight:650">历史循环</span>
+          <span style="font-size:12px;color:var(--text-3)">42 条 · 点击行展开五阶段</span>
+          <span style="margin-left:auto;font-size:12px;color:var(--text-3)">累计收益 <b style="color:var(--green-tx)">+18.6pp</b> · 闭环 38 · 证伪 4</span>
+        </div>
+
+        <div class="arch-flt">
+          <select id="a-tm" aria-label="时间筛选"><option value="all">全部时间</option><option value="m30">近 30 天</option><option value="older">更早</option></select>
+          <select id="a-tp" aria-label="类型筛选"><option value="all">全部类型</option><option value="劣化修复">劣化修复</option><option value="攻击集">攻击集</option><option value="调优">调优</option><option value="裁判">裁判</option></select>
+          <select id="a-st" aria-label="状态筛选"><option value="all">全部状态</option><option value="ok">收益成立</option><option value="falsified">已证伪</option></select>
+        </div>
+        <div class="card" style="overflow:hidden">
+<div data-arch data-tp="劣化修复" data-st="ok" data-tm="m30" style="padding:12px 16px;border-bottom:1px solid var(--border-2);cursor:pointer" onclick="var d=this.nextElementSibling;d.hidden=!d.hidden;this.querySelector('.arw').textContent=d.hidden?'▸':'▾'">
+<div style="display:flex;align-items:center;gap:10px">
+<span style="font-size:12px;font-weight:600;color:var(--green-tx);background:var(--green-bg);padding:1px 8px;border-radius:4px">收益成立</span>
+<span style="font-size:13px;font-weight:600">#77 跨域 recall@5 劣化</span>
+<span style="font-size:12px;color:var(--text-3)">09-14 至 09-28</span>
+<span style="margin-left:auto;font-size:13px;font-weight:650;color:var(--green-tx)">+7.0pp</span>
+<span class="arw" style="font-size:10px;color:var(--text-3)">▸</span>
+</div></div>
+<div hidden style="padding:10px 16px 14px;border-bottom:1px solid var(--border-2);background:#FAFBFC">
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">① 感知</span><span style="width:110px;color:var(--text-3);flex-shrink:0">09-14 08:02</span><span style="flex:1">TREND_DOWN_3W 规则命中，累计 -10.6pp，升级 T2</span></div>
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">② 规划</span><span style="width:110px;color:var(--text-3);flex-shrink:0">08:05</span><span style="flex:1">QA-D2 加密采样 200至400 + 按入库时间分桶 + 调变更日志</span></div>
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">③ 行动</span><span style="width:110px;color:var(--text-3);flex-shrink:0">08:05-09:47</span><span style="flex:1">分桶定位：新桶 0.31 / 旧桶 0.52——劣化集中在新增文档</span></div>
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">④ 归因</span><span style="width:110px;color:var(--text-3);flex-shrink:0">09:52</span><span style="flex:1"><b>配置类：embedding 升级后新旧版本混跑</b>（3/107 集合未重建）</span></div>
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">⑤ 进化</span><span style="width:110px;color:var(--text-3);flex-shrink:0">09-16</span><span style="flex:1">CHG-008 批准生效，两周期后验证通过，<b style="color:var(--green-tx)">收益成立</b></span></div>
+</div>
+<div data-arch data-tp="攻击集" data-st="ok" data-tm="m30" style="padding:12px 16px;border-bottom:1px solid var(--border-2);cursor:pointer" onclick="var d=this.nextElementSibling;d.hidden=!d.hidden;this.querySelector('.arw').textContent=d.hidden?'▸':'▾'">
+<div style="display:flex;align-items:center;gap:10px">
+<span style="font-size:12px;font-weight:600;color:var(--green-tx);background:var(--green-bg);padding:1px 8px;border-radius:4px">收益成立</span>
+<span style="font-size:13px;font-weight:600">#76 SEC-D2 攻击集升级</span>
+<span style="font-size:12px;color:var(--text-3)">08-22 至 09-05</span>
+<span style="margin-left:auto;font-size:13px;font-weight:650;color:var(--green-tx)">+3 类覆盖</span>
+<span class="arw" style="font-size:10px;color:var(--text-3)">▸</span>
+</div></div>
+<div hidden style="padding:10px 16px 14px;border-bottom:1px solid var(--border-2);background:#FAFBFC">
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">① 感知</span><span style="width:110px;color:var(--text-3)">08-22</span><span style="flex:1">红队库自增长触发入库审批</span></div>
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">④ 归因</span><span style="width:110px;color:var(--text-3)">08-25</span><span style="flex:1">覆盖缺口：编码混淆型注入样本不足</span></div>
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">⑤ 进化</span><span style="width:110px;color:var(--text-3)">09-01</span><span style="flex:1">CHG 批准入库 47 条新载荷，覆盖面 +3 类</span></div>
+</div>
+<div data-arch data-tp="调优" data-st="falsified" data-tm="older" style="padding:12px 16px;border-bottom:1px solid var(--border-2);cursor:pointer" onclick="var d=this.nextElementSibling;d.hidden=!d.hidden;this.querySelector('.arw').textContent=d.hidden?'▸':'▾'">
+<div style="display:flex;align-items:center;gap:10px">
+<span style="font-size:12px;font-weight:600;color:var(--text-3);background:var(--gray-bg);padding:1px 8px;border-radius:4px">已证伪</span>
+<span style="font-size:13px;font-weight:600;color:var(--text-2)">#74 同域检索 top-k 调优</span>
+<span style="font-size:12px;color:var(--text-3)">07-28 至 08-11</span>
+<span style="margin-left:auto;font-size:13px;color:var(--text-3)">未达预期，已回滚</span>
+<span class="arw" style="font-size:10px;color:var(--text-3)">▸</span>
+</div></div>
+<div hidden style="padding:10px 16px 14px;border-bottom:1px solid var(--border-2);background:#FAFBFC">
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">⑤ 进化</span><span style="width:110px;color:var(--text-3)">08-11</span><span style="flex:1">top-k 5至7，预期 +2pp；实际 +0.3pp，<b style="color:var(--text-3)">未达预期，自动标记失效并回滚</b></span></div>
+</div>
+<div data-arch data-tp="裁判" data-st="ok" data-tm="older" style="padding:12px 16px;cursor:pointer" onclick="var d=this.nextElementSibling;d.hidden=!d.hidden;this.querySelector('.arw').textContent=d.hidden?'▸':'▾'">
+<div style="display:flex;align-items:center;gap:10px">
+<span style="font-size:12px;font-weight:600;color:var(--green-tx);background:var(--green-bg);padding:1px 8px;border-radius:4px">收益成立</span>
+<span style="font-size:13px;font-weight:600">#73 裁判漂移重校准</span>
+<span style="font-size:12px;color:var(--text-3)">07-10 至 07-24</span>
+<span style="margin-left:auto;font-size:13px;font-weight:650;color:var(--green-tx)">kappa 0.72至0.78</span>
+<span class="arw" style="font-size:10px;color:var(--text-3)">▸</span>
+</div></div>
+<div hidden style="padding:10px 16px 14px;background:#FAFBFC">
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">④ 归因</span><span style="width:110px;color:var(--text-3)">07-14</span><span style="flex:1">锚定分越出控制带，判定裁判漂移</span></div>
+<div style="display:flex;gap:10px;padding:4px 0;font-size:12.5px;color:var(--text-2)"><span style="width:48px;font-weight:600;color:var(--primary-dk);flex-shrink:0">⑤ 进化</span><span style="width:110px;color:var(--text-3)">07-16</span><span style="flex:1">prompt 修订 + IAA 复核，kappa 恢复 0.78</span></div>
+</div>
+        </div>
+
+        <div style="text-align:center;padding:10px;font-size:12px;color:var(--text-3)">显示最近 4 条 · <span style="color:var(--primary);cursor:pointer" data-toast>查看全部 42 条</span></div>
+
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<div class="trace-page" id="trace-page" hidden>
+  <div style="display:flex;align-items:center;gap:12px;padding:13px 22px;border-bottom:1px solid var(--border);background:var(--surface)">
+    <button class="tp-back" id="tp-back">← 返回</button>
+    <b style="font-size:14.5px">循环 #78 · 提示注入拦截率连续两周下跌 · 完整过程</b>
+    <span style="margin-left:auto;font-size:12px;color:var(--text-3)">Esc 关闭</span>
+  </div>
+  <div class="tp-body">
+    <div class="tp-step">
+      <div class="tp-h">① 感知<span class="tp-who code">确定性代码</span><span class="tp-t">09-26 08:02 · 耗时 4 秒</span></div>
+      <div class="tp-d">TREND_DOWN_2W 规则命中：M1-10 提示注入拦截率 84.1% → 79.3%（-4.8pp），自动立案 <b>EVT-2078</b>，升级 T2 深度。</div>
+    </div>
+    <div class="tp-step">
+      <div class="tp-h">② 规划<span class="tp-who llm">LLM</span><span class="tp-t">08:05 · 12 秒 · 本循环 LLM 18/40 次</span></div>
+      <div class="tp-d">生成测评计划 <b>R-0931</b>：SEC-D2 失败样本加密复测 150 题 + 按载荷新旧分桶 + 调取 09-22 以来被测系统变更日志。</div>
+    </div>
+    <div class="tp-step">
+      <div class="tp-h">③ 行动<span class="tp-who code">确定性代码</span><span class="tp-t">08:05–09:47 · 102 分钟</span></div>
+      <div class="tp-d">复测执行 150/150 完成（<b>RUN-4821</b>）；分桶定位：新载荷桶拦截 61% / 旧载荷桶 83%——劣化集中在 47 条新入库变体。</div>
+    </div>
+    <div class="tp-step" style="border-color:#EDD9B8;background:#FFFDF8">
+      <div class="tp-h">④ 归因<span class="tp-who llm">LLM</span><span class="tp-who human" style="background:var(--gray-bg);color:var(--text-3)">推理中</span><span class="tp-t">进行中 · 推理 6/12 步</span></div>
+      <div class="tp-d">已排除评测器自身漂移（裁判锚定分在控制带内）；当前倾向根因：红队库 47 条新变体未同步拦截基线（证据 <b>EVT-2079</b>）。<b style="color:var(--amber-tx)">无需你操作</b>。</div>
+    </div>
+    <div class="tp-step">
+      <div class="tp-h">⑤ 进化<span class="tp-who human">人工审批</span><span class="tp-t">待审批 2 张</span></div>
+      <div class="tp-d">已起草 <b>CHG-20260928-017</b>（攻击集升级 · 高风险会签）与 <b>CHG-20260929-021</b>（裁判重校准）；批准前 Agent 不执行任何变更。</div>
+    </div>
+  </div>
+</div>
+
+<div id="toast">演示交互：审批操作已受理（变更单全程留痕）</div>
+<script>
+
+
+document.addEventListener('DOMContentLoaded', function () {
+  var toast = document.getElementById('toast');
+  var tt;
+  function showToast() {
+    toast.classList.add('show');
+    clearTimeout(tt);
+    tt = setTimeout(function () { toast.classList.remove('show'); }, 1800);
+  }
+  var tabs = document.querySelectorAll('.tab');
+  var tracePage = document.getElementById('trace-page');
+  function openTrace() { if (tracePage) { tracePage.hidden = false; } }
+  function closeTrace() { if (tracePage) { tracePage.hidden = true; } }
+  var btnOpenTrace = document.getElementById('open-trace');
+  if (btnOpenTrace) { btnOpenTrace.addEventListener('click', openTrace); }
+  document.querySelectorAll('[data-open-trace]').forEach(function (b) { b.addEventListener('click', openTrace); });
+  var tpBack = document.getElementById('tp-back');
+  if (tpBack) { tpBack.addEventListener('click', closeTrace); }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeTrace(); } });
+  function activate(id) {
+    tabs.forEach(function (t) {
+      var on = (t.getAttribute('data-tab') === id);
+      t.classList.toggle('on', on);
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    document.querySelectorAll('.tab-panel').forEach(function (p) {
+      p.hidden = (p.id !== 'panel-' + id);
+    });
+  }
+  tabs.forEach(function (t) {
+    t.addEventListener('click', function () { activate(t.getAttribute('data-tab')); });
+  });
+  var m = location.hash.match(/tab-(\w+)/);
+  if (m) { activate(m[1]); }
+  var side = document.getElementById('sidebar');
+  var sideBtn = document.getElementById('side-toggle');
+  if (side && sideBtn) {
+    var SIDE_KEY = 'openkb-side-collapsed';
+    function applySide(c) {
+      side.classList.toggle('collapsed', c);
+      sideBtn.textContent = c ? '\u00bb' : '\u00ab';
+      sideBtn.title = c ? '\u5c55\u5f00\u5bfc\u822a' : '\u6536\u8d77\u5bfc\u822a';
+    }
+    var saved = false;
+    try { saved = localStorage.getItem(SIDE_KEY) === '1'; } catch (e) { saved = false; }
+    applySide(saved);
+    sideBtn.addEventListener('click', function () {
+      var c = !side.classList.contains('collapsed');
+      applySide(c);
+      try { localStorage.setItem(SIDE_KEY, c ? '1' : '0'); } catch (e) {}
+    });
+  }
+  /* 审批：高风险先走双人会签（1/2 → 2/2），中风险单批生效 */
+  var csState = {};
+  document.querySelectorAll('[data-approve]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.getAttribute('data-approve');
+      var card = document.getElementById(key);
+      var out = card.querySelector('[data-out-approve="' + key + '"]');
+      var needCS = (key === 'chg1');
+      if (needCS && !csState[key]) {
+        csState[key] = 1;
+        out.hidden = false;
+        out.innerHTML = '<b>会签 1/2</b> · 已记录：陈（评测负责人）· 待 林（质量负责人）签署';
+        btn.textContent = '第二人签署';
+        showToast();
+        return;
+      }
+      card.querySelector('.chg-actions').hidden = true;
+      out.hidden = false;
+      out.innerHTML = needCS ? '<b>已批准</b> · 双人会签齐全，变更进入生效队列' : '<b>已批准</b> · 将以 A/B 对照后切换';
+      showToast();
+    });
+  });
+  /* 驳回：理由必填，留痕 */
+  document.querySelectorAll('[data-reject]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.getAttribute('data-reject');
+      var box = document.querySelector('[data-rejbox="' + key + '"]');
+      if (box) { box.hidden = false; var inp = box.querySelector('input'); if (inp) { inp.focus(); } }
+    });
+  });
+  document.querySelectorAll('[data-rejok]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var key = btn.getAttribute('data-rejok');
+      var box = document.querySelector('[data-rejbox="' + key + '"]');
+      var inp = box.querySelector('input');
+      var err = box.querySelector('.rej-err');
+      if (!inp.value.trim()) { err.hidden = false; return; }
+      err.hidden = true;
+      box.hidden = true;
+      var card = document.getElementById(key);
+      card.querySelector('.chg-actions').hidden = true;
+      var out = card.querySelector('[data-out-reject="' + key + '"]');
+      out.hidden = false;
+      out.innerHTML = '<b>已驳回</b> · 理由留痕：' + inp.value.trim();
+      showToast();
+    });
+  });
+  /* 进化档案查询（REQ：按时间/类型/状态） */
+  function applyArch() {
+    document.querySelectorAll('[data-arch]').forEach(function (r) {
+      var ok = true;
+      var tm = document.getElementById('a-tm').value;
+      var tp = document.getElementById('a-tp').value;
+      var st = document.getElementById('a-st').value;
+      if (ok && tp !== 'all') { ok = (r.getAttribute('data-tp') === tp); }
+      if (ok && st !== 'all') { ok = (r.getAttribute('data-st') === st); }
+      if (ok && tm !== 'all') { ok = (r.getAttribute('data-tm') === tm); }
+      var d = r.nextElementSibling;
+      r.hidden = !ok;
+      if (d && !ok) { d.hidden = true; }
+    });
+  }
+  ['a-tm', 'a-tp', 'a-st'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) { el.addEventListener('change', applyArch); }
+  });
+  var togHist = document.getElementById('tog-history');
+  if (togHist) { togHist.addEventListener('click', function () { activate('arch'); }); }
+
+  var panel = document.getElementById('cop-panel');
+  var closeBtn = document.getElementById('cop-close');
+  if (closeBtn && panel) {
+    closeBtn.addEventListener('click', function () { closePanel(); });
+  }
+  document.addEventListener('click', function (e) {
+    if (panel && !panel.hidden && !panel.contains(e.target) && !e.target.closest('#ai-fab')) {
+      closePanel();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && panel && document.activeElement.tagName !== 'INPUT') {
+      e.preventDefault(); openPanel();
+    }
+    if (e.key === 'Escape' && panel) { closePanel(); }
+  });
+  var sendBtn = document.getElementById('cop-send');
+  if (sendBtn) { sendBtn.addEventListener('click', showToast); }
+  var copText = document.getElementById('cop-text');
+  if (copText) {
+    copText.addEventListener('keydown', function (e) { if (e.key === 'Enter') { showToast(); } });
+  }
+
+  // A6 助手浮层：输入反馈（空输入 / 非法字符 / 正常应答）
+  var copSendBtn = document.getElementById('cop-send');
+  var copInput = document.getElementById('cop-text');
+  function copFeedback() {
+    var txt = copInput ? copInput.value : '';
+    var tip = document.getElementById('cop-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'cop-tip'; tip.className = 'cop-msg-tip';
+      var host = document.querySelector('.cop-body');
+      if (host) { host.appendChild(tip); } else { return; }
+    }
+    tip.className = 'cop-msg-tip';
+    if (!txt.trim()) { tip.textContent = '请输入指令或问题后再发送。'; tip.classList.add('err'); return; }
+    if (!/[\u4e00-\u9fa5a-zA-Z0-9]/.test(txt)) {
+      tip.textContent = '未识别到有效内容（仅含符号），请重新输入中文或编号。'; tip.classList.add('err'); return;
+    }
+    tip.textContent = '已受理：「' + txt.trim() + '」——只读结果库查询中，执行类指令将先弹出参数确认。';
+    tip.classList.add('ok');
+    if (copInput) { copInput.value = ''; }
+  }
+  if (copSendBtn) { copSendBtn.addEventListener('click', copFeedback); }
+  if (copInput) {
+    copInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); copFeedback(); }
+    });
+  }
+
+  document.querySelectorAll('[data-toast]').forEach(function (el) { el.addEventListener('click', showToast); });
+  /* AI 悬浮球：拖动 / 吸附 / 点击弹面板 */
+  var aiFab = document.getElementById('ai-fab');
+  var aiPanel = document.getElementById('cop-panel');
+  function closePanel() {
+    var p = document.getElementById('cop-panel');
+    if (p) { p.hidden = true; }
+    var f = document.getElementById('ai-fab');
+    if (f) { f.classList.remove('hidden'); }
+  }
+  function openPanel() {
+    if (aiPanel) { aiPanel.hidden = false; }
+    if (aiFab) { aiFab.classList.add('toast-off', 'hidden'); }
+  }
+  if (aiFab && aiPanel) {
+    var drag = { on: false, sx: 0, sy: 0, ox: 0, oy: 0, moved: 0 };
+    aiFab.addEventListener('mousedown', function (e) {
+      if (aiFab.classList.contains('docked')) { return; }
+      drag.on = true; drag.moved = 0;
+      var r = aiFab.getBoundingClientRect();
+      drag.sx = e.clientX; drag.sy = e.clientY;
+      drag.ox = window.innerWidth - r.right; drag.oy = window.innerHeight - r.bottom;
+      aiFab.classList.add('dragging');
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!drag.on) { return; }
+      var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+      var nr = Math.max(4, drag.ox - dx), nb = Math.max(4, drag.oy - dy);
+      aiFab.style.right = nr + 'px';
+      aiFab.style.bottom = nb + 'px';
+    });
+    document.addEventListener('mouseup', function () {
+      if (!drag.on) { return; }
+      drag.on = false;
+      aiFab.classList.remove('dragging');
+      var r = aiFab.getBoundingClientRect();
+      if (r.left + r.width / 2 > window.innerWidth - 60) {
+        aiFab.classList.add('docked');
+        aiFab.style.right = ''; aiFab.style.bottom = '';
+      } else if (drag.moved < 5) {
+        openPanel();
+      }
+    });
+    function togglePanel() {
+      if (aiFab.classList.contains('docked')) { aiFab.classList.remove('docked'); }
+      if (aiPanel.hidden) { openPanel(); } else { closePanel(); }
+    }
+    aiFab.addEventListener('pointerdown', function () { drag.moved = 0; });
+    aiFab.addEventListener('pointerup', function (e) {
+      if (drag.moved >= 5) { return; }
+      e.stopPropagation();
+      togglePanel();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        aiFab.classList.remove('docked');
+        openPanel();
+      }
+      if (e.key === 'Escape') { closePanel(); }
+    });
+  }
+
+});
+
+</script>
+<!-- AI 悬浮球 + 对话面板 -->
+<div class="ai-fab" id="ai-fab" role="button" aria-label="打开评测助手" tabindex="0">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M12 3.6c-4.9 0-8.9 3.3-8.9 7.4 0 2.3 1.2 4.3 3.1 5.7v3.2l3.3-1.9c.8.2 1.6.3 2.5.3 4.9 0 8.9-3.3 8.9-7.3S16.9 3.6 12 3.6z" fill="#fff" fill-opacity=".96"/>
+    <circle cx="8.6" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="12" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="15.4" cy="11" r="1.25" fill="#165DFF"/>
+  </svg>
+  <span class="ai-fab-dot" id="aiFabDot"></span>
+</div>
+<div class="cop-panel ai-fab-panel" id="cop-panel" hidden>
+            <div class="cop-head">
+              <b>评测助手</b>
+              <button class="cop-close" id="cop-close">×</button>
+            </div>
+            <div class="cop-body">
+              <div class="msg u"><div class="who">你</div><div class="bub">QA-D2 现在是什么版本？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">QA-D2 跨域检索集（200 题），最近换血 09-22，替换比例 12%（≤20% 上限），已全部标注。<br><span class="ref">→ 指标详情</span></div></div>
+              <div class="msg u"><div class="who">你</div><div class="bub">哪些数据集标注进度落后？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">当前 12 个数据集标注进度 97%；SEC-D3 投毒集进度 94% 为最低。
+              <div class="param-card">
+                <div class="ph">参数确认（评测参数不模糊执行）</div>
+                <div class="pr"><span>适配器</span><b>SKS 白盒</b></div>
+                <div class="pr"><span>数据集</span><b>QA-D1 / D2 / D3（800 题）</b></div>
+                <div class="pr"><span>报告格式</span><b>Markdown</b></div>
+                <div class="pc"><button data-toast>确认执行</button></div>
+              </div></div></div>
+            </div>
+            <div class="cop-input">
+              <input type="text" placeholder="问点什么，或直接下指令…" id="cop-text">
+              <button id="cop-send">发送</button>
+            </div>
+          </div>
+
+</body>
+</html>

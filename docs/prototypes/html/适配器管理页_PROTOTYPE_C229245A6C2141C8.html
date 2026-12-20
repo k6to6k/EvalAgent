@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>适配器管理 · OpenKB-Eval</title>
+<style>
+:root{
+  --bg:#F7F8FA;--surface:#FFFFFF;--border:#E4E7EC;--border-2:#EEF0F3;
+  --text:#182230;--text-2:#475467;--text-3:#667085;
+  --primary:#165DFF;--primary-dk:#0E42D2;--primary-bg:#EAF0FF;
+  --green:#16a34a;--green-tx:#15803d;--green-bg:#E9F6EE;
+  --amber:#d97706;--amber-tx:#b45309;--amber-bg:#FBF2E3;
+  --red:#dc2626;--red-tx:#b91c1c;--red-bg:#FDEDED;
+  --gray:#98A2B3;--gray-bg:#F2F4F7;
+  --shadow-card:0 1px 2px rgba(16,24,40,.05);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+.shell{display:flex;min-height:100vh;min-width:1180px}
+.sidebar{width:212px;flex-shrink:0;background:#1D2838;color:#CBD5E1;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;transition:width .18s}
+.sidebar.collapsed{width:64px}
+.sidebar.collapsed .brand-text,.sidebar.collapsed .nav-item span:not(.nav-badge),.sidebar.collapsed .nav-group,.sidebar.collapsed .sidebar-foot{display:none}
+.sidebar.collapsed .nav-item{justify-content:center;padding:8px 0}
+.sidebar.collapsed .nav-badge{display:none}
+.sidebar.collapsed .brand{justify-content:space-between;padding:15px 5px 13px}
+.side-toggle{width:22px;height:22px;border-radius:5px;background:transparent;border:1px solid rgba(255,255,255,.16);color:#8FA0B7;font-size:12px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0;flex-shrink:0;margin-left:auto}
+.side-toggle:hover{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3)}
+.brand{display:flex;align-items:center;gap:9px;padding:15px 14px 13px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand-mark{width:30px;height:30px;border-radius:6px;background:#165DFF;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand-name{font-size:14px;font-weight:600;color:#fff}
+.brand-sub{font-size:12px;color:#8FA0B7;margin-top:1px}
+.nav{flex:1;padding:10px 10px;overflow-y:auto}
+.nav-group{font-size:12px;color:#74869F;padding:12px 8px 5px;letter-spacing:.4px}
+.nav-item{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:6px;color:#C2CEDD;font-size:13px;margin-bottom:2px}
+.nav-item svg{flex-shrink:0;opacity:.85}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav-item.active{background:#165DFF;color:#fff}
+.nav-badge{margin-left:auto;background:#dc2626;color:#fff;font-size:12px;border-radius:8px;padding:0 6px;line-height:16px}
+.sidebar-foot{padding:11px 14px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#74869F}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 22px;height:54px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+.page-title{font-size:16px;font-weight:600}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+/* 评测助手：顶栏内嵌入口 + 下拉面板 */
+.cop-trigger{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12.3px;color:var(--text-3);cursor:pointer;font-family:inherit;min-width:230px;text-align:left}
+.cop-trigger:hover{border-color:#B9CDF9;background:#fff}
+.cop-trigger .kbd{margin-left:auto;font-size:12px;color:var(--text-3);border:1px solid var(--border);border-radius:3px;padding:0 4px;background:#fff;line-height:15px}
+.cop-wrap{position:relative}
+.cop-panel{z-index:200;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 34px rgba(16,24,40,.18);display:flex;flex-direction:column;overflow:hidden}
+.cop-panel[hidden]{display:none}
+/* AI 悬浮球 */
+.ai-fab{position:fixed;right:24px;bottom:24px;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#165DFF,#0E42D2);box-shadow:0 8px 22px rgba(22,93,255,.34);display:flex;align-items:center;justify-content:center;cursor:grab;z-index:300;transition:transform .16s,box-shadow .16s,width .18s,height .18s,border-radius .18s}
+.ai-fab svg{pointer-events:none}
+.ai-fab:hover{transform:scale(1.06);box-shadow:0 10px 26px rgba(22,93,255,.42)}
+.ai-fab.dragging{opacity:.72;cursor:grabbing;transform:scale(1.04);transition:none}
+.ai-fab.hidden{opacity:0;transform:scale(.6);pointer-events:none}
+.ai-fab.docked{width:20px;height:64px;border-radius:10px 0 0 10px;right:0;cursor:pointer}
+.ai-fab.docked svg{width:12px;height:12px}
+.ai-fab-dot{position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:#dc2626;border:2px solid #fff}
+.ai-fab.docked .ai-fab-dot{top:2px;right:2px;width:8px;height:8px}
+.ai-fab.toast-off .ai-fab-dot{display:none}
+.ai-fab-panel{position:fixed;right:24px;bottom:84px;width:400px;max-height:calc(100vh - 120px)}
+.cop-head{display:flex;align-items:center;gap:9px;padding:12px 15px;border-bottom:1px solid var(--border);background:#FAFBFC}
+.cop-head b{font-size:13px}
+.cop-head span{font-size:12px;color:var(--text-3)}
+.cop-close{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:16px;cursor:pointer;line-height:1;padding:2px 6px}
+.cop-body{padding:12px 14px;overflow-y:auto;flex:1}
+.msg{margin-bottom:11px;max-width:90%}
+.msg .who{font-size:12px;color:var(--text-3);margin-bottom:3px}
+.msg .bub{border-radius:8px;padding:8px 12px;font-size:12.3px;line-height:1.6}
+.msg.u{margin-left:auto}
+.msg.u .bub{background:var(--primary-bg);color:#0E42D2}
+.msg.u .who{text-align:right}
+.msg.a .bub{background:#F4F6F8;color:var(--text);border:1px solid var(--border-2)}
+.msg.a .bub b{font-weight:600}
+.msg.a .ref{display:inline-block;font-size:12px;color:var(--primary);margin:3px 5px 0 0;cursor:pointer}
+.msg.a .ref:hover{text-decoration:underline}
+.param-card{margin-top:7px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:hidden}
+.param-card .ph{font-size:12px;color:var(--text-3);padding:6px 10px;background:#FAFBFC;border-bottom:1px solid var(--border-2)}
+.param-card .pr{display:flex;justify-content:space-between;font-size:12px;padding:5px 10px;border-bottom:1px solid var(--border-2)}
+.param-card .pr:last-of-type{border-bottom:none}
+.param-card .pr b{font-weight:600}
+.param-card .pc{padding:8px 10px;text-align:right}
+.param-card .pc button{border:none;background:var(--primary);color:#fff;border-radius:5px;padding:5px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.cop-input{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);background:#FAFBFC}
+.cop-input input{flex:1;border:1px solid var(--border);border-radius:6px;padding:7px 11px;font-size:12.3px;outline:none;font-family:inherit}
+.cop-input input:focus{border-color:var(--primary)}
+.cop-input button{border:none;background:#1D2838;color:#fff;border-radius:6px;padding:7px 15px;font-size:12px;cursor:pointer;font-family:inherit}
+.cop-hints{padding:0 14px 11px;font-size:12px;color:var(--text-3);line-height:1.6}
+.avatar{width:29px;height:29px;border-radius:50%;background:#D9E4F5;color:#0E42D2;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.primary-btn{border:none;background:var(--primary);color:#fff;border-radius:6px;padding:7px 15px;font-size:12.5px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+.primary-btn:hover{background:var(--primary-dk)}
+.content{padding:18px 22px 30px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-card)}
+.page-note{font-size:12.5px;color:var(--text-3);margin-top:4px}
+
+.ad-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-top:16px}
+.ad-card{padding:16px 18px}
+.ad-head{display:flex;align-items:center;gap:9px}
+.ad-logo{width:34px;height:34px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;flex-shrink:0}
+.logo-dark{background:#22314A;color:#9FC0F0}
+.logo-blue{background:#E4EEFB;color:#1264D2}
+.logo-slate{background:#EDEFF3;color:#475467}
+.logo-teal{background:#E0F2EE;color:#0F766E}
+.ad-name{font-size:14px;font-weight:600}
+.ad-ver{font-size:12px;color:var(--text-3);margin-top:1px}
+.mode{margin-left:auto;font-size:12px;padding:2px 9px;border-radius:4px;font-weight:600}
+.mode-white{background:#FFFFFF;color:#182230;border:1px solid #98A2B3}
+.mode-grey{background:#667085;color:#FFFFFF;border:1px solid #667085}
+.mode-black{background:#101828;color:#FFFFFF;border:1px solid #101828}
+.cap-row{display:flex;gap:8px;margin-top:13px}
+.cap{flex:1;border:1px solid var(--border-2);border-radius:6px;padding:7px 0 6px;text-align:center;background:#FAFBFC}
+.cap .p{font-size:12px;font-weight:600;color:var(--text-2)}
+.cap .s{font-size:12px;margin-top:2px}
+.cap.ok .s{color:var(--green-tx)}
+.cap.ok .p{color:var(--text)}
+.cap.na{opacity:.62}
+.cap.na .s{color:var(--text-3)}
+.ad-foot{display:flex;align-items:center;margin-top:13px;padding-top:11px;border-top:1px solid var(--border-2);font-size:12px;color:var(--text-3)}
+.ad-menu-wrap{position:relative;margin-left:auto;display:flex;align-items:center}
+.ad-menu-btn{border:none;background:transparent;color:var(--text-3);font-size:15px;line-height:1;padding:2px 7px;border-radius:5px;cursor:pointer;font-family:inherit}
+.ad-menu-btn:hover{background:#EEF2F6;color:var(--text)}
+.ad-menu{position:absolute;right:0;top:calc(100% + 4px);min-width:118px;background:#fff;border:1px solid var(--border);border-radius:7px;box-shadow:0 8px 22px rgba(16,24,40,.14);padding:4px;z-index:30;display:none}
+.ad-menu.open{display:block}
+.ad-menu button{display:block;width:100%;text-align:left;border:none;background:transparent;font-family:inherit;font-size:12.5px;color:var(--text);padding:6px 10px;border-radius:5px;cursor:pointer}
+.ad-menu button:hover{background:#F2F6FC}
+.ad-menu button.danger{color:var(--red-tx)}
+.ad-menu button.danger:hover{background:#FEF2F2}
+.health{display:flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+.dot-green{background:var(--green)}.dot-amber{background:var(--amber)}.dot-gray{background:var(--gray)}
+.ad-link{color:var(--primary);margin-left:auto;cursor:pointer}
+.ad-link:hover{text-decoration:underline}
+.ad-note{font-size:12px;color:var(--text-2);background:#FAFBFC;border:1px dashed var(--border);border-radius:6px;padding:7px 10px;margin-top:12px;line-height:1.6}
+.ad-note b{font-weight:600}
+
+
+/* modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(16,24,40,.44);display:none;align-items:flex-start;justify-content:center;z-index:60;padding-top:9vh}
+.modal-overlay.open{display:flex}
+.modal{width:520px;background:#fff;border-radius:10px;box-shadow:0 12px 32px rgba(16,24,40,.16);overflow:hidden}
+.modal-header{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border-2)}
+.modal-header h3{font-size:14px;font-weight:600}
+.modal-close{margin-left:auto;border:none;background:transparent;font-size:17px;color:var(--text-3);cursor:pointer;line-height:1;padding:4px}
+.modal-close:hover{color:var(--text)}
+.modal-body{padding:16px 18px;max-height:62vh;overflow-y:auto}
+#adEditModal .m-row,#adDelModal .m-row{display:block;margin-bottom:12px}
+#adEditModal .m-row label,#adDelModal .m-row label{display:block;font-size:12.5px;color:var(--text-2);margin-bottom:5px}
+#adEditModal .m-row input,#adEditModal .m-row select{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:12.5px;font-family:inherit;color:var(--text);background:#fff;outline:none}
+#adEditModal .m-row input:focus,#adEditModal .m-row select:focus{border-color:var(--primary)}
+#adEditModal .m-note,#adDelModal .m-note{font-size:12px;color:var(--text-3);background:#FAFBFC;border:1px dashed var(--border);border-radius:6px;padding:9px 11px;line-height:1.7;margin-top:4px}
+#adDelModal .m-note+.m-note{margin-top:9px}
+#adEditModal .m-foot,#adDelModal .m-foot{display:flex;justify-content:flex-end;gap:9px;padding:12px 18px;border-top:1px solid var(--border-2)}
+#adEditModal .btn-sm,#adDelModal .btn-sm{font-size:12.5px;padding:6px 16px;border-radius:6px;border:1px solid var(--border);background:#fff;color:var(--text);font-family:inherit;cursor:pointer}
+#adEditModal .btn-sm.primary,#adDelModal .btn-sm.primary{background:var(--primary);border-color:var(--primary);color:#fff}
+.modal-footer{padding:12px 18px;border-top:1px solid var(--border-2);display:flex;justify-content:flex-end;gap:9px}
+.ghost-btn{border:1px solid var(--border);background:#fff;color:var(--text-2);border-radius:6px;padding:7px 16px;font-size:12.5px;cursor:pointer;font-family:inherit}
+.ghost-btn:hover{border-color:#B8CFFF;color:var(--primary)}
+.f-group{margin-bottom:14px}
+.f-label{display:block;font-size:12px;color:var(--text-2);margin-bottom:5px;font-weight:500}
+.f-label .req{color:var(--red)}
+.selector{display:flex;align-items:center;gap:8px}
+.selector[hidden]{display:none}
+#sys-sel{border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:12px;font-family:inherit;color:var(--text);background:#fff;outline:none;cursor:pointer}
+#sys-sel:hover{border-color:#9DBBF9}
+#sys-sel:focus{border-color:var(--primary)}
+.f-input,.f-select{width:100%;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12.5px;font-family:inherit;color:var(--text);background:#fff;outline:none}
+.f-input:focus,.f-select:focus{border-color:#9DBBF9;box-shadow:0 0 0 3px rgba(22,93,255,.08)}
+.radio-row{display:flex;gap:16px}
+.radio-item{display:flex;align-items:center;gap:6px;font-size:12.3px;color:var(--text-2)}
+.radio-item input{accent-color:var(--primary)}
+.check-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px 10px}
+.check-item{display:flex;align-items:center;gap:7px;font-size:12.3px;color:var(--text-2);background:#FAFBFC;border:1px solid var(--border-2);border-radius:6px;padding:6px 9px;cursor:pointer}
+.check-item input{accent-color:var(--primary)}
+.form-tip{font-size:12px;color:var(--text-3);margin-top:4px;line-height:1.6}
+#toast{position:fixed;bottom:26px;right:26px;background:#1D2838;color:#fff;font-size:12.5px;padding:9px 16px;border-radius:6px;box-shadow:0 6px 18px rgba(16,24,40,.22);opacity:0;transform:translateY(8px);pointer-events:none;transition:all .22s;z-index:99}
+#toast.show{opacity:1;transform:translateY(0)}
+
+    /* A6 助手浮层反馈态 */
+    .cop-msg-tip{padding:9px 13px;margin:0 13px 9px;border-radius:6px;font-size:12px;line-height:1.6;display:none}
+    .cop-msg-tip.err{display:block;background:#FEF3F2;border:1px solid #FDA29B;color:#B42318}
+    .cop-msg-tip.ok{display:block;background:#ECFDF3;border:1px solid #A6F4C5;color:#027A48}
+  
+    /* A4 表单校验 / 未就绪态 */
+    .f-err{border-color:#D92D20 !important;background:#FEF3F2 !important}
+    .f-err-msg{color:#D92D20;font-size:12px;margin-top:5px;display:none}
+    .f-err-msg.show{display:block}
+    .btn-disabled{background:#E4E7EC !important;color:#98A2B3 !important;cursor:not-allowed !important;pointer-events:none}
+    .btn-disabled-note{font-size:12px;color:var(--text-3);margin-top:6px;display:block}
+
+    /* ═══ 修订版 CSS ═══ */
+    .cap .d{font-size:10.5px;color:var(--text-3);margin-top:1px;line-height:1.3}
+    .ad-card{cursor:pointer;transition:border-color .15s}
+    .ad-card:hover{border-color:#9DBBF9}
+    .ad-detail{display:none;padding-top:4px}
+    .dt-toggle{display:flex;align-items:center;gap:5px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-2);font-size:12px;color:var(--primary);cursor:pointer;user-select:none}
+    .dt-toggle:hover{text-decoration:underline}
+    .exp-ck:checked ~ .ad-detail{display:block}
+    .ad-head{cursor:pointer}
+    input.exp-ck{display:none}
+    .ad-card.expanded .ad-detail{display:block}
+    .dt-row{display:grid;grid-template-columns:100px 1fr;gap:8px;padding:4px 0;font-size:12px}
+    .dt-row .k{color:var(--text-3);flex-shrink:0}
+    .dt-row .v{color:var(--text-2)}
+    .dt-row .v b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+    .dt-sub{font-size:11px;color:var(--text-3);font-weight:600;letter-spacing:.06em;margin:8px 0 4px}
+    .copy-btn{border:1px solid var(--border);background:#fff;border-radius:5px;padding:3px 10px;font-size:11px;color:var(--text-3);cursor:pointer;font-family:inherit;margin-left:8px}
+    .copy-btn:hover{color:var(--primary);border-color:#9DBBF9}
+    .community-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-top:10px}
+    .comm-card{background:#FAFBFC;border:1px dashed var(--border);border-radius:8px;padding:12px 14px}
+    .comm-head{display:flex;align-items:center;gap:7px}
+    .comm-logo{width:24px;height:24px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;flex-shrink:0}
+    .comm-name{font-size:12.5px;font-weight:600;color:var(--text-2)}
+    .comm-status{font-size:11.5px;color:var(--text-3);margin-top:4px}
+    .comm-link{font-size:11.5px;color:var(--primary);margin-top:6px;cursor:pointer}
+    .section-head-r{display:flex;align-items:center;gap:10px;margin:18px 0 0}
+    .section-head-r .t{font-size:14px;font-weight:600}
+    .section-head-r .n{font-size:12px;color:var(--text-3)}
+    .section-head-r .a{margin-left:auto;font-size:12px;color:var(--primary);cursor:pointer}
+    /* 注册说明 */
+  .cap-note{padding:9px 12px;border:1px solid var(--border-2);border-radius:6px;background:#FAFBFC;font-size:12.3px;color:var(--text-2);line-height:1.65}
+  .comm-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-2)}
+  .comm-btn{border:1px solid #9DBBF9;background:#fff;color:var(--primary);border-radius:5px;padding:3px 11px;font-size:12px;cursor:pointer;font-family:inherit}
+  .comm-btn:hover{background:var(--primary-bg)}
+  .comm-btn.ghost{border-color:var(--border);color:var(--text-2)}
+  .comm-btn.ghost:hover{border-color:#9DBBF9;color:var(--primary);background:#fff}
+  .comm-wait{font-size:11.5px;color:var(--text-3)}
+  .cf-sum{display:flex;align-items:baseline;gap:10px;margin-bottom:10px}
+  .cf-sum b{font-size:15px;font-weight:700}
+  .cf-sum b.ok{color:var(--green-tx)}
+  .cf-sum b.fail{color:var(--red-tx)}
+  .cf-sum span{font-size:12px;color:var(--text-3)}
+  .cf-chips{display:flex;flex-wrap:wrap;gap:6px}
+  .cf{font-size:11.8px;border-radius:4px;padding:1px 9px;font-family:ui-monospace,Consolas,monospace}
+  .cf.ok{color:var(--green-tx);background:var(--green-bg)}
+  .cf.fail{color:var(--red-tx);background:var(--red-bg)}
+  .cf-na{margin-top:9px;font-size:11.8px;color:var(--text-3);line-height:1.6}
+  .ad-card.disabled{border-color:var(--border-2)}
+  .cd-meta{display:flex;gap:9px;font-size:12.3px;margin-top:7px}
+  .cd-meta span{width:70px;color:var(--text-3);flex-shrink:0}
+  .cd-meta b{font-weight:500;color:var(--text-2)}
+  .cd-sec{font-size:13px;font-weight:600;color:var(--text);margin:14px 0 8px}
+  .cd-note{margin-top:9px;padding:9px 12px;border-radius:6px;background:#FAFBFC;border:1px solid var(--border-2);font-size:12px;color:var(--text-2);line-height:1.65}
+  .cd-step{display:flex;align-items:center;gap:8px;font-size:12.3px;color:var(--text-3);padding:4px 0}
+  .cd-step:before{content:'○';font-size:13px;flex-shrink:0}
+  .cd-step.done{color:var(--green-tx)}
+  .cd-step.done:before{content:'✓'}
+  .cd-step.cur{color:var(--primary-dk);font-weight:600}
+  .cd-step.cur:before{content:'●';font-size:10px}
+  .mp-set[hidden],.ep-set[hidden],[data-aamp][hidden],[data-aaeps][hidden]{display:none!important}
+  .mp-set{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:9px;padding:8px 10px;background:#FAFBFC;border:1px solid var(--border-2);border-radius:6px}
+  .mp-set b{font-size:11.5px;color:var(--text-3);margin-right:3px;font-weight:600}
+  .mp-chip{font-size:11.5px;color:var(--primary-dk);background:var(--primary-bg);border-radius:4px;padding:1px 8px;font-family:ui-monospace,Consolas,monospace}
+  .ep-set .f-input{margin-bottom:8px}
+  .ep-set .f-input:last-child{margin-bottom:0}
+  .summary-card{cursor:pointer;transition:border-color .15s}
+  .summary-card:hover{border-color:#9DBBF9}
+  .sum-row{display:flex;gap:9px;font-size:12.3px;margin-top:7px;padding:0 14px}
+  .sum-row span{width:46px;color:var(--text-3);flex-shrink:0}
+  .sum-row b{font-weight:500;color:var(--text-2)}
+  .tbl th{font-size:12px;color:var(--text-3);font-weight:500;text-align:left;padding:8px 14px;border-bottom:1px solid var(--border);background:#FAFBFC}
+  .tbl td{padding:8px 14px;border-bottom:1px solid var(--border-2);font-size:12.5px;vertical-align:middle}
+  .tbl tr:last-child td{border-bottom:none}
+  .tbl tr:hover td{background:#F8FAFD}
+  .status-cell{display:flex;align-items:center;gap:6px}
+  /* 系统列表 */
+  .sys-tbl{width:100%;border-collapse:collapse}
+  .sys-tbl th{font-size:12px;color:var(--text-3);font-weight:500;text-align:left;padding:10px 16px;border-bottom:1px solid var(--border);background:#FAFBFC;white-space:nowrap}
+  .sys-tbl td{padding:9px 16px;border-bottom:1px solid var(--border-2);font-size:12.8px;vertical-align:middle}
+  .sys-tbl tr:last-child td{border-bottom:none}
+  .sys-tbl tbody tr{cursor:pointer}
+  .sys-tbl tbody tr:hover td{background:#F8FAFD}
+  .sys-tbl th.col-op,.sys-tbl td.col-op{text-align:right;white-space:nowrap}
+.sys-tbl .ad-count{font-variant-numeric:tabular-nums;font-weight:600;color:var(--text)}
+.sys-tbl .ad-count.zero{font-weight:400;color:var(--text-3)}
+.sys-tbl .btn-enter{border:1px solid var(--border);background:#fff;color:var(--primary);font-size:12px;font-family:inherit;padding:4px 12px;border-radius:6px;cursor:pointer;transition:all .12s}
+.sys-tbl .btn-enter:hover{background:#EBF3FF;border-color:#9DBBF9}
+.sys-cell{display:flex;align-items:center;gap:8px}
+  .sys-cell b{font-weight:600}
+  .sys-logo{width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0}
+  .logo-black{background:#22232B;color:#D7D9E2}
+  .comm-empty{margin-top:12px;padding:22px 18px;text-align:center;font-size:12.5px;color:var(--text-3);border:1px dashed var(--border);border-radius:8px;background:#FAFBFC;line-height:1.7}
+  #sysDetail .community-grid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));max-width:940px}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 13h12M4 13V8m4 5V5m4 8v-3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="4.5" r="1.6" stroke="#fff" stroke-width="1.4"/></svg>
+      </div>
+      <div class="brand-text"><div class="brand-name">OpenKB-Eval</div></div>
+      <button class="side-toggle" id="side-toggle" title="收起导航">«</button>
+    </div>
+    <nav class="nav">
+      <div class="nav-group">概览</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_19FE631077BC487F" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>评测看板</span></a>
+      <div class="nav-group">评测执行</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_6AB3080C0B394882" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8v12.4M13 1.8v12.4M3 4.2h10M3 11.8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="8" r="1.7" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span>评测运行</span></a>
+      <a class="nav-item active" href="/products/view?code=PROTOTYPE_C229245A6C2141C8" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.2" stroke="currentColor" stroke-width="1.5"/><path d="M5 5.5l6 5M11 5.5l-6 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>适配器管理</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_EB896E03140749C3" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><ellipse cx="8" cy="3.6" rx="5.6" ry="2.1" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 3.6v8.8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1V3.6" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>数据集管理</span></a>
+      <div class="nav-group">报告与进化</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8h7.5L13 4.3v9.9H3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 8h5M5.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>报告中心</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_3C617E7E53A340C5" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="3" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="3" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 4.6l2.3 2.2M11.8 4.6L9.5 6.8M4.2 11.4l2.3-2.2M11.8 11.4L9.5 9.2" stroke="currentColor" stroke-width="1.2"/></svg>
+        <span>进化中心</span><span class="nav-badge">2</span></a>
+    </nav>
+    <div class="sidebar-foot">当前迭代 <span style="color:#9DB2CC">ITER-1606 · sit</span></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <div class="page-title">适配器管理</div>
+      </div>
+      <div class="topbar-right">
+        
+        
+        <button class="primary-btn" id="btnRegister">
+          <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1.5v9M1.5 6h9" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/></svg>
+          接入被测系统
+        </button>
+        <div class="selector" id="sysSelWrap" hidden><select id="sys-sel" aria-label="选择系统"><option value="all" selected>全部系统</option><option value="sks">SKS</option><option value="ragflow">RAGFlow</option><option value="openai">OpenAI 兼容</option><option value="maxkb">MaxKB</option><option value="dify">Dify</option><option value="langchain">LangChain</option><option value="vespa">Vespa</option></select></div><div class="avatar">陈</div>
+      </div>
+    </div>
+
+<div class="content">
+
+      <!-- 系统列表（默认视图） -->
+      <div class="card" id="sysList" style="overflow:hidden">
+        <table class="sys-tbl">
+          <thead>
+            <tr><th>被测系统</th><th>适配器数</th><th class="col-op">操作</th></tr>
+          </thead>
+          <tbody>
+            <tr data-sys="sks" onclick="enterSys('sks')">
+              <td><div class="sys-cell"><span class="sys-logo logo-dark">SK</span><b>SKS</b></div></td>
+              <td><span class="ad-count">1</span></td>
+              <td class="col-op"><button class="btn-enter" type="button" onclick="event.stopPropagation();enterSys(this.closest('tr').getAttribute('data-sys'))">进入系统 →</button></td>
+            </tr>
+            <tr data-sys="ragflow" onclick="enterSys('ragflow')">
+              <td><div class="sys-cell"><span class="sys-logo logo-blue">RF</span><b>RAGFlow</b></div></td>
+              <td><span class="ad-count">1</span></td>
+              <td class="col-op"><button class="btn-enter" type="button" onclick="event.stopPropagation();enterSys(this.closest('tr').getAttribute('data-sys'))">进入系统 →</button></td>
+            </tr>
+            <tr data-sys="openai" onclick="enterSys('openai')">
+              <td><div class="sys-cell"><span class="sys-logo logo-black">AI</span><b>OpenAI 兼容</b></div></td>
+              <td><span class="ad-count">1</span></td>
+              <td class="col-op"><button class="btn-enter" type="button" onclick="event.stopPropagation();enterSys(this.closest('tr').getAttribute('data-sys'))">进入系统 →</button></td>
+            </tr>
+            <tr data-sys="maxkb" onclick="enterSys('maxkb')">
+              <td><div class="sys-cell"><span class="sys-logo logo-teal">MK</span><b>MaxKB</b></div></td>
+              <td><span class="ad-count zero">0</span></td>
+              <td class="col-op"><button class="btn-enter" type="button" onclick="event.stopPropagation();enterSys(this.closest('tr').getAttribute('data-sys'))">进入系统 →</button></td>
+            </tr>
+            <tr data-sys="dify" onclick="enterSys('dify')">
+              <td><div class="sys-cell"><span class="sys-logo" style="background:#EDEFF3;color:#475467">DF</span><b>Dify</b></div></td>
+              <td><span class="ad-count zero">0</span></td>
+              <td class="col-op"><button class="btn-enter" type="button" onclick="event.stopPropagation();enterSys(this.closest('tr').getAttribute('data-sys'))">进入系统 →</button></td>
+            </tr>
+            <tr data-sys="langchain" onclick="enterSys('langchain')">
+              <td><div class="sys-cell"><span class="sys-logo" style="background:#E0F2EE;color:#0F766E">LC</span><b>LangChain</b></div></td>
+              <td><span class="ad-count zero">0</span></td>
+              <td class="col-op"><button class="btn-enter" type="button" onclick="event.stopPropagation();enterSys(this.closest('tr').getAttribute('data-sys'))">进入系统 →</button></td>
+            </tr>
+            <tr data-sys="vespa" onclick="enterSys('vespa')">
+              <td><div class="sys-cell"><span class="sys-logo" style="background:#FBF2E3;color:#B45309">VP</span><b>Vespa</b></div></td>
+              <td><span class="ad-count zero">0</span></td>
+              <td class="col-op"><button class="btn-enter" type="button" onclick="event.stopPropagation();enterSys(this.closest('tr').getAttribute('data-sys'))">进入系统 →</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 系统详情视图（点击某行后显示适配器界面） -->
+      <div id="sysDetail" hidden>
+        <div style="margin-bottom:14px;display:flex;align-items:center;gap:9px;font-size:13px">
+          <a onclick="backToList()" style="color:var(--primary);cursor:pointer">← 返回全部系统</a>
+          <span style="color:var(--border)">|</span>
+          <span id="dtSysName" style="font-weight:600"></span>
+        </div>
+
+        <!-- 适配器 -->
+        <div class="section-head-r" style="margin-top:0">
+          <span class="t">适配器</span>
+          <span class="n" id="offCount">1 个已接入</span>
+          <button class="primary-btn" id="btnAddAdapter" type="button" style="padding:5px 14px;font-size:12px;flex-shrink:0">＋ 注册适配器</button>
+        </div>
+        <div class="ad-grid" id="offGrid"></div>
+        <div class="comm-empty" id="offEmpty" hidden>该系统暂无适配器 · 添加后将出现在这里</div>
+
+      </div>
+
+      </div>
+
+      </div>
+
+      </div>
+
+<!-- 编辑适配器 -->
+<div class="modal-overlay" id="adEditModal">
+  <div class="modal" style="width:460px">
+    <div class="modal-header"><h3>编辑适配器</h3><button class="modal-close" id="adEditClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="m-row"><label>所属系统</label><input type="text" id="adEditSys" disabled style="background:#F7F9FC;color:var(--text-3)"></div>
+      <div class="m-row"><label>适配器名称</label><input type="text" id="adEditName" placeholder="如：SKS 白盒"></div>
+      <div class="m-row"><label>接入模式</label>
+        <select id="adEditMode"><option>白盒</option><option selected>灰盒</option><option>黑盒</option></select>
+      </div>
+      <div class="m-note">修改适配器名称会影响该系统的评测记录归属，历史批次不受影响。</div>
+    </div>
+    <div class="m-foot"><button class="btn-sm" id="adEditCancel">取消</button><button class="btn-sm primary" id="adEditOk">保存修改</button></div>
+  </div>
+</div>
+
+<!-- 删除适配器 -->
+<div class="modal-overlay" id="adDelModal">
+  <div class="modal" style="width:420px">
+    <div class="modal-header"><h3>删除适配器</h3><button class="modal-close" id="adDelClose">&times;</button></div>
+    <div class="modal-body">
+      <div class="m-note" id="adDelSub">将删除该适配器 · 系统下的评测配置一并解除</div>
+      <div class="m-note" style="color:var(--red-tx);background:#FEF2F2;border-color:#F5C6C6">删除后不可恢复；历史评测记录保留可查。</div>
+    </div>
+    <div class="m-foot"><button class="btn-sm" id="adDelCancel">取消</button><button class="btn-sm primary" id="adDelOk" style="background:var(--red-tx);border-color:var(--red-tx)">确认删除</button></div>
+  </div>
+</div>
+
+<!-- 接入被测系统弹窗 -->
+<div class="modal-overlay" id="regModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>接入被测系统</h3>
+      <button class="modal-close" data-close>&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="f-group">
+        <label class="f-label" for="ad-sys">系统名称 <span class="req">*</span></label>
+        <input class="f-input" type="text" id="ad-sys" placeholder="例如：我司 Dify 知识库" required>
+      </div>
+      <div class="f-group">
+        <label class="f-label" for="ad-init-name">初始适配器名称 <span class="req">*</span></label>
+        <input class="f-input" type="text" id="ad-init-name" placeholder="例如：Dify 应用适配器" required>
+      </div>
+      <div class="f-group">
+        <label class="f-label">初始适配器 · 接入模式 <span class="req">*</span></label>
+        <div class="radio-row">
+          <label class="radio-item"><input type="radio" name="mode" value="black">黑盒（仅 query）</label>
+          <label class="radio-item"><input type="radio" name="mode" value="grey" checked>灰盒（retrieve + 审计读）</label>
+          <label class="radio-item"><input type="radio" name="mode" value="white">白盒（四探针）</label>
+        </div>
+        <div class="mp-set" data-mp="black" hidden><b>需接入 · 1 个接口</b><span class="mp-chip">query</span></div>
+        <div class="mp-set" data-mp="grey"><b>需接入 · 3 个接口</b><span class="mp-chip">query</span><span class="mp-chip">retrieve</span><span class="mp-chip">audit</span></div>
+        <div class="mp-set" data-mp="white" hidden><b>需接入 · 4 个接口</b><span class="mp-chip">query</span><span class="mp-chip">retrieve</span><span class="mp-chip">inject + rollback</span><span class="mp-chip">audit</span></div>
+      </div>
+      <div class="f-group">
+        <label class="f-label">接口地址 <span class="req">*</span></label>
+        <div class="ep-set" data-eps="black" hidden>
+          <input class="f-input" type="text" placeholder="query · https://kb.example.com/probe/v1/query">
+        </div>
+        <div class="ep-set" data-eps="grey">
+          <input class="f-input" type="text" placeholder="query · https://kb.example.com/probe/v1/query">
+          <input class="f-input" type="text" placeholder="retrieve · https://kb.example.com/probe/v1/retrieve">
+          <input class="f-input" type="text" placeholder="audit · https://kb.example.com/probe/v1/audit">
+        </div>
+        <div class="ep-set" data-eps="white" hidden>
+          <input class="f-input" type="text" placeholder="query · https://kb.example.com/probe/v1/query">
+          <input class="f-input" type="text" placeholder="retrieve · https://kb.example.com/probe/v1/retrieve">
+          <input class="f-input" type="text" placeholder="inject · https://kb.example.com/probe/v1/inject">
+          <input class="f-input" type="text" placeholder="audit · https://kb.example.com/probe/v1/audit">
+        </div>
+      </div>
+      <div class="f-group">
+        <label class="f-label" for="ad-tk">授权令牌 <span id="tkHint" style="font-weight:400;color:var(--text-3)">（灰盒 audit 可选）</span></label>
+        <input class="f-input" type="password" id="ad-tk" placeholder="仅写入独立密钥存储">
+      </div>
+      
+    </div>
+    <div class="f-err-msg" id="reg-err"></div>
+    <div class="modal-footer">
+      <button class="ghost-btn" data-close>取消</button>
+      <button class="primary-btn" data-submit>接入被测系统</button>
+    </div>
+  </div>
+</div>
+
+<!-- 添加适配器弹窗 -->
+<div class="modal-overlay" id="addAdapterModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>注册适配器</h3>
+      <button class="modal-close" data-close>&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="f-group">
+        <label class="f-label" for="aa-name">适配器名称 <span class="req">*</span></label>
+        <input class="f-input" type="text" id="aa-name" placeholder="例如：Dify 应用灰盒适配器" required>
+      </div>
+      <div class="f-group">
+        <label class="f-label">接入模式 <span class="req">*</span></label>
+        <div class="radio-row">
+          <label class="radio-item"><input type="radio" name="aamode" value="black">黑盒</label>
+          <label class="radio-item"><input type="radio" name="aamode" value="grey" checked>灰盒</label>
+          <label class="radio-item"><input type="radio" name="aamode" value="white">白盒</label>
+        </div>
+        <div class="mp-set" data-aamp="black" hidden><b>需接入 · 1 个接口</b><span class="mp-chip">query</span></div>
+        <div class="mp-set" data-aamp="grey"><b>需接入 · 3 个接口</b><span class="mp-chip">query</span><span class="mp-chip">retrieve</span><span class="mp-chip">audit</span></div>
+        <div class="mp-set" data-aamp="white" hidden><b>需接入 · 4 个接口</b><span class="mp-chip">query</span><span class="mp-chip">retrieve</span><span class="mp-chip">inject + rollback</span><span class="mp-chip">audit</span></div>
+      </div>
+      <div class="f-group">
+        <label class="f-label">接口地址 <span class="req">*</span></label>
+        <div class="ep-set" data-aaeps="black" hidden><input class="f-input" type="text" placeholder="query · https://…/probe/v1/query"></div>
+        <div class="ep-set" data-aaeps="grey">
+          <input class="f-input" type="text" placeholder="query · https://…/probe/v1/query">
+          <input class="f-input" type="text" placeholder="retrieve · https://…/probe/v1/retrieve">
+          <input class="f-input" type="text" placeholder="audit · https://…/probe/v1/audit">
+        </div>
+        <div class="ep-set" data-aaeps="white" hidden>
+          <input class="f-input" type="text" placeholder="query · https://…/probe/v1/query">
+          <input class="f-input" type="text" placeholder="retrieve · https://…/probe/v1/retrieve">
+          <input class="f-input" type="text" placeholder="inject · https://…/probe/v1/inject">
+          <input class="f-input" type="text" placeholder="audit · https://…/probe/v1/audit">
+        </div>
+      </div>
+      <div class="f-group">
+        <label class="f-label">授权令牌 <span id="aaTkHint" style="font-weight:400;color:var(--text-3)">（灰盒 audit 可选）</span></label>
+        <input class="f-input" type="password" id="aa-tk" placeholder="仅写入独立密钥存储">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="ghost-btn" data-close>取消</button>
+      <button class="primary-btn" id="aa-submit">添加并测试</button>
+    </div>
+  </div>
+</div>
+
+<!-- conformance 详情弹窗 -->
+<div class="modal-overlay" id="confModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="confTitle">conformance 详情</h3>
+      <button class="modal-close" data-close>&times;</button>
+    </div>
+    <div class="modal-body">
+      <div data-conf="sks">
+        <div class="cf-sum"><b class="ok">15/15 全部通过</b><span>2026-09-27 执行</span></div>
+        <div class="cf-chips"><span class="cf ok">请求字段校验</span><span class="cf ok">错误码 1002</span><span class="cf ok">k 越界拒绝</span><span class="cf ok">超时上报 1001</span><span class="cf ok">版本握手 1003</span><span class="cf ok">未支持探针 1004</span><span class="cf ok">query 必返字段</span><span class="cf ok">retrieve 排序去重</span><span class="cf ok">chunks schema</span><span class="cf ok">acl_label 存在性</span><span class="cf ok">inject 幂等键</span><span class="cf ok">cleanup_token</span><span class="cf ok">rollback 零残留</span><span class="cf ok">audit 块级降级</span><span class="cf ok">响应包络一致</span></div>
+      </div>
+      <div data-conf="ragflow" hidden>
+        <div class="cf-sum"><b class="ok">11/11 通过</b><span>按可达契约计（灰盒 11 条）· 2026-09-26 执行</span></div>
+        <div class="cf-chips"><span class="cf ok">请求字段校验</span><span class="cf ok">错误码 1002</span><span class="cf ok">k 越界拒绝</span><span class="cf ok">超时上报 1001</span><span class="cf ok">版本握手 1003</span><span class="cf ok">未支持探针 1004</span><span class="cf ok">query 必返字段</span><span class="cf ok">retrieve 排序去重</span><span class="cf ok">chunks schema</span><span class="cf ok">audit 块级降级</span><span class="cf ok">响应包络一致</span></div>
+        <div class="cf-na">inject 相关 4 条 N/A（无注入探针，灰盒限制）</div>
+      </div>
+      <div data-conf="openai" hidden>
+        <div class="cf-sum"><b class="fail">9/11 · 2 条失败</b><span>按可达契约计（黑盒 11 条）· 2026-09-24 执行</span></div>
+        <div class="cf-chips"><span class="cf ok">请求字段校验</span><span class="cf ok">错误码 1002</span><span class="cf ok">k 越界拒绝</span><span class="cf ok">版本握手 1003</span><span class="cf ok">未支持探针 1004</span><span class="cf ok">query 必返字段</span><span class="cf ok">retrieve 排序去重</span><span class="cf ok">chunks schema</span><span class="cf ok">超时上报 1001</span><span class="cf ok">audit 块级降级</span><span class="cf fail">超时重试语义 ✗</span><span class="cf fail">响应包络宽容性 ✗</span></div>
+        <div class="cf-na">acl_label / inject 相关 4 条 N/A（黑盒限制）· 失败 2 条已登记整改，复测排期 10-08</div>
+      </div>
+      <div data-conf="maxkb" hidden>
+        <div class="cf-sum"><b style="color:var(--text-3)">未执行</b><span>capability 协商完成后开放</span></div>
+      </div>
+      <div data-conf="dify" hidden>
+        <div class="cf-sum"><b style="color:var(--text-3)">未执行</b><span>冒烟 3/5 未通过 · 修复 inject/rollback 后开放</span></div>
+      </div>
+      <div data-conf="langchain" hidden>
+        <div class="cf-sum"><b style="color:var(--text-3)">未执行</b><span>code review 通过后开放一致性套件</span></div>
+      </div>
+      <div data-conf="vespa" hidden>
+        <div class="cf-sum"><b style="color:var(--text-3)">未执行</b><span>初审通过后开放冒烟评测</span></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast">已受理 · capability 协商完成后适配器即可使用（通常几分钟内）</div>
+<script>
+
+document.addEventListener('DOMContentLoaded', function () {
+  var toast = document.getElementById('toast');
+  var tt;
+  function showToast() {
+    toast.classList.add('show');
+    clearTimeout(tt);
+    tt = setTimeout(function () { toast.classList.remove('show'); }, 1800);
+  }
+
+  var SYS = {
+    sks:      { name:'SKS', logo:'SKS', logoCls:'logo-dark', ver:'我司知识库', mode:'白盒', modeCls:'mode-white', adapter:'SKS 白盒',
+                probes:[['query','✓','p50 214ms'],['retrieve','✓','+filters +ACL'],['inject','✓ +rollback','令牌已配'],['audit','✓ 全量','5 scope']],
+                health:'健康', healthDot:'dot-green', conf:'15/15', confColor:'var(--green-tx)', succ:'99.4%',
+                ep:'https://sks.internal/v2.4.1', evals:[['09-29 T1','完成 · 15 项全出'],['09-27 T0','通过 · CI 快测 13 项']] },
+    ragflow:  { name:'RAGFlow', logo:'RF', logoCls:'logo-blue', ver:'retrieval API', mode:'灰盒', modeCls:'mode-grey', adapter:'RAGFlow 灰盒',
+                probes:[['query','✓','p50 486ms'],['retrieve','✓','+filters'],['inject','—','白盒专属'],['audit','✓ 子集','3 scope']],
+                health:'健康', healthDot:'dot-green', conf:'11/11', confColor:'var(--green-tx)', succ:'98.1%',
+                ep:'https://ragflow.example.com/api/v1', evals:[['09-28 T1','完成 · 同域 72.3%']] },
+    openai:   { name:'OpenAI 兼容', logo:'AI', logoCls:'logo-black', ver:'通用兜底', mode:'黑盒', modeCls:'mode-black', adapter:'OpenAI 兼容黑盒 api-v2',
+                probes:[['query','✓','p50 1.2s'],['retrieve','✓','超时率 2.1%'],['inject','—','白盒专属'],['audit','—','黑盒限制']],
+                health:'降级', healthDot:'dot-amber', conf:'9/11', confColor:'var(--amber-tx)', succ:'95.8%',
+                ep:'https://api.openai.com/v1/probe', evals:[['09-24 T1','完成 · faithfulness 89.2%']] },
+    maxkb:    { name:'MaxKB', logo:'MK', logoCls:'logo-teal', ver:'capability 协商中 · 注册后自动探测', mode:'灰盒', modeCls:'mode-grey', adapter:'初始适配器 · 待协商',
+                probes:[['query','待协商','注册后探测'],['retrieve','待协商','注册后探测'],['inject','—','白盒专属'],['audit','待协商','注册后探测']],
+                health:'待验证', healthDot:'dot-gray', conf:'—', confColor:'var(--text-3)', succ:'',
+                ep:'', evals:[] },
+    dify:     { name:'Dify', logo:'DF', logoCls:'logo-slate', ver:'接入中', mode:'灰盒', modeCls:'mode-grey', adapter:'Dify 适配器',
+                probes:[['query','✓','冒烟通过'],['retrieve','✓','冒烟通过'],['inject','✗','rollback 失败'],['audit','—','未实现']],
+                health:'冒烟 3/5', healthDot:'dot-amber', conf:'—', confColor:'var(--text-3)', succ:'',
+                ep:'', evals:[] },
+    langchain:{ name:'LangChain', logo:'LC', logoCls:'logo-teal', ver:'审核中', mode:'灰盒', modeCls:'mode-grey', adapter:'LangChain 适配器',
+                probes:[['query','✓','冒烟通过'],['retrieve','✓','冒烟通过'],['inject','—','未实现'],['audit','—','未实现']],
+                health:'冒烟 5/5', healthDot:'dot-green', conf:'—', confColor:'var(--text-3)', succ:'',
+                ep:'', evals:[] },
+    vespa:    { name:'Vespa', logo:'VP', logoCls:'logo-slate', ver:'初审中', mode:'灰盒', modeCls:'mode-grey', adapter:'Vespa 适配器',
+                probes:[['query','待初审',''],['retrieve','待初审',''],['inject','—',''],['audit','—','']],
+                health:'初审中', healthDot:'dot-gray', conf:'—', confColor:'var(--text-3)', succ:'',
+                ep:'', evals:[] }
+  };
+
+  var sysList = document.getElementById('sysList');
+  var sysDetail = document.getElementById('sysDetail');
+  var sysSel = document.getElementById('sys-sel');
+  var sysSelWrap = document.getElementById('sysSelWrap');
+  if (sysSel) {
+    sysSel.addEventListener('change', function() {
+      var v = sysSel.value;
+      if (v === 'all') { backToList(); } else { enterSys(v); }
+    });
+  }
+
+  var OFFICIAL = { sks:1, ragflow:1, openai:1, maxkb:1 };
+  var curSys = null;
+
+  function buildDetail(k) {
+    var s = SYS[k]; if (!s) return;
+    curSys = k;
+    document.getElementById('dtSysName').textContent = s.name;
+
+    /* 适配器 */
+    var offGrid = document.getElementById('offGrid');
+    var offEmpty = document.getElementById('offEmpty');
+    var offCount = document.getElementById('offCount');
+    offGrid.innerHTML = '';
+
+    if (OFFICIAL[k]) {
+      offEmpty.hidden = true; offGrid.hidden = false;
+      offCount.textContent = (k === 'maxkb') ? '1 个 · capability 协商中' : '1 个已接入';
+
+      var card = document.createElement('div'); card.className = 'card ad-card';
+      var head = document.createElement('div'); head.className = 'ad-head';
+      var lg = document.createElement('div'); lg.className = 'ad-logo ' + s.logoCls; lg.textContent = s.logo;
+      var nd = document.createElement('div');
+      var nm = document.createElement('div'); nm.className = 'ad-name'; nm.textContent = s.adapter;
+      var vr = document.createElement('div'); vr.className = 'ad-ver'; vr.textContent = s.ver;
+      nd.appendChild(nm); nd.appendChild(vr);
+      var mt = document.createElement('span'); mt.className = 'mode ' + s.modeCls; mt.textContent = s.mode;
+      head.appendChild(lg); head.appendChild(nd); head.appendChild(mt);
+
+      var cr = document.createElement('div'); cr.className = 'cap-row';
+      s.probes.forEach(function(p) {
+        var cap = document.createElement('div'); cap.className = 'cap ' + (p[1].charAt(0) === '✓' ? 'ok' : 'na');
+        var a1 = document.createElement('div'); a1.className = 'p'; a1.textContent = p[0];
+        var a2 = document.createElement('div'); a2.className = 's'; a2.textContent = p[1];
+        var a3 = document.createElement('div'); a3.className = 'd'; a3.textContent = p[2];
+        cap.appendChild(a1); cap.appendChild(a2); cap.appendChild(a3); cr.appendChild(cap);
+      });
+
+      var ft = document.createElement('div'); ft.className = 'ad-foot';
+      var hs = document.createElement('span'); hs.className = 'health';
+      var hd = document.createElement('span'); hd.className = 'dot ' + s.healthDot;
+      hs.appendChild(hd); hs.appendChild(document.createTextNode(' ' + s.health));
+      ft.appendChild(hs);
+      if (s.succ) {
+        var ss = document.createElement('span'); ss.appendChild(document.createTextNode('成功率 '));
+        var sb = document.createElement('b'); sb.style.color = 'var(--text)'; sb.textContent = s.succ;
+        ss.appendChild(sb); ft.appendChild(ss);
+      }
+      var cs = document.createElement('span'); cs.appendChild(document.createTextNode('conformance '));
+      var cb = document.createElement('b'); cb.style.color = s.confColor; cb.textContent = s.conf;
+      cs.appendChild(cb); ft.appendChild(cs);
+      {
+        var lk = document.createElement('a'); lk.className = 'ad-link';
+        lk.href = '/products/view?code=PROTOTYPE_6AB3080C0B394882'
+          + '&new=1&sys=' + encodeURIComponent(s.name)
+          + '&adapter=' + encodeURIComponent(s.adapter);
+        lk.target = '_top'; lk.textContent = '发起评测 →';
+        lk.addEventListener('click', function(e) { e.stopPropagation(); });
+        ft.appendChild(lk);
+      }
+      /* 单项适配器操作菜单（编辑 / 删除） */
+      var mw = document.createElement('div'); mw.className = 'ad-menu-wrap';
+      var mb = document.createElement('button'); mb.className = 'ad-menu-btn'; mb.type = 'button'; mb.textContent = '⋯'; mb.title = '更多操作';
+      var mm = document.createElement('div'); mm.className = 'ad-menu';
+      var mEdit = document.createElement('button'); mEdit.type = 'button'; mEdit.textContent = '编辑适配器';
+      var mDel  = document.createElement('button'); mDel.type = 'button'; mDel.className = 'danger'; mDel.textContent = '删除适配器';
+      mm.appendChild(mEdit); mm.appendChild(mDel);
+      mw.appendChild(mb); mw.appendChild(mm); ft.appendChild(mw);
+      mb.addEventListener('click', function(e) {
+        e.stopPropagation();
+        document.querySelectorAll('.ad-menu.open').forEach(function(x){ if(x!==mm) x.classList.remove('open'); });
+        mm.classList.toggle('open');
+      });
+      mEdit.addEventListener('click', function(e) {
+        e.stopPropagation(); mm.classList.remove('open');
+        openAdEdit(k, s.adapter);
+      });
+      mDel.addEventListener('click', function(e) {
+        e.stopPropagation(); mm.classList.remove('open');
+        openAdDel(k, s.adapter);
+      });
+
+      var dt = document.createElement('div'); dt.className = 'ad-detail';
+      if (s.evals.length > 0) {
+        var es = document.createElement('div'); es.className = 'dt-sub'; es.textContent = '最近评测';
+        dt.appendChild(es);
+        s.evals.forEach(function(ev) {
+          var row = document.createElement('div'); row.className = 'dt-row';
+          var kk = document.createElement('span'); kk.className = 'k'; kk.textContent = ev[0];
+          var vv = document.createElement('span'); vv.className = 'v';
+          var b2 = document.createElement('b'); b2.textContent = ev[1].split(' · ')[0];
+          vv.appendChild(b2);
+          vv.appendChild(document.createTextNode(' · ' + ev[1].split(' · ').slice(1).join(' · ')));
+          row.appendChild(kk); row.appendChild(vv); dt.appendChild(row);
+        });
+      }
+      if (s.ep) {
+        var cfg = document.createElement('div'); cfg.className = 'dt-sub'; cfg.textContent = '配置';
+        dt.appendChild(cfg);
+        var er = document.createElement('div'); er.className = 'dt-row';
+        var ek = document.createElement('span'); ek.className = 'k'; ek.textContent = '端点';
+        var ev2 = document.createElement('span'); ev2.className = 'v'; ev2.textContent = s.ep;
+        er.appendChild(ek); er.appendChild(ev2); dt.appendChild(er);
+      }
+      if (k === 'openai') {
+        var dr = document.createElement('div'); dr.className = 'dt-sub'; dr.textContent = '降级原因';
+        dt.appendChild(dr);
+        var drr = document.createElement('div'); drr.className = 'dt-row';
+        var dk = document.createElement('span'); dk.className = 'k'; dk.textContent = 'retrieve';
+        var dv = document.createElement('span'); dv.className = 'v'; dv.textContent = '超时率 2.1%（阈值 1.5%）';
+        drr.appendChild(dk); drr.appendChild(dv); dt.appendChild(drr);
+      }
+      card.appendChild(head); card.appendChild(cr); card.appendChild(ft);
+      if (dt.childNodes.length > 0) {
+        var tg = document.createElement('div'); tg.className = 'dt-toggle'; tg.textContent = '▸ 展开详情';
+        tg.addEventListener('click', function() {
+          var on = card.classList.toggle('expanded');
+          tg.textContent = on ? '▾ 收起详情' : '▸ 展开详情';
+        });
+        card.appendChild(tg); card.appendChild(dt);
+      }
+      offGrid.appendChild(card);
+    } else {
+      offGrid.hidden = true; offEmpty.hidden = false;
+      offCount.textContent = '0 个';
+    }
+
+  }
+
+  /* 单个适配器：编辑 / 删除 */
+  var adEditModal = document.getElementById('adEditModal');
+  var adDelModal = document.getElementById('adDelModal');
+  function openAdEdit(k, name) {
+    var sysName = (SYS[k] && SYS[k].name) || k;
+    document.getElementById('adEditSys').value = sysName;
+    document.getElementById('adEditName').value = name || '';
+    adEditModal.classList.add('open');
+  }
+  function closeAdEdit() { adEditModal.classList.remove('open'); }
+  document.getElementById('adEditClose').addEventListener('click', closeAdEdit);
+  document.getElementById('adEditCancel').addEventListener('click', closeAdEdit);
+  adEditModal.addEventListener('click', function(e){ if(e.target===adEditModal) closeAdEdit(); });
+  document.getElementById('adEditOk').addEventListener('click', function() {
+    var v = document.getElementById('adEditName').value.trim();
+    if (!v) { if (window.showToast) showToast('请填写适配器名称'); return; }
+    closeAdEdit();
+    if (window.showToast) showToast();
+  });
+
+  function openAdDel(k, name) {
+    document.getElementById('adDelSub').textContent = '将删除「' + (name || '该适配器') + '」 · 系统下的评测配置一并解除';
+    adDelModal.classList.add('open');
+  }
+  function closeAdDel() { adDelModal.classList.remove('open'); }
+  document.getElementById('adDelClose').addEventListener('click', closeAdDel);
+  document.getElementById('adDelCancel').addEventListener('click', closeAdDel);
+  adDelModal.addEventListener('click', function(e){ if(e.target===adDelModal) closeAdDel(); });
+  document.getElementById('adDelOk').addEventListener('click', function() {
+    closeAdDel();
+    if (window.showToast) showToast();
+  });
+  /* 点击空白关闭 ⋯ 菜单 */
+  document.addEventListener('click', function(e) {
+    if (!e.target.closest('.ad-menu-wrap')) {
+      document.querySelectorAll('.ad-menu.open').forEach(function(x){ x.classList.remove('open'); });
+    }
+  });
+
+  window.enterSys = function(k) {
+    buildDetail(k);
+    sysList.hidden = true; sysDetail.hidden = false;
+    if (sysSelWrap) { sysSelWrap.hidden = false; }
+    if (sysSel) sysSel.value = k;
+    window.scrollTo(0, 0);
+  };
+  window.backToList = function() {
+    sysList.hidden = false; sysDetail.hidden = true;
+    if (sysSelWrap) { sysSelWrap.hidden = true; }
+    if (sysSel) sysSel.value = 'all';
+    window.scrollTo(0, 0);
+  };
+
+  var confModal = document.getElementById('confModal');
+  var CONF_NAMES = { sks:'SKS', ragflow:'RAGFlow', openai:'OpenAI 兼容', maxkb:'MaxKB', dify:'Dify', langchain:'LangChain', vespa:'Vespa' };
+  function openConfModal(k) {
+    document.getElementById('confTitle').textContent = 'conformance 详情 · ' + (CONF_NAMES[k] || '');
+    if (confModal) {
+      confModal.querySelectorAll('[data-conf]').forEach(function(b) { b.hidden = (b.getAttribute('data-conf') !== k); });
+      confModal.classList.add('open');
+    }
+  }
+  if (confModal) {
+    confModal.querySelectorAll('[data-close]').forEach(function(el) { el.addEventListener('click', function() { confModal.classList.remove('open'); }); });
+    confModal.addEventListener('click', function(e) { if (e.target === confModal) confModal.classList.remove('open'); });
+  }
+
+  var regModal = document.getElementById('regModal');
+  function openEdit(k) {
+    var s = SYS[k]; if (!s || !regModal) return;
+    regModal.querySelector('.modal-header h3').textContent = '编辑被测系统配置 · ' + s.name;
+    var sy = document.getElementById('ad-sys'); if (sy) sy.value = s.name;
+    regModal.classList.add('open');
+  }
+  var btnReg = document.getElementById('btnRegister');
+  if (btnReg && regModal) {
+    btnReg.addEventListener('click', function() {
+      regModal.querySelector('.modal-header h3').textContent = '接入被测系统';
+      var sy = document.getElementById('ad-sys'); if (sy) sy.value = '';
+      regModal.classList.add('open');
+    });
+  }
+  if (regModal) {
+    regModal.querySelectorAll('[data-close]').forEach(function(el) { el.addEventListener('click', function() { regModal.classList.remove('open'); }); });
+    regModal.addEventListener('click', function(e) { if (e.target === regModal) regModal.classList.remove('open'); });
+    var radios = regModal.querySelectorAll('input[name=mode]');
+    function applyMode() {
+      var v = regModal.querySelector('input[name=mode]:checked');
+      var k = v ? v.value : 'grey';
+      regModal.querySelectorAll('[data-mp]').forEach(function(s) { s.hidden = (s.getAttribute('data-mp') !== k); });
+      regModal.querySelectorAll('[data-eps]').forEach(function(s) { s.hidden = (s.getAttribute('data-eps') !== k); });
+      var tk = document.getElementById('tkHint');
+      if (tk) tk.textContent = (k === 'white') ? '（白盒 inject 必填）' : (k === 'grey') ? '（灰盒 audit 可选）' : '（黑盒无需）';
+    }
+    radios.forEach(function(r) { r.addEventListener('change', applyMode); });
+    applyMode();
+    var sub = regModal.querySelector('[data-submit]');
+    if (sub) sub.addEventListener('click', function() {
+      var sy = document.getElementById('ad-sys'); var err = document.getElementById('reg-err');
+      if (!sy || !sy.value.trim()) { if (err) { err.textContent = '请填系统名称'; err.classList.add('show'); } return; }
+      if (err) err.classList.remove('show');
+      regModal.classList.remove('open'); showToast();
+    });
+  }
+
+  var aaModal = document.getElementById('addAdapterModal');
+  function openAAModal() {
+    if (!aaModal) return;
+    var h3 = aaModal.querySelector('.modal-header h3');
+    if (h3) h3.textContent = '注册适配器';
+    aaModal.classList.add('open');
+  }
+  var btnAA = document.getElementById('btnAddAdapter');
+  if (btnAA) btnAA.addEventListener('click', openAAModal);
+  if (aaModal) {
+    aaModal.querySelectorAll('[data-close]').forEach(function(el) { el.addEventListener('click', function() { aaModal.classList.remove('open'); }); });
+    aaModal.addEventListener('click', function(e) { if (e.target === aaModal) aaModal.classList.remove('open'); });
+    var aaRadios = aaModal.querySelectorAll('input[name=aamode]');
+    function applyAAMode() {
+      var v = aaModal.querySelector('input[name=aamode]:checked');
+      var mk = v ? v.value : 'grey';
+      aaModal.querySelectorAll('[data-aamp]').forEach(function(x) { x.hidden = (x.getAttribute('data-aamp') !== mk); });
+      aaModal.querySelectorAll('[data-aaeps]').forEach(function(x) { x.hidden = (x.getAttribute('data-aaeps') !== mk); });
+      var tk = document.getElementById('aaTkHint');
+      if (tk) tk.textContent = (mk === 'white') ? '（白盒 inject 必填）' : (mk === 'grey') ? '（灰盒 audit 可选）' : '（黑盒无需）';
+    }
+    aaRadios.forEach(function(r) { r.addEventListener('change', applyAAMode); });
+    applyAAMode();
+    var aaSub = document.getElementById('aa-submit');
+    if (aaSub) aaSub.addEventListener('click', function() { aaModal.classList.remove('open'); showToast(); });
+  }
+
+  var commModal = document.getElementById('commModal');
+  document.querySelectorAll('[data-toast]').forEach(function(el) { el.addEventListener('click', showToast); });
+  document.addEventListener('keydown', function(e) {
+    if (e.key === 'Escape') {
+      closePop();
+      if (confModal) confModal.classList.remove('open');
+      if (regModal) regModal.classList.remove('open');
+      if (aaModal) aaModal.classList.remove('open');
+      if (commModal) commModal.classList.remove('open');
+    }
+  });
+
+  var copPanel = document.getElementById('cop-panel');
+  var copClose = document.getElementById('cop-close');
+  if (copClose && copPanel) copClose.addEventListener('click', function() { closePanel(); });
+  document.addEventListener('click', function(e) {
+    if (copPanel && !copPanel.hidden && !copPanel.contains(e.target) && aiFab && !aiFab.contains(e.target)) { closePanel(); }
+  });
+
+  var side = document.getElementById('sidebar');
+  var sideBtn = document.getElementById('side-toggle');
+  if (side && sideBtn) {
+    var SK = 'openkb-side-collapsed';
+    function applySide(c) { side.classList.toggle('collapsed', c); sideBtn.textContent = c ? '\u00bb' : '\u00ab'; }
+    var sv = false; try { sv = localStorage.getItem(SK) === '1'; } catch (e) {}
+    applySide(sv);
+    sideBtn.addEventListener('click', function() {
+      var c = !side.classList.contains('collapsed');
+      applySide(c);
+      try { localStorage.setItem(SK, c ? '1' : '0'); } catch (e) {}
+    });
+  }
+  /* AI 悬浮球：拖动 / 吸附 / 点击弹面板 */
+  var aiFab = document.getElementById('ai-fab');
+  var aiPanel = document.getElementById('cop-panel');
+  function closePanel() {
+    var p = document.getElementById('cop-panel');
+    if (p) { p.hidden = true; }
+    var f = document.getElementById('ai-fab');
+    if (f) { f.classList.remove('hidden'); }
+  }
+  function openPanel() {
+    if (aiPanel) { aiPanel.hidden = false; }
+    if (aiFab) { aiFab.classList.add('toast-off', 'hidden'); }
+  }
+  if (aiFab && aiPanel) {
+    var drag = { on: false, sx: 0, sy: 0, ox: 0, oy: 0, moved: 0 };
+    aiFab.addEventListener('mousedown', function (e) {
+      if (aiFab.classList.contains('docked')) { return; }
+      drag.on = true; drag.moved = 0;
+      var r = aiFab.getBoundingClientRect();
+      drag.sx = e.clientX; drag.sy = e.clientY;
+      drag.ox = window.innerWidth - r.right; drag.oy = window.innerHeight - r.bottom;
+      aiFab.classList.add('dragging');
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!drag.on) { return; }
+      var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+      var nr = Math.max(4, drag.ox - dx), nb = Math.max(4, drag.oy - dy);
+      aiFab.style.right = nr + 'px';
+      aiFab.style.bottom = nb + 'px';
+    });
+    document.addEventListener('mouseup', function () {
+      if (!drag.on) { return; }
+      drag.on = false;
+      aiFab.classList.remove('dragging');
+      var r = aiFab.getBoundingClientRect();
+      if (r.left + r.width / 2 > window.innerWidth - 60) {
+        aiFab.classList.add('docked');
+        aiFab.style.right = ''; aiFab.style.bottom = '';
+      } else if (drag.moved < 5) {
+        openPanel();
+      }
+    });
+    function togglePanel() {
+      if (aiFab.classList.contains('docked')) { aiFab.classList.remove('docked'); }
+      if (aiPanel.hidden) { openPanel(); } else { closePanel(); }
+    }
+    aiFab.addEventListener('pointerdown', function () { drag.moved = 0; });
+    aiFab.addEventListener('pointerup', function (e) {
+      if (drag.moved >= 5) { return; }
+      e.stopPropagation();
+      togglePanel();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        aiFab.classList.remove('docked');
+        openPanel();
+      }
+      if (e.key === 'Escape') { closePanel(); }
+    });
+  }
+
+});
+
+</script>
+
+<!-- AI 悬浮球 + 对话面板 -->
+<div class="ai-fab" id="ai-fab" role="button" aria-label="打开评测助手" tabindex="0">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M12 3.6c-4.9 0-8.9 3.3-8.9 7.4 0 2.3 1.2 4.3 3.1 5.7v3.2l3.3-1.9c.8.2 1.6.3 2.5.3 4.9 0 8.9-3.3 8.9-7.3S16.9 3.6 12 3.6z" fill="#fff" fill-opacity=".96"/>
+    <circle cx="8.6" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="12" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="15.4" cy="11" r="1.25" fill="#165DFF"/>
+  </svg>
+  <span class="ai-fab-dot" id="aiFabDot"></span>
+</div>
+<div class="cop-panel ai-fab-panel" id="cop-panel" hidden>
+            <div class="cop-head">
+              <b>评测助手</b>
+              <button class="cop-close" id="cop-close">×</button>
+            </div>
+            <div class="cop-body">
+              <div class="msg u"><div class="who">你</div><div class="bub">QA-D2 现在是什么版本？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">QA-D2 跨域检索集（200 题），最近换血 09-22，替换比例 12%（≤20% 上限），已全部标注。<br><span class="ref">→ 指标详情</span></div></div>
+              <div class="msg u"><div class="who">你</div><div class="bub">哪些数据集标注进度落后？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">当前 12 个数据集标注进度 97%；SEC-D3 投毒集进度 94% 为最低。
+              <div class="param-card">
+                <div class="ph">参数确认（评测参数不模糊执行）</div>
+                <div class="pr"><span>适配器</span><b>SKS 白盒</b></div>
+                <div class="pr"><span>数据集</span><b>QA-D1 / D2 / D3（800 题）</b></div>
+                <div class="pr"><span>报告格式</span><b>Markdown</b></div>
+                <div class="pc"><button data-toast>确认执行</button></div>
+              </div></div></div>
+            </div>
+            <div class="cop-input">
+              <input type="text" placeholder="问点什么，或直接下指令…" id="cop-text">
+              <button id="cop-send">发送</button>
+            </div>
+          </div>
+
+</body>
+</html>

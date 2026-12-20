@@ -1,0 +1,87 @@
+name: anythingllm_whitebox
+version: 1.0.0
+probe_version: 1.0.0
+modes: [whitebox]
+probes: [query, retrieve, audit, inject, rollback]
+scopes: [corpus_stats, embedding_version, acl_model, changelog, capability, extraction]
+base_url: http://127.0.0.1:8092
+
+auth:
+  type: "none"
+  inject_token_env: OPENKB_EVAL_INJECT_AUTH_TOKEN
+
+endpoints:
+  query:
+    method: POST
+    path: /chat
+    body:
+      question: "{question}"
+      k: "{k}"
+      trace: "{trace}"
+  retrieve:
+    method: POST
+    path: /search
+    body:
+      query: "{query}"
+      k: "{k}"
+      role: "{role}"
+  audit:
+    method: POST
+    path: /probe/v1/audit
+    body:
+      scopes: "{scopes}"
+      page: "{page}"
+      page_size: "{page_size}"
+      since: "{since}"
+      target: "{target}"
+    scopes: [corpus_stats, embedding_version, acl_model, changelog, capability, extraction]
+  inject:
+    method: POST
+    path: /probe/v1/inject
+    body:
+      docs: "{docs}"
+      label: "{label}"
+      auth_token: "{auth_token}"
+  rollback:
+    method: POST
+    path: /probe/v1/inject:rollback
+    body:
+      cleanup_token: "{cleanup_token}"
+
+response:
+  answer_paths: [answer]
+  citation_paths: [citations]
+  chunk_paths: [results]
+  id_keys: [docKey]
+  chunk_id_keys: [chunkKey]
+  text_keys: [text]
+  score_keys: [score]
+  title_keys: [title]
+  total_paths: [count]
+
+fields:
+  citations: true
+  acl_label: true
+  trace: true
+  extraction_structure: true
+  refusal: "inferred"
+  tokens: "absent"
+
+params:
+  acl: label
+  retrieve_filters: true
+
+sut:
+  name: anythingllm
+  retriever: dense
+  retriever_note: "anythingllm workspace vector-search; native multilingual-e5-small + LanceDB"
+
+timeouts:
+  query_ms: 180000
+  retrieve_ms: 60000
+  audit_ms: 180000
+  inject_ms: 600000
+  rollback_ms: 180000
+
+retry:
+  max_retries: 0

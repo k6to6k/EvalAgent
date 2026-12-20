@@ -1,0 +1,7 @@
+target_id: fastgpt
+adapter_id: fg_whitebox
+track: PUBLIC
+dataset_dir: eval/datasets/LOCAL-2026-EXPANDED
+dataset_file: qa.jsonl
+report_store: eval/report_store.db
+# Probe 已由 Agent 直接复用 adapters/fg-whitebox/adapter.yaml，不再经 provider 透传。
