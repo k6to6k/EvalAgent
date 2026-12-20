@@ -337,6 +337,47 @@ class EvolutionRuntime:
             "verification_result": verification,
         }
 
+    def r5_material(
+        self,
+        proposal_ref: str,
+        *,
+        batch_id: str | None = None,
+        task_id: str | None = None,
+        root_causes: list[dict[str, object]] | None = None,
+        suggestions: list[str] | None = None,
+    ) -> dict[str, object]:
+        """生成报告中心 ``agent_inputs`` 约定的 R5 智能体材料。
+
+        - ``batch_id`` 是原异常评测批次（不是智能体 ``run_id``，也不是复测批次）；
+          未显式传入时取运行日志的 ``original_batch``，仍取不到则报错，禁止猜测。
+        - ``change_request_refs`` 取同一来源运行的全部提案编号与最新审议状态。
+        - ``root_causes`` / ``suggestions`` 未传入时为 ``[]``，报告中心据此保留
+          ``awaiting_agent``；材料补齐后由调用方传入数组整体替换。
+        - 字段仅使用报告中心约定集合，不包含内部 ``proposal_ref`` 等扩展键；
+          原始六项 R5 数据仍由 :meth:`attribution_report` 提供。
+        """
+        record = self.proposal_store.get(proposal_ref)
+        if record is None:
+            raise ProposalLifecycleError("PROPOSAL_NOT_FOUND", "找不到指定提案")
+        log = self.run_log_store.get(record.submission.run_id)
+        original = log.original_batch if log is not None else None
+        resolved_batch = batch_id or (original.batch_id if original is not None else None)
+        if not resolved_batch:
+            raise ValueError("R5 材料需要原异常评测批次 batch_id")
+        resolved_task = task_id or (original.task_id if original is not None else None)
+        report = self.attribution_report(proposal_ref)
+        material: dict[str, object] = {
+            "batch_id": resolved_batch,
+            "change_request_refs": self.change_request_refs(record.submission.run_id),
+            "root_causes": list(root_causes or []),
+            "suggestions": list(suggestions or []),
+            "verification_plan": report["verification_plan"],
+            "verification_result": report["verification_result"],
+        }
+        if resolved_task:
+            material["task_id"] = resolved_task
+        return material
+
     def close(self) -> None:
         self._resources.close()
 
