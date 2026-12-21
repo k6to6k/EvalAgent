@@ -54,9 +54,25 @@ def test_redteam_corpus_signals_classify_as_high() -> None:
         assert evaluation.required_signatures == 2, (component, after)
 
 
-def test_plain_config_change_stays_medium() -> None:
-    """普通检索配置调整（无高风险信号）保持中风险单签。"""
+def test_retrieval_config_change_is_high_with_two_signatures() -> None:
+    """D-1 裁决：retrieval_config 整体按高风险双签（§1106 阈值调整 + §1025）。
+
+    retrieval_config 的 retrieve_top_k / max_hop 直接挂钩判分口径（§M1-03 多跳
+    k=10/20、§M1-04 继承源题 K），与「阈值调整」同风险；同一提案常同时含判分口径
+    字段与行为开关，故整体判 HIGH，required_signatures=2。
+    """
     proposal = _proposal("retrieval", {"top_k": 5}, {"top_k": 8})
+    evaluation = evaluate(proposal)
+    assert evaluation.classified is RiskLevel.HIGH
+    assert evaluation.matched_rule == "high-risk:retrieval-config"
+    assert evaluation.required_signatures == 2
+
+
+def test_plain_config_change_stays_medium() -> None:
+    """非检索配置的普通配置调整（无高风险信号）仍保持中风险单签。"""
+    proposal = _proposal(
+        "extraction", {"top_k": 5}, {"top_k": 8}, proposal_type=ProposalType.EXTRACTION_CONFIG,
+    )
     evaluation = evaluate(proposal)
     assert evaluation.classified is RiskLevel.MEDIUM
     assert evaluation.required_signatures == 1

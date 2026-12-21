@@ -732,8 +732,8 @@ def test_required_approvals_match_effective_risk_and_gate_high_risk(tmp_path: Pa
     finally:
         service.close()
 
-    # 3) Declared LOW retrieve_top_k is B-classified MEDIUM -> 1 signature is sufficient.
-    root = tmp_path / "effective_medium"
+    # 3) Declared LOW retrieve_top_k -> D-1 裁决 retrieval_config 整体判 HIGH -> 2 signatures.
+    root = tmp_path / "effective_high_retrieval"
     target = _target(root)
     service, router = _open(root, target)
     writes = _instrument(router)
@@ -741,22 +741,28 @@ def test_required_approvals_match_effective_risk_and_gate_high_risk(tmp_path: Pa
         proposal = _submission("PROP-RISK-LOW", risk=RiskLevel.LOW)
         evaluation = evaluate(proposal.proposal)
         assert evaluation.declared is RiskLevel.LOW
-        assert evaluation.effective is RiskLevel.MEDIUM
-        assert evaluation.required_signatures == 1
+        assert evaluation.effective is RiskLevel.HIGH
+        assert evaluation.required_signatures == 2
         ref = _seed(service, root / "evidence", [proposal])[0]
         row = service.connection.execute(
             "SELECT risk_level, required_approvals FROM change_request WHERE chg_code = ?",
             (ref,),
         ).fetchone()
-        assert tuple(row) == ("medium", 1)
+        assert tuple(row) == ("high", 2)
         record = service._formal_store.get(ref)
         assert record is not None and record.risk_snapshot is not None
-        assert record.risk_snapshot["effective"] == "MEDIUM"
-        assert int(record.risk_snapshot["required_signatures"]) == 1
+        assert record.risk_snapshot["effective"] == "HIGH"
+        assert int(record.risk_snapshot["required_signatures"]) == 2
         first = service.approve_change_request(
-            ref, {"note": "single medium-risk signature"}, _meta("reviewer_a"),
+            ref, {"note": "first retrieval-high signature"}, _meta("reviewer_a"),
         ).body["data"]
-        assert first["status"] == "APPLIED"
+        assert first["status"] == "partially_approved"
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+        second = service.approve_change_request(
+            ref, {"note": "second retrieval-high signature"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert second["status"] == "APPLIED"
         assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
         assert len(writes) == 1
     finally:

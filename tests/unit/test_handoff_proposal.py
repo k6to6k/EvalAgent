@@ -76,12 +76,16 @@ def formal(tmp_path: Path) -> Iterator[FormalProposalStore]:
         conn.close()
 
 
-def _submission(proposal_id: str = "CP-01", risk: RiskLevel = RiskLevel.LOW) -> ProposalSubmission:
+def _submission(
+    proposal_id: str = "CP-01",
+    risk: RiskLevel = RiskLevel.LOW,
+    proposal_type: ProposalType = ProposalType.RETRIEVAL_CONFIG,
+) -> ProposalSubmission:
     proposal = ChangeProposal(
         proposal_id=proposal_id,
         incident_ref="EVENT",
         attribution_ref="ATTR",
-        proposal_type=ProposalType.RETRIEVAL_CONFIG,
+        proposal_type=proposal_type,
         target_component="search",
         change_content=ChangeContent(before={"setting": "one"}, after={"setting": "two"}),
         rationale="mock rationale",
@@ -221,8 +225,12 @@ def test_high_risk_approval_partial_status_and_immutable_body(formal: FormalProp
 
 
 def test_low_risk_defaults_to_single_signature(formal: FormalProposalStore) -> None:
-    """低风险提案默认单签（高风险才双签；文件存储与标准库口径一致）。"""
-    submission = _submission()  # LOW risk
+    """低风险提案默认单签（高风险才双签；文件存储与标准库口径一致）。
+
+    用非检索配置类型（EXTRACTION_CONFIG）验证「低风险单签」契约——retrieval_config
+    已按 D-1 裁决整体判高风险双签，不在此用例覆盖。
+    """
+    submission = _submission(proposal_type=ProposalType.EXTRACTION_CONFIG)  # LOW risk
     formal.save_drafts(1, 1, [submission], evidence_codes=CODES)
     queued = formal.enqueue([submission])[0].record
     assert queued is not None
@@ -269,7 +277,10 @@ def test_lifecycle_retests_rollback_and_second_archive_conflict(
     now = start
     monkeypatch.setattr(proposal_lifecycle, "utcnow", lambda: now)
     monkeypatch.setattr(proposal_verification, "utcnow", lambda: now)
-    submissions = [_submission(), _submission("CP-02")]
+    submissions = [
+        _submission(proposal_type=ProposalType.EXTRACTION_CONFIG),
+        _submission("CP-02", proposal_type=ProposalType.EXTRACTION_CONFIG),
+    ]
     formal.save_drafts(1, 1, submissions, evidence_codes=CODES)
     queued = [result.record for result in formal.enqueue(submissions)]
     first, second = queued

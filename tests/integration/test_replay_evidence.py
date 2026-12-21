@@ -143,7 +143,7 @@ def _submission() -> ProposalSubmission:
         run_id="RUN-1", round=1, target_id="SYS-1", recipe_id="RCP-1", is_mock=True,
         proposal=ChangeProposal(
             proposal_id="PROP-1", incident_ref="INC-1", attribution_ref="ATTR-1",
-            proposal_type=ProposalType.RETRIEVAL_CONFIG, target_component="retrieval",
+            proposal_type=ProposalType.EXTRACTION_CONFIG, target_component="retrieval",
             change_content=ChangeContent(before={"top_k": 5}, after={"top_k": 8}),
             rationale="召回下降", evidence_chain=["EV-1"], expected_gain="+5pp",
             rollback_plan="恢复 top_k=5", risk_level=RiskLevel.MEDIUM,

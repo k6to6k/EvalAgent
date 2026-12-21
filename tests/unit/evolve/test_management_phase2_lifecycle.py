@@ -57,14 +57,15 @@ def _setup(tmp_path):
     return svc, code, calls
 
 
-def test_single_signature_on_medium_proposal_and_idempotency(tmp_path):
+def test_high_risk_retrieval_partial_signature_and_idempotency(tmp_path):
     svc, code, calls = _setup(tmp_path)
     http = TestClient(create_management_app(svc, identity=lambda: ("alice", "operator")))
     first = http.post(f"/api/v1/change-requests/{code}/approve",
                       json={"approver_role": "first", "note": "同意"})
-    assert first.json()["data"]["status"] == "approved"  # 中风险单签，一签即批
-    again = http.post(f"/api/v1/change-requests/{code}/approve", json={})
-    assert again.json()["data"]["status"] == "approved"  # 幂等：重复审批不累计
+    assert first.json()["data"]["status"] == "partially_approved"  # 检索配置高风险双签，一签未批
+    again = http.post(f"/api/v1/change-requests/{code}/approve",
+                      json={"approver_role": "first", "note": "同意"})
+    assert again.json()["data"]["status"] == "partially_approved"  # 幂等：同人同决定重放不累计
     assert again.json()["data"]["current_approvals"] == 1
     svc.close()
 

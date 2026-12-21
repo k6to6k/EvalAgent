@@ -10,9 +10,10 @@
 （进化阶段）只针对**实际发生变化的字段**与目标组件做结构化判定，最终取较高风险，
 B 侧不允许自动降低声明风险。
 
-判定顺序：高风险结构化规则 → 严格 LOW（仅当声明为 LOW 且为 Top-K 整数微调）→
-普通配置缺省 MEDIUM。关键词只作辅助，不再把变更前/后全部字段拼接后做子串匹配，
-避免未变化字段、元数据布尔值（如 ``security_related=false``）造成误判。
+判定顺序：检索配置提案整体判高风险（D-1）→ 高风险结构化规则 → 严格 LOW（仅当
+声明为 LOW 且为 Top-K 整数微调）→ 普通配置缺省 MEDIUM。关键词只作辅助，不再把
+变更前/后全部字段拼接后做子串匹配，避免未变化字段、元数据布尔值（如
+``security_related=false``）造成误判。
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from dataclasses import dataclass
 
 from openkb_eval.agent_core.models import ChangeProposal, ProposalType, RiskLevel
 
-POLICY_VERSION = "risk-policy-v2"
+POLICY_VERSION = "risk-policy-v3"
 
 _RISK_RANK = {RiskLevel.LOW: 0, RiskLevel.MEDIUM: 1, RiskLevel.HIGH: 2}
 
@@ -106,7 +107,15 @@ def _value_text(value: object) -> str:
 def _classify(proposal: ChangeProposal) -> tuple[RiskLevel, str]:
     changed = _changed_fields(proposal)
 
-    # ① 结构化高风险：目标组件明确属于高风险域，或实际变化字段命中高风险规则。
+    # ① 检索配置提案整体判高风险双签（负责人裁决 D-1，对齐 §1106「阈值调整」+ §1025
+    # 「高风险变更双人审批后生效」）：retrieval_config 改变被测系统检索行为，
+    # retrieve_top_k / max_hop 等字段直接挂钩判分口径（§M1-03 多跳 k=10/20、§M1-04 继承
+    # 源题 K），与「阈值调整」同风险；且同一提案常同时含判分口径字段与行为开关，
+    # 分字段判定易把「改口径」混入「行为开关」被降级单签。故整体按高风险双签。
+    if proposal.proposal_type is ProposalType.RETRIEVAL_CONFIG:
+        return RiskLevel.HIGH, "high-risk:retrieval-config"
+
+    # ② 结构化高风险：目标组件明确属于高风险域，或实际变化字段命中高风险规则。
     component_term = _high_risk_term(proposal.target_component)
     if component_term is not None:
         return RiskLevel.HIGH, f"high-risk:target_component:{component_term}"
