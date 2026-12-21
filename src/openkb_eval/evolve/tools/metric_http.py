@@ -935,3 +935,61 @@ def build_http_retest_coordinator(store: Any, config_path: Any, *,
         window=timedelta(seconds=float(cfg.get("window_s", 3600))),
         metric_ids=metric_ids, max_polls=int(cfg.get("max_polls", 10)),
     )
+
+
+def read_http_baseline_for_qualification(
+    cfg: Mapping[str, Any], config_path: Path,
+) -> dict[str, Any]:
+    """Read one existing HTTP baseline through the declared metric transport.
+
+    Pre-implementation baseline checks must not open their own network client;
+    they reuse the same ``HttpVerificationMetric.read_baseline`` path as the
+    real retest provider.  The returned batch is unmodified.
+    """
+    from datetime import timedelta
+    import os
+
+    from openkb_eval.evolve.rollback_retest import HttpRollbackRetestProvider
+    from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
+    from openkb_eval.evolve.verification_metric import VerificationScope
+
+    baseline_version = str(cfg.get("baseline_version") or "").strip()
+    if not baseline_version:
+        raise ValueError("baseline_version 必须为配置中冻结的非空摘要")
+    current_version = _current_version_reader(cfg, config_path)
+    token = os.environ.get(str(cfg.get("token_env") or ""), "").strip()
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    client = httpx.Client(
+        base_url=str(cfg["base_url"]).rstrip("/") + "/",
+        timeout=float(cfg.get("timeout_s", 10)), headers=headers,
+        follow_redirects=False, trust_env=False,
+    )
+    try:
+        transport = VerificationTransport(client=client, timeout_s=float(cfg.get("timeout_s", 10)))
+        scope = VerificationScope(
+            target_id=cfg["target_id"], adapter_id=cfg["adapter_id"], track=cfg["track"],
+            datasets=(DatasetRef(
+                dataset_id=cfg["dataset_id"], dataset_version=cfg["dataset_version"],
+            ),),
+            sampling_ref=str(cfg.get("sampling_ref", "all")),
+        )
+        metric_ids = tuple(cfg["metric_ids"])
+        metric = HttpVerificationMetric(
+            transport, scope=scope, metric_ids=metric_ids,
+            level=TriggerLevel(str(cfg.get("level", "T2"))),
+            baseline_version=lambda _task, _batch: baseline_version,
+            current_version=current_version,
+            offline_replay=False,
+        )
+        provider = HttpRollbackRetestProvider(
+            metric, baseline_task_id=str(cfg["baseline_task_id"]),
+            baseline_batch_id=str(cfg["baseline_batch_id"]),
+        )
+        batch = provider.read_baseline(str(cfg["baseline_task_id"]), str(cfg["baseline_batch_id"]))
+        return {
+            "batch": batch,
+            "baseline_version": baseline_version,
+            "current_version": current_version,
+        }
+    finally:
+        client.close()

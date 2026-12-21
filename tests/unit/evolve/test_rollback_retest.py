@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import closing
 from datetime import timedelta
 from pathlib import Path
+import json
 import sqlite3
 
 import pytest
@@ -16,7 +17,8 @@ from openkb_eval.evolve.context import utcnow
 from openkb_eval.evolve.handoff_proposal_store import FormalProposalStore
 from openkb_eval.evolve.handoff_run_store import DEFAULT_DDL
 from openkb_eval.evolve.proposal_lifecycle import (
-    ApprovalDecision, ImplementationReceipt, ProposalLifecycleService, RollbackReceipt,
+    ApprovalDecision, ImplementationReceipt, ProposalLifecycleError, ProposalLifecycleService,
+    RollbackReceipt,
 )
 from openkb_eval.evolve.proposal_store import ProposalSubmission
 from openkb_eval.evolve.report_store_retest import ReportStoreRetestProvider
@@ -595,4 +597,731 @@ def test_incomparable_terminal_retest_blocks_and_never_reports_dispatched(
         assert service._formal_store.get_rollback_recovery(ref) is None
     finally:
         service.close()
+        conn.close()
+
+
+# ------------------------------------------------- HTTP provider fault injection
+
+_HTTP_SCOPE_VERSION = "qa-fixture-v1"
+
+
+def _verification_events(store: FormalProposalStore, ref: str) -> list:
+    record = store.get(ref)
+    assert record is not None
+    return [event for event in record.later_events if event.event_type == "VERIFICATION"]
+
+
+def _phase(events: list, name: str) -> list:
+    return [event for event in events if (event.detail or {}).get("phase") == name]
+
+
+class _HttpRetestTransport:
+    """In-memory ``VerificationTransport`` with deterministic fault injection.
+
+    This is a local test double around the real ``HttpVerificationMetric``
+    mapping code.  It proves request/idempotency-key/reportable/version
+    handling; it is not evidence of a live metric service.
+    """
+
+    def __init__(
+        self, *, baseline_version: str = BEFORE, dataset_version: str = _HTTP_SCOPE_VERSION,
+    ) -> None:
+        self.timeout_s = 5.0
+        self.baseline_version = baseline_version
+        self.dataset_version = dataset_version
+        self.baseline_finished_at = (utcnow() - timedelta(days=1)).isoformat()
+        self.retest_finished_at: str | None = None
+        self.retest_task_id = "task_retest_http_fixture_01"
+        self.retest_batch_id = "batch_http_retest_fixture_01"
+        self.create_calls: list[tuple[str, dict]] = []
+        self.detail_calls: list[str] = []
+        self.result_calls: list[dict] = []
+        self.create_failures = 0
+        self.create_always_timeout = False
+        self.detail_failures = 0
+        self.result_failures = 0
+        self.retest_running_polls = 0
+        self.retest_task_status = "completed"
+        self.reportable = True
+        self.diagnostic_id: str | None = None
+        self.record_kind = "formal"
+        self.material_origin = "registered_resources"
+        self.retest_value = 0.0952
+
+    # -- VerificationTransport surface -----------------------------------
+
+    def create(self, body: dict, key: str) -> str:
+        self.create_calls.append((key, json.loads(json.dumps(body))))
+        if self.create_always_timeout or len(self.create_calls) <= self.create_failures:
+            raise TimeoutError("fixture: create response lost")
+        if self.retest_finished_at is None:
+            self.retest_finished_at = utcnow().isoformat()
+        return self.retest_task_id
+
+    def detail(self, task_id: str) -> dict:
+        self.detail_calls.append(task_id)
+        if task_id == self.retest_task_id:
+            if self.detail_failures > 0:
+                self.detail_failures -= 1
+                raise TimeoutError("fixture: task detail timed out")
+            if self.retest_running_polls > 0:
+                self.retest_running_polls -= 1
+                return self._task_reply(task_id, None, status="running")
+            assert self.retest_finished_at is not None
+            return self._task_reply(
+                task_id, self.retest_finished_at, status=self.retest_task_status,
+            )
+        if task_id == BASELINE_RUN:
+            return self._task_reply(task_id, self.baseline_finished_at)
+        raise AssertionError(f"unexpected metric task: {task_id}")
+
+    def result(self, code: str, query: dict) -> dict:
+        assert code == METRIC
+        self.result_calls.append(dict(query))
+        task_id = query["task_id"]
+        if task_id == self.retest_task_id and self.result_failures > 0:
+            self.result_failures -= 1
+            raise TimeoutError("fixture: metric result timed out")
+        if task_id == BASELINE_RUN:
+            return self._row(task_id, BASELINE_BATCH, 0.8492)
+        if task_id == self.retest_task_id:
+            return self._row(task_id, self.retest_batch_id, self.retest_value)
+        raise AssertionError(f"unexpected metric task: {task_id}")
+
+    # -- fixture payloads -------------------------------------------------
+
+    @staticmethod
+    def _task_reply(task_id: str, finished_at: str | None, *, status: str = "completed") -> dict:
+        return {
+            "task": {
+                "id": task_id, "adapter_id": ADAPTER, "tested_system": TARGET,
+                "dataset_ids": [QA], "trigger_level": "T2", "status": status,
+                "finished_at": finished_at,
+            },
+            "metrics": [{
+                "metric_id": METRIC, "metric_run_id": f"{METRIC}:{QA}",
+                "dataset_ids": [QA],
+            }],
+        }
+
+    def _row(self, task_id: str, batch_id: str, value: float) -> dict:
+        is_retest = task_id == self.retest_task_id
+        return {
+            "metric_id": METRIC, "metric_run_id": f"{METRIC}:{QA}", "task_id": task_id,
+            "batch_id": batch_id, "diagnostic_id": self.diagnostic_id if is_retest else None,
+            "adapter_id": ADAPTER, "tested_system": TARGET, "track": "PRIVATE",
+            "status": "observation", "reason": None, "value": value, "unit": "ratio",
+            "sample": {"valid_count": 21, "total_count": 21},
+            "confidence_interval": {"lower": 0.0, "upper": 0.3},
+            "coverage": {"complete": True, "selected_count": 21},
+            # The locked baseline is always formal/reportable; the configured
+            # qualification defect applies only to the retest batch.
+            "qualification": {"reportable": self.reportable if is_retest else True, "reason": None},
+            "record_kind": self.record_kind if is_retest else "formal",
+            "provenance": {
+                "trigger_level": "T2", "registry_version": "registry-v1",
+                "scoring_version": "policy-v1",
+                "material_origin": self.material_origin if is_retest else "registered_resources",
+                "system_version": self.baseline_version,
+            },
+            "datasets": [{
+                "dataset_id": QA, "version": self.dataset_version,
+                "sampling_strategy": "all", "selected_count": 21,
+            }],
+        }
+
+    def retest_calls(self) -> tuple[int, int, int]:
+        return (
+            len(self.create_calls),
+            sum(1 for task_id in self.detail_calls if task_id == self.retest_task_id),
+            sum(1 for query in self.result_calls if query.get("task_id") == self.retest_task_id),
+        )
+
+
+def _http_coordinator(
+    store: FormalProposalStore, transport: _HttpRetestTransport,
+    current_version: list[str], *, baseline_version: str = BEFORE, max_polls: int = 3,
+) -> RollbackRetestCoordinator:
+    from openkb_eval.agent_core.models import TriggerLevel
+    from openkb_eval.evolve.rollback_retest import HttpRollbackRetestProvider
+    from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
+
+    scope = VerificationScope(
+        target_id=TARGET, adapter_id=ADAPTER, track="PRIVATE",
+        datasets=(DatasetRef(dataset_id=QA, dataset_version=_HTTP_SCOPE_VERSION),),
+        sampling_ref="all",
+    )
+    metric = HttpVerificationMetric(
+        transport, scope=scope, metric_ids=[METRIC], level=TriggerLevel.T2,
+        baseline_version=lambda _task, _batch: baseline_version,
+        current_version=lambda: current_version[0], offline_replay=False,
+    )
+    provider = HttpRollbackRetestProvider(
+        metric, baseline_task_id=BASELINE_RUN, baseline_batch_id=BASELINE_BATCH,
+    )
+    return RollbackRetestCoordinator(store, provider, max_polls=max_polls)
+
+
+def test_http_submit_timeout_recovers_same_request_by_idempotent_lookup(
+    tmp_path: Path,
+) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        transport.create_failures = 1  # first create response is lost
+        current = [BEFORE]
+        outcome = _http_coordinator(store, transport, current).after_revoke(
+            ref, reason="撤销后自动复测",
+        )
+        assert outcome["status"] == "ROLLED_BACK_ARCHIVED", outcome
+
+        # The lost create is retried only with the same Idempotency-Key and
+        # the exact same body; the recovered task/batch is archived once.
+        assert len(transport.create_calls) == 2
+        keys = {key for key, _ in transport.create_calls}
+        bodies = {json.dumps(body, sort_keys=True) for _, body in transport.create_calls}
+        assert len(keys) == 1 and len(bodies) == 1
+        key = next(iter(keys))
+        assert key.startswith("retest:")
+
+        events = _verification_events(store, ref)
+        requests = _phase(events, "REQUEST")
+        tasks = _phase(events, "TASK")
+        observations = _phase(events, "OBSERVATION")
+        assert len(requests) == 1 and requests[0].detail["request_id"] == key
+        assert any(
+            event.detail["batch"] is None
+            and event.detail["issues"] == ["SUBMISSION_UNKNOWN"]
+            for event in observations
+        )
+        # The lookup-recovered task id is durably backfilled between REQUEST
+        # and the archived OBSERVATION.
+        assert len(tasks) == 1
+        assert tasks[0].detail["task_id"] == transport.retest_task_id
+        assert tasks[0].detail["request_id"] == key
+        order = {event.event_ref: index for index, event in enumerate(events)}
+        batch_observation = next(
+            event for event in observations if event.detail["batch"] is not None
+        )
+        assert order[requests[0].event_ref] < order[tasks[0].event_ref]
+        assert order[tasks[0].event_ref] < order[batch_observation.event_ref]
+        archive = store.get_rollback_recovery(ref)
+        assert archive is not None
+        assert archive["task_id"] == transport.retest_task_id
+        assert archive["batch"]["batch_id"] == transport.retest_batch_id
+        assert archive["batch"]["task_id"] == transport.retest_task_id
+        assert store.get_archive(ref) is None
+
+        calls_before = transport.retest_calls()
+        replay = _http_coordinator(store, transport, current).after_revoke(ref, reason="重复")
+        assert replay["status"] == "ROLLED_BACK_ARCHIVED" and replay["replayed"] is True
+        assert transport.retest_calls() == calls_before
+    finally:
+        conn.close()
+
+
+def test_http_submit_timeout_with_down_service_is_bounded_and_restart_recovers(
+    tmp_path: Path,
+) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        transport.create_always_timeout = True
+        current = [BEFORE]
+        outcome = _http_coordinator(store, transport, current, max_polls=3).after_revoke(
+            ref, reason="指标服务不可达",
+        )
+        assert outcome["status"] == "RETEST_PENDING"
+        assert outcome["task_id"] is None
+        # One submit + one re-create per bounded poll: the retry budget is
+        # max_polls (3), never an unbounded loop.
+        assert len(transport.create_calls) == 4
+        assert transport.retest_calls()[1] == 0  # never reached detail
+
+        events = _verification_events(store, ref)
+        requests = _phase(events, "REQUEST")
+        tasks = _phase(events, "TASK")
+        observations = _phase(events, "OBSERVATION")
+        assert len(requests) == 1 and len(tasks) == 0
+        assert [event.detail["issues"] for event in observations] == [
+            ["SUBMISSION_UNKNOWN"], ["RESULT_QUERY_UNKNOWN"],
+        ]
+        key = requests[0].detail["request_id"]
+        assert all(call_key == key for call_key, _ in transport.create_calls)
+        assert len({json.dumps(body, sort_keys=True) for _, body in transport.create_calls}) == 1
+        assert store.get_rollback_recovery(ref) is None
+        assert store.get_archive(ref) is None
+
+        # A fresh coordinator (process restart) with a restored service reuses
+        # the durable REQUEST id; it never mints a new request or task.
+        transport.create_always_timeout = False
+        restarted = _http_coordinator(store, transport, current, max_polls=3)
+        archived = restarted.after_revoke(ref, reason="服务恢复后手工重试")
+        assert archived["status"] == "ROLLED_BACK_ARCHIVED", archived
+        assert len(transport.create_calls) == 5
+        assert all(call_key == key for call_key, _ in transport.create_calls)
+        assert len({json.dumps(body, sort_keys=True) for _, body in transport.create_calls}) == 1
+        archive = store.get_rollback_recovery(ref)
+        assert archive is not None
+        assert archive["task_id"] == transport.retest_task_id
+        assert archive["batch"]["batch_id"] == transport.retest_batch_id
+        assert len(_phase(_verification_events(store, ref), "REQUEST")) == 1
+        recovered_tasks = _phase(_verification_events(store, ref), "TASK")
+        assert len(recovered_tasks) == 1
+        assert recovered_tasks[0].detail["task_id"] == transport.retest_task_id
+        assert recovered_tasks[0].detail["request_id"] == key
+
+        # Once archived, replay and manual retry are pure reads: no provider
+        # call, no new event, no new archive.
+        events_before = len(_verification_events(store, ref))
+        calls_before = transport.retest_calls()
+        manual = restarted.after_revoke(ref, reason="再次手工重试")
+        assert manual["status"] == "ROLLED_BACK_ARCHIVED" and manual["replayed"] is True
+        assert transport.retest_calls() == calls_before
+        assert len(_verification_events(store, ref)) == events_before
+        assert conn.execute("SELECT count(*) FROM rollback_recovery_archive").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_http_task_known_lookup_timeout_restart_archives_without_resubmit(
+    tmp_path: Path,
+) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        transport.detail_failures = 5  # task detail is down after create succeeds
+        current = [BEFORE]
+        outcome = _http_coordinator(store, transport, current, max_polls=2).after_revoke(
+            ref, reason="受理成功后回查超时",
+        )
+        assert outcome["status"] == "RETEST_PENDING"
+        assert outcome["task_id"] == transport.retest_task_id
+        assert len(transport.create_calls) == 1  # create accepted once, never reshaped
+
+        events = _verification_events(store, ref)
+        tasks = _phase(events, "TASK")
+        observations = _phase(events, "OBSERVATION")
+        assert len(tasks) == 1 and tasks[0].detail["task_id"] == transport.retest_task_id
+        assert tasks[0].detail["request_id"] == transport.create_calls[0][0]
+        assert [event.detail["issues"] for event in observations] == [["RESULT_QUERY_UNKNOWN"]]
+        assert store.get_rollback_recovery(ref) is None
+
+        transport.detail_failures = 0
+        restarted = _http_coordinator(store, transport, current, max_polls=3)
+        archived = restarted.after_revoke(ref, reason="服务恢复后继续回查")
+        assert archived["status"] == "ROLLED_BACK_ARCHIVED", archived
+        assert len(transport.create_calls) == 1  # known task: lookup never re-creates
+        assert len(_phase(_verification_events(store, ref), "TASK")) == 1
+        archive = store.get_rollback_recovery(ref)
+        assert archive is not None
+        assert archive["task_id"] == transport.retest_task_id
+        assert archive["batch"]["batch_id"] == transport.retest_batch_id
+        assert archive["batch"]["retest"]["request_id"] == transport.create_calls[0][0]
+        assert store.get_archive(ref) is None
+
+        calls_before = transport.retest_calls()
+        replay = restarted.after_revoke(ref, reason="重复")
+        assert replay["status"] == "ROLLED_BACK_ARCHIVED" and replay["replayed"] is True
+        assert transport.retest_calls() == calls_before
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    ("reportable", "diagnostic_id", "record_kind", "material_origin"),
+    [
+        (False, None, "formal", "registered_resources"),
+        (True, "diag-other-request", "formal", "registered_resources"),
+        (True, None, "diagnostic", "registered_resources"),
+        (True, None, "formal", "synthetic_fixture"),
+    ],
+    ids=["not-reportable", "diagnostic-linked", "non-formal-kind", "synthetic-origin"],
+)
+def test_http_non_comparable_terminal_blocks_and_never_resubmits(
+    tmp_path: Path, reportable: bool, diagnostic_id: str | None,
+    record_kind: str, material_origin: str,
+) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        transport.reportable = reportable
+        transport.diagnostic_id = diagnostic_id
+        transport.record_kind = record_kind
+        transport.material_origin = material_origin
+        current = [BEFORE]
+        outcome = _http_coordinator(store, transport, current, max_polls=5).after_revoke(
+            ref, reason="验证正式可报资格边界",
+        )
+        assert outcome["status"] == "RETEST_BLOCKED", outcome
+        assert outcome["issues"] == [f"{METRIC}:UNCERTAIN"]
+        assert outcome["task_id"] == transport.retest_task_id
+        assert len(transport.create_calls) == 1
+        assert transport.retest_calls() == (1, 1, 1)
+        assert store.get_rollback_recovery(ref) is None
+        assert store.get_archive(ref) is None
+        events = _verification_events(store, ref)
+        blocked = _phase(events, "OBSERVATION")
+        assert len(blocked) == 1 and blocked[0].detail["issues"] == [f"{METRIC}:UNCERTAIN"]
+        assert blocked[0].detail["batch"]["batch_id"] == transport.retest_batch_id
+
+        # Even after the external condition "recovers", the terminal
+        # observation is immutable: manual retry and startup recovery replay
+        # 409/BLOCKED from durable state without querying or submitting again.
+        transport.reportable = True
+        transport.diagnostic_id = None
+        transport.record_kind = "formal"
+        transport.material_origin = "registered_resources"
+        calls_before = transport.retest_calls()
+        events_before = len(_verification_events(store, ref))
+        retried = _http_coordinator(store, transport, current, max_polls=5).after_revoke(
+            ref, reason="手工重试",
+        )
+        assert retried["status"] == "RETEST_BLOCKED"
+        assert retried["issues"] == [f"{METRIC}:UNCERTAIN"]
+        assert transport.retest_calls() == calls_before
+        assert len(_verification_events(store, ref)) == events_before
+
+        recovered = _http_coordinator(store, transport, current, max_polls=5).recover_pending()
+        blocked_results = [item for item in recovered if item["status"] == "RETEST_BLOCKED"]
+        assert len(blocked_results) == 1
+        assert transport.retest_calls() == calls_before
+        assert store.get_rollback_recovery(ref) is None
+        assert conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='rollback_recovery_archive'",
+        ).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_http_failed_task_terminal_blocks_without_resubmit(tmp_path: Path) -> None:
+    """A terminal failed task is incomparable; it must not be resubmitted."""
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        transport.retest_task_status = "failed"
+        current = [BEFORE]
+        outcome = _http_coordinator(store, transport, current, max_polls=5).after_revoke(
+            ref, reason="任务终态失败",
+        )
+        assert outcome["status"] == "RETEST_BLOCKED", outcome
+        assert outcome["issues"] == [f"{METRIC}:UNCERTAIN"]
+        assert transport.retest_calls() == (1, 1, 1)
+        assert store.get_rollback_recovery(ref) is None
+
+        calls_before = transport.retest_calls()
+        retry = _http_coordinator(store, transport, current, max_polls=5).after_revoke(
+            ref, reason="手工重试",
+        )
+        assert retry["status"] == "RETEST_BLOCKED"
+        assert transport.retest_calls() == calls_before
+        assert store.get_rollback_recovery(ref) is None
+    finally:
+        conn.close()
+
+
+def test_http_version_drift_blocks_submit_and_restart_after_restore_recovers(
+    tmp_path: Path,
+) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        current = [AFTER]  # target drifted away from the restored version
+        with pytest.raises(ProposalLifecycleError, match="复测目标版本"):
+            _http_coordinator(store, transport, current, max_polls=2).after_revoke(
+                ref, reason="版本漂移时提交",
+            )
+        assert transport.create_calls == []
+        events = _verification_events(store, ref)
+        requests = _phase(events, "REQUEST")
+        assert len(requests) == 1  # REQUEST persisted before the rejected submit
+        assert _phase(events, "TASK") == []
+        assert store.get_rollback_recovery(ref) is None
+
+        current[0] = BEFORE  # restore the target to the rollback receipt version
+        archived = _http_coordinator(store, transport, current, max_polls=3).after_revoke(
+            ref, reason="恢复版本后重试",
+        )
+        assert archived["status"] == "ROLLED_BACK_ARCHIVED", archived
+        assert len(transport.create_calls) == 1
+        assert transport.create_calls[0][0] == requests[0].detail["request_id"]
+        assert len(_phase(_verification_events(store, ref), "REQUEST")) == 1
+        archive = store.get_rollback_recovery(ref)
+        assert archive is not None and archive["task_id"] == transport.retest_task_id
+    finally:
+        conn.close()
+
+
+def test_http_baseline_version_mismatch_is_rejected_before_any_submission(
+    tmp_path: Path,
+) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        current = [BEFORE]
+        with pytest.raises(ProposalLifecycleError):
+            _http_coordinator(
+                store, transport, current, baseline_version="sha256:wrong-baseline",
+            ).after_revoke(ref, reason="基线版本不匹配")
+        assert transport.create_calls == []
+        events = _verification_events(store, ref)
+        assert _phase(events, "PLAN") == []
+        assert _phase(events, "REQUEST") == []
+        assert store.get_rollback_recovery(ref) is None
+    finally:
+        conn.close()
+
+
+def test_report_store_provider_coordinator_restart_recovers_unknown_submission(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "adapter.yaml").write_text("name: fixture\n", encoding="utf-8")
+    (tmp_path / "scripts" / "metrics_run_adapter.py").write_text("# fixture\n", encoding="utf-8")
+    current = [BEFORE]
+    provider = _provider(tmp_path, current)
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        invocations: list[str] = []
+
+        def failing_runner(out_dir: Path) -> None:
+            invocations.append("fail")
+            raise TimeoutError("runner unreachable")
+
+        provider._run_metrics_runner = failing_runner  # type: ignore[method-assign]
+        first = RollbackRetestCoordinator(store, provider, max_polls=1).after_revoke(
+            ref, reason="首次尝试",
+        )
+        assert first["status"] == "RETEST_PENDING"
+        assert first["task_id"] is None
+        # submit attempt + one bounded lookup retry; the unknown state is
+        # durable and never fans out into unbounded re-execution.
+        assert invocations == ["fail", "fail"]
+        events = _verification_events(store, ref)
+        requests = _phase(events, "REQUEST")
+        observations = _phase(events, "OBSERVATION")
+        assert len(requests) == 1
+        assert [event.detail["issues"] for event in observations] == [
+            ["SUBMISSION_UNKNOWN"], ["RESULT_QUERY_UNKNOWN"],
+        ]
+        assert store.get_rollback_recovery(ref) is None
+
+        # Process restart: a new provider instance (same ledger) and a healthy
+        # local fixture runner reuse the same request id and recover once.
+        restarted_provider = ReportStoreRetestProvider(
+            baseline_store=tmp_path / "baseline.db", baseline_task_id=BASELINE_RUN,
+            baseline_batch_id=BASELINE_BATCH, baseline_system_version=BEFORE,
+            current_version=lambda: current[0], dependency_root=tmp_path,
+            adapter_config=tmp_path / "adapter.yaml", base_url="http://127.0.0.1:18999",
+            qa_path=tmp_path / "qa.jsonl", dataset_id=QA, dataset_version=VERSION,
+            target_id=TARGET, adapter_id=ADAPTER, track="PRIVATE", metric_ids=[METRIC],
+            retests_dir=tmp_path / "retests", prefix=TARGET, max_attempts=3,
+        )
+
+        def healthy_runner(out_dir: Path) -> None:
+            invocations.append("ok")
+            out_dir.mkdir(parents=True, exist_ok=True)
+            _write_report_store(
+                out_dir / "report_store.db", run_id="RUN-20261221-0001",
+                batch_id="new-batch-000000000000000000000001", value=0.8492,
+                finished_at=utcnow().isoformat(),
+            )
+
+        restarted_provider._run_metrics_runner = healthy_runner  # type: ignore[method-assign]
+        archived = RollbackRetestCoordinator(store, restarted_provider, max_polls=3).after_revoke(
+            ref, reason="重启恢复",
+        )
+        assert archived["status"] == "ROLLED_BACK_ARCHIVED", archived
+        assert invocations == ["fail", "fail", "ok"]
+        request_id = requests[0].detail["request_id"]
+        archive = store.get_rollback_recovery(ref)
+        assert archive is not None
+        assert archive["task_id"] == restarted_provider._task_id(request_id)
+        assert archive["task_id"] == archived["task_id"]
+        assert archive["batch"]["batch_id"] == "new-batch-000000000000000000000001"
+        assert archive["source_run_id"] == "RUN-20261221-0001"
+        assert store.get_archive(ref) is None
+        final_events = _verification_events(store, ref)
+        assert len(_phase(final_events, "REQUEST")) == 1
+        recovered_tasks = _phase(final_events, "TASK")
+        assert len(recovered_tasks) == 1
+        assert recovered_tasks[0].detail["task_id"] == archive["task_id"]
+        assert recovered_tasks[0].detail["request_id"] == request_id
+        order = {event.event_ref: index for index, event in enumerate(final_events)}
+        batch_observation = next(
+            event for event in _phase(final_events, "OBSERVATION")
+            if event.detail["batch"] is not None
+        )
+        assert order[recovered_tasks[0].event_ref] < order[batch_observation.event_ref]
+
+        replay = RollbackRetestCoordinator(store, restarted_provider, max_polls=3).after_revoke(
+            ref, reason="重启后重放",
+        )
+        assert replay["status"] == "ROLLED_BACK_ARCHIVED" and replay["replayed"] is True
+        assert invocations == ["fail", "fail", "ok"]
+        assert conn.execute("SELECT count(*) FROM rollback_recovery_archive").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_http_running_task_polls_are_bounded_and_reuse_same_request(tmp_path: Path) -> None:
+    """A lost submit response followed by a still-running task stays pending
+    with the same request/key and archives once the task completes."""
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        transport.create_failures = 1  # submit response lost; task id still unknown
+        transport.retest_running_polls = 2
+        current = [BEFORE]
+        outcome = _http_coordinator(store, transport, current, max_polls=4).after_revoke(
+            ref, reason="受理回包丢失且任务运行中",
+        )
+        assert outcome["status"] == "ROLLED_BACK_ARCHIVED", outcome
+        # submit create + one re-create per lookup poll (two running, one
+        # completed).  Every create uses the same key and body.
+        assert transport.retest_calls() == (4, 3, 1)
+        key = transport.create_calls[0][0]
+        assert all(call_key == key for call_key, _ in transport.create_calls)
+        assert len({json.dumps(body, sort_keys=True) for _, body in transport.create_calls}) == 1
+
+        events = _verification_events(store, ref)
+        requests = _phase(events, "REQUEST")
+        tasks = _phase(events, "TASK")
+        observations = _phase(events, "OBSERVATION")
+        assert len(requests) == 1 and requests[0].detail["request_id"] == key
+        # While the task id is still unknown to the coordinator, a running
+        # lookup keeps the SUBMISSION_UNKNOWN observation (deduplicated).
+        assert [event.detail["issues"] for event in observations] == [
+            ["SUBMISSION_UNKNOWN"], [],
+        ]
+        assert len(tasks) == 1
+        assert tasks[0].detail["task_id"] == transport.retest_task_id
+        assert tasks[0].detail["request_id"] == key
+        archive = store.get_rollback_recovery(ref)
+        assert archive is not None
+        assert archive["task_id"] == transport.retest_task_id
+        assert archive["batch"]["batch_id"] == transport.retest_batch_id
+        assert store.get_archive(ref) is None
+
+        calls_before = transport.retest_calls()
+        replay = _http_coordinator(store, transport, current, max_polls=4).after_revoke(
+            ref, reason="重复",
+        )
+        assert replay["status"] == "ROLLED_BACK_ARCHIVED" and replay["replayed"] is True
+        assert transport.retest_calls() == calls_before
+    finally:
+        conn.close()
+
+
+def test_http_observation_outside_cycle_blocks_and_never_archives(tmp_path: Path) -> None:
+    """A completed retest measured outside the locked window is not comparable."""
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        transport = _HttpRetestTransport()
+        transport.retest_finished_at = utcnow() - timedelta(hours=2)
+        current = [BEFORE]
+        outcome = _http_coordinator(store, transport, current, max_polls=5).after_revoke(
+            ref, reason="窗口外结果",
+        )
+        assert outcome["status"] == "RETEST_BLOCKED", outcome
+        assert "MEASUREMENT_OUTSIDE_CYCLE" in outcome["issues"]
+        assert outcome["task_id"] == transport.retest_task_id
+        assert transport.retest_calls() == (1, 1, 1)
+        assert store.get_rollback_recovery(ref) is None
+        assert store.get_archive(ref) is None
+        observations = _phase(_verification_events(store, ref), "OBSERVATION")
+        assert len(observations) == 1
+        assert "MEASUREMENT_OUTSIDE_CYCLE" in observations[0].detail["issues"]
+
+        calls_before = transport.retest_calls()
+        retry = _http_coordinator(store, transport, current, max_polls=5).after_revoke(
+            ref, reason="再次手工重试",
+        )
+        assert retry["status"] == "RETEST_BLOCKED"
+        assert "MEASUREMENT_OUTSIDE_CYCLE" in retry["issues"]
+        assert transport.retest_calls() == calls_before
+        assert store.get_rollback_recovery(ref) is None
+    finally:
+        conn.close()
+
+
+def test_existing_blocked_observation_is_scoped_to_current_receipt() -> None:
+    from types import SimpleNamespace
+
+    def observation(ref: str, cycle_id: str):
+        return SimpleNamespace(
+            event_type="VERIFICATION", event_ref=ref, occurred_at=utcnow(),
+            detail={
+                "phase": "OBSERVATION", "cycle_id": cycle_id,
+                "batch": {"task_id": "RETEST-blocked", "batch_id": "blocked-batch"},
+                "issues": [f"{METRIC}:UNCERTAIN"],
+            },
+        )
+
+    old = observation("e-old", "rollback:receipt-old")
+    follow_up = observation("e-follow", "rollback:receipt-new:2")
+    combined = SimpleNamespace(later_events=[old, follow_up])
+    # Follow-up windows of the current receipt still count as its terminal result.
+    found = RollbackRetestCoordinator._existing_blocked_observation(combined, "receipt-new")
+    assert found is not None and found[0] is follow_up
+    # An old receipt's terminal result never suppresses a new receipt.
+    only_old = SimpleNamespace(later_events=[old])
+    assert RollbackRetestCoordinator._existing_blocked_observation(only_old, "receipt-new") is None
+    assert RollbackRetestCoordinator._existing_blocked_observation(only_old, "receipt-old")[0] is old
+    assert RollbackRetestCoordinator._existing_blocked_observation(only_old, None)[0] is old
+
+
+def test_report_store_provider_non_reportable_batch_blocks_and_never_reruns(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "adapter.yaml").write_text("name: fixture\n", encoding="utf-8")
+    (tmp_path / "scripts" / "metrics_run_adapter.py").write_text("# fixture\n", encoding="utf-8")
+    current = [BEFORE]
+    provider = _provider(tmp_path, current)
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied_rollback(conn, store, tmp_path)
+        invocations: list[Path] = []
+
+        def fake_runner(out_dir: Path) -> None:
+            invocations.append(out_dir)
+            out_dir.mkdir(parents=True, exist_ok=True)
+            _write_report_store(
+                out_dir / "report_store.db", run_id="RUN-20261221-0001",
+                batch_id="new-batch-nonreportable-0001", value=0.8492,
+                finished_at=utcnow().isoformat(), reportable=False,
+            )
+
+        provider._run_metrics_runner = fake_runner  # type: ignore[method-assign]
+        outcome = RollbackRetestCoordinator(store, provider, max_polls=5).after_revoke(
+            ref, reason="不可报批次",
+        )
+        assert outcome["status"] == "RETEST_BLOCKED", outcome
+        assert any("UNCERTAIN" in issue for issue in outcome["issues"])
+        assert len(invocations) == 1
+        assert store.get_rollback_recovery(ref) is None
+        assert store.get_archive(ref) is None
+
+        retry = RollbackRetestCoordinator(store, provider, max_polls=5).after_revoke(
+            ref, reason="手工重试",
+        )
+        assert retry["status"] == "RETEST_BLOCKED"
+        assert len(invocations) == 1
+        assert store.get_rollback_recovery(ref) is None
+        record = store.get(ref)
+        assert record is not None
+        assert len(_phase(_verification_events(store, ref), "REQUEST")) == 1
+        assert len(_phase(_verification_events(store, ref), "TASK")) == 1
+    finally:
         conn.close()

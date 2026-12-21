@@ -8,14 +8,25 @@ are not modified; runner output goes to a per-request directory below
 ``retests_dir``.
 
 The small SQLite ledger in ``retests_dir`` is the provider's own durable
-idempotency record.  A retest operation id is stable for the lifecycle request
-id, while the actual new RUN id and new batch id are read back from the fresh
-report store only after the runner has completed.
+idempotency record and execution lease.  A retest operation id is stable for
+the lifecycle request id, while the actual new RUN id and new batch id are read
+back from the fresh report store only after the runner has completed.
+
+Concurrency contract: exactly one *live* executor may run the runner for a
+request.  Execution is claimed under ``BEGIN IMMEDIATE`` with a conditional
+``UPDATE`` that also takes over a stale ``running`` lease.  The owner
+heartbeats its lease while the runner is alive; other callers wait for the
+owner or for a completed artifact.  A completed ``report_store.db`` in the
+request directory is always recovered before any new execution is attempted,
+so a crash after the runner committed but before the ledger was updated can
+never cause a second run.  Attempts are bounded by ``max_attempts`` so a
+permanently failing runner cannot be resubmitted without limit.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from contextlib import closing
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -27,6 +38,9 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
+import uuid
 
 from pydantic import ValidationError
 
@@ -45,6 +59,21 @@ from openkb_eval.evolve.verification_metric import (
 _TERMINAL = {"completed", "partial", "failed", "no_results"}
 _RUN_RE = re.compile(r"^RUN-[0-9]{8}-[0-9]{4}$")
 _TASK_RE = re.compile(r"^RETEST-[0-9a-f]{20}$")
+_CLAIMABLE_STATUSES = frozenset({"pending", "unknown", "failed", "running"})
+
+
+@dataclass(frozen=True)
+class _RetestLease:
+    """Result of one atomic claim attempt.
+
+    ``owner`` is non-null only when this caller must execute the runner.
+    ``exhausted`` means the bounded attempts are spent and no completed
+    artifact exists; callers must not execute again.
+    """
+
+    row: sqlite3.Row
+    owner: str | None = None
+    exhausted: bool = False
 
 
 def _utc(value: Any) -> datetime:
@@ -129,6 +158,10 @@ class ReportStoreRetestProvider:
         formal: bool = True,
         timeout_s: float = 300.0,
         prefix: str = "s4_candidates",
+        lease_seconds: float | None = None,
+        wait_seconds: float = 30.0,
+        poll_interval_s: float = 0.05,
+        max_attempts: int = 3,
     ) -> None:
         self.baseline_store = Path(baseline_store).resolve()
         self.baseline_task_id = str(baseline_task_id).strip()
@@ -167,6 +200,24 @@ class ReportStoreRetestProvider:
         self.timeout_s = float(timeout_s)
         if self.timeout_s <= 0:
             raise ValueError("真实复测超时须为正数")
+        # The lease must outlive a single runner invocation by a wide margin;
+        # the owner also heartbeats it while the runner is alive, so only a
+        # dead/frozen process lets the lease expire and be taken over.
+        self.lease_seconds = (
+            float(lease_seconds) if lease_seconds is not None
+            else max(self.timeout_s * 2.0, 60.0)
+        )
+        if self.lease_seconds <= 0:
+            raise ValueError("真实复测执行租约须为正数")
+        self.wait_seconds = float(wait_seconds)
+        if self.wait_seconds < 0:
+            raise ValueError("真实复测并发等待时长不能为负数")
+        self.poll_interval_s = float(poll_interval_s)
+        if self.poll_interval_s <= 0:
+            raise ValueError("真实复测并发轮询间隔须为正数")
+        if type(max_attempts) is not int or max_attempts < 1:
+            raise ValueError("真实复测最大执行次数须为正整数")
+        self.max_attempts = max_attempts
         self.prefix = str(prefix).strip() or "s4_candidates"
         for label, path in (
             ("基线 report store", self.baseline_store),
@@ -197,8 +248,33 @@ class ReportStoreRetestProvider:
         conn.execute("PRAGMA busy_timeout = 30000")
         return conn
 
+    _LEDGER_EXTRA_COLUMNS = (
+        ("lease_owner", "TEXT"),
+        ("lease_expires_at", "REAL"),
+        ("attempts", "INTEGER NOT NULL DEFAULT 0"),
+        ("started_at", "TEXT"),
+        ("finished_at", "TEXT"),
+    )
+
+    @contextmanager
+    def _immediate(self):
+        """Yield a connection inside ``BEGIN IMMEDIATE`` and own its commit."""
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            yield conn
+            conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def _initialize_ledger(self) -> None:
-        with closing(self._connect()) as conn, conn:
+        conn = self._connect()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 "CREATE TABLE IF NOT EXISTS retest_requests ("
                 "request_id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, task_id TEXT NOT NULL UNIQUE, "
@@ -206,6 +282,19 @@ class ReportStoreRetestProvider:
                 "run_id TEXT, batch_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, "
                 "error TEXT)"
             )
+            columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(retest_requests)").fetchall()
+            }
+            for name, ddl in self._LEDGER_EXTRA_COLUMNS:
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE retest_requests ADD COLUMN {name} {ddl}")
+            conn.commit()
+        except BaseException:
+            if conn.in_transaction:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     @staticmethod
     def _fingerprint(request: VerificationRequest) -> str:
@@ -217,47 +306,218 @@ class ReportStoreRetestProvider:
     def _task_id(request_id: str) -> str:
         return "RETEST-" + sha256(request_id.encode("utf-8")).hexdigest()[:20]
 
-    def _claim(self, request: VerificationRequest) -> sqlite3.Row:
+    def _out_dir(self, request_id: str) -> Path:
+        return self.retests_dir / "requests" / sha256(request_id.encode("utf-8")).hexdigest()[:24]
+
+    @staticmethod
+    def _row(conn: sqlite3.Connection, request_id: str) -> sqlite3.Row | None:
+        return conn.execute(
+            "SELECT * FROM retest_requests WHERE request_id = ?", (request_id,),
+        ).fetchone()
+
+    def _exhausted_error(self, row: sqlite3.Row) -> ProposalLifecycleError:
+        return ProposalLifecycleError(
+            "METRIC_SUBMISSION_REJECTED",
+            f"真实复测执行已达最大尝试次数（{self.max_attempts} 次，状态 {row['status']}）"
+            "且未产出可归档的 completed 批次；不再自动重复提交，需人工核查",
+        )
+
+    def _recover_completed_locked(
+        self, conn: sqlite3.Connection, request: VerificationRequest,
+    ) -> sqlite3.Row | None:
+        """Promote the ledger from a completed on-disk batch before any claim.
+
+        Must be called while ``BEGIN IMMEDIATE`` is held.  The completed
+        ``report_store.db`` is authoritative: if the runner committed its batch
+        before a timeout/crash/ledger update, recovery must never execute the
+        runner again.  Returns the current row, or ``None`` when the request
+        has never been registered.
+        """
+        request_id = request.binding.request_id
+        existing = self._row(conn, request_id)
+        if existing is not None and existing["fingerprint"] != self._fingerprint(request):
+            raise ProposalLifecycleError(
+                "RETEST_REQUEST_CONFLICT", "同一复测请求标识已绑定其他参数",
+            )
+        out_dir = Path(existing["out_dir"]) if existing is not None else self._out_dir(request_id)
+        recovered = self._load_completed(out_dir)
+        if recovered is None:
+            return existing
+        run_id, batch_id, _payload = recovered
+        now_iso = utcnow().isoformat()
+        if existing is None:
+            # The ledger row was lost (for example a crash before its first
+            # durable write) but the deterministic request directory already
+            # holds a real completed batch.  Rebuild the row as completed.
+            conn.execute(
+                "INSERT INTO retest_requests(request_id, fingerprint, task_id, request_json, "
+                "status, out_dir, run_id, batch_id, created_at, updated_at, error, attempts, "
+                "started_at, finished_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (request_id, self._fingerprint(request), self._task_id(request_id),
+                 request.model_dump_json(), "completed", str(out_dir), run_id, batch_id,
+                 now_iso, now_iso, None, 0, now_iso, now_iso),
+            )
+            return self._row(conn, request_id)
+        if existing["status"] == "completed":
+            if (existing["run_id"], existing["batch_id"]) != (run_id, batch_id):
+                raise self._invalid("提供器账本与 report store 的 RUN/批次不一致")
+            return existing
+        conn.execute(
+            "UPDATE retest_requests SET status='completed', run_id=?, batch_id=?, error=NULL, "
+            "lease_owner=NULL, lease_expires_at=NULL, finished_at=COALESCE(finished_at, ?), "
+            "updated_at=? WHERE request_id=? AND status=?",
+            (run_id, batch_id, now_iso, now_iso, request_id, existing["status"]),
+        )
+        return self._row(conn, request_id)
+
+    def _claim(self, request: VerificationRequest) -> _RetestLease:
+        """Atomically claim the runner, or wait for the current owner.
+
+        Returns a lease whose ``owner`` is non-null only when this caller must
+        execute the runner.  ``owner`` being absent for a non-completed row
+        means another live executor holds the lease (the caller may return the
+        stable task id / pending) or that the bounded attempts are exhausted.
+        """
         request_id = request.binding.request_id
         fingerprint = self._fingerprint(request)
-        now = utcnow().isoformat()
-        task_id = self._task_id(request_id)
-        out_dir = self.retests_dir / "requests" / sha256(request_id.encode("utf-8")).hexdigest()[:24]
-        with closing(self._connect()) as conn, conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                row = conn.execute(
-                    "SELECT * FROM retest_requests WHERE request_id = ?", (request_id,),
-                ).fetchone()
-                if row is not None:
-                    if row["fingerprint"] != fingerprint:
-                        raise ProposalLifecycleError(
-                            "RETEST_REQUEST_CONFLICT", "同一复测请求标识已绑定其他参数",
-                        )
-                    return row
-                conn.execute(
-                    "INSERT INTO retest_requests(request_id, fingerprint, task_id, request_json, "
-                    "status, out_dir, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
-                    (request_id, fingerprint, task_id, request.model_dump_json(), "pending",
-                     str(out_dir), now, now),
+        deadline = time.monotonic() + self.wait_seconds
+        while True:
+            now_iso = utcnow().isoformat()
+            owner = f"{os.getpid()}:{uuid.uuid4().hex}"
+            busy_row: sqlite3.Row | None = None
+            with self._immediate() as conn:
+                # Read the wall clock only after the write lock is held so a
+                # blocked lock wait cannot shorten the new lease.
+                now = time.time()
+                row = self._recover_completed_locked(conn, request)
+                if row is None:
+                    conn.execute(
+                        "INSERT INTO retest_requests(request_id, fingerprint, task_id, request_json, "
+                        "status, out_dir, created_at, updated_at, attempts) VALUES (?,?,?,?,?,?,?,?,0)",
+                        (request_id, fingerprint, self._task_id(request_id), request.model_dump_json(),
+                         "pending", str(self._out_dir(request_id)), now_iso, now_iso),
+                    )
+                    row = self._row(conn, request_id)
+                assert row is not None
+                if row["status"] == "completed":
+                    return _RetestLease(row=row)
+                lease_expires = row["lease_expires_at"]
+                live = (
+                    row["status"] == "running"
+                    and lease_expires is not None
+                    and float(lease_expires) > now
                 )
-                row = conn.execute(
-                    "SELECT * FROM retest_requests WHERE request_id = ?", (request_id,),
-                ).fetchone()
-                return row
-            except BaseException:
-                if conn.in_transaction:
-                    conn.rollback()
-                raise
+                if live:
+                    # Never steal a live lease or start a parallel runner.
+                    busy_row = row
+                else:
+                    status = str(row["status"])
+                    if status not in _CLAIMABLE_STATUSES:
+                        raise self._invalid(f"复测账本状态无效：{status}")
+                    attempts = int(row["attempts"] or 0)
+                    if attempts >= self.max_attempts:
+                        return _RetestLease(row=row, exhausted=True)
+                    # Conditional UPDATE under BEGIN IMMEDIATE: only the single
+                    # caller that wins this transition may execute.  A stale
+                    # ``running`` row (expired/absent lease) is taken over
+                    # here; a live one was handled above.
+                    cursor = conn.execute(
+                        "UPDATE retest_requests SET status='running', lease_owner=?, "
+                        "lease_expires_at=?, attempts=?, started_at=?, finished_at=NULL, "
+                        "error=NULL, updated_at=? "
+                        "WHERE request_id=? AND status=? AND COALESCE(attempts, 0)=? "
+                        "AND (status != 'running' OR lease_expires_at IS NULL "
+                        "OR lease_expires_at <= ?)",
+                        (owner, now + self.lease_seconds, attempts + 1, now_iso, now_iso,
+                         request_id, status, attempts, now),
+                    )
+                    if cursor.rowcount == 1:
+                        claimed = self._row(conn, request_id)
+                        assert claimed is not None
+                        return _RetestLease(row=claimed, owner=owner)
+                    busy_row = row
+            assert busy_row is not None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return _RetestLease(row=busy_row)
+            time.sleep(min(self.poll_interval_s, remaining))
 
-    def _update(self, request_id: str, **values: Any) -> None:
-        values["updated_at"] = utcnow().isoformat()
-        columns = ", ".join(f"{key} = ?" for key in values)
-        with closing(self._connect()) as conn, conn:
-            conn.execute(
-                f"UPDATE retest_requests SET {columns} WHERE request_id = ?",
-                (*values.values(), request_id),
+    def _finish(
+        self, lease: _RetestLease, *, run_id: str, batch_id: str,
+    ) -> sqlite3.Row | None:
+        """Record completion only if this caller still owns the lease.
+
+        Returns the completed row, or ``None`` when the lease was superseded
+        before this owner could commit.  The newer owner's row is never
+        clobbered by a late writer.
+        """
+        if lease.owner is None:
+            return None
+        request_id = lease.row["request_id"]
+        now_iso = utcnow().isoformat()
+        with self._immediate() as conn:
+            current = self._row(conn, request_id)
+            if current is None:
+                raise self._invalid("复测账本记录缺失")
+            if current["status"] == "completed":
+                if (current["run_id"], current["batch_id"]) != (run_id, batch_id):
+                    raise self._invalid("提供器账本与 report store 的 RUN/批次不一致")
+                return current
+            cursor = conn.execute(
+                "UPDATE retest_requests SET status='completed', run_id=?, batch_id=?, error=NULL, "
+                "lease_owner=NULL, lease_expires_at=NULL, finished_at=?, updated_at=? "
+                "WHERE request_id=? AND status='running' AND lease_owner=?",
+                (run_id, batch_id, now_iso, now_iso, request_id, lease.owner),
             )
+            if cursor.rowcount == 1:
+                return self._row(conn, request_id)
+            current = self._row(conn, request_id)
+            if current is not None and current["status"] == "completed":
+                if (current["run_id"], current["batch_id"]) != (run_id, batch_id):
+                    raise self._invalid("提供器账本与 report store 的 RUN/批次不一致")
+                return current
+            return None
+
+    def _release(self, lease: _RetestLease, *, status: str, error: str | None) -> bool:
+        """Release this owner's lease after timeout/failure, fencing late beats."""
+        if lease.owner is None:
+            return False
+        with closing(self._connect()) as conn, conn:
+            cursor = conn.execute(
+                "UPDATE retest_requests SET status=?, error=?, lease_owner=NULL, "
+                "lease_expires_at=NULL, updated_at=? "
+                "WHERE request_id=? AND status='running' AND lease_owner=?",
+                (status, error, utcnow().isoformat(), lease.row["request_id"], lease.owner),
+            )
+            return cursor.rowcount == 1
+
+    def _start_heartbeat(self, lease: _RetestLease) -> tuple[threading.Event, threading.Thread]:
+        """Keep a live owner's lease fresh while the runner is executing."""
+        stop = threading.Event()
+        request_id = lease.row["request_id"]
+        owner = lease.owner
+        interval = max(self.lease_seconds / 3.0, 0.02)
+
+        def beat() -> None:
+            while not stop.wait(interval):
+                try:
+                    with closing(self._connect()) as conn, conn:
+                        conn.execute(
+                            "UPDATE retest_requests SET lease_expires_at=?, updated_at=? "
+                            "WHERE request_id=? AND status='running' AND lease_owner=?",
+                            (time.time() + self.lease_seconds, utcnow().isoformat(),
+                             request_id, owner),
+                        )
+                except sqlite3.Error:
+                    # Best effort: a transient lock must not kill the live
+                    # runner; the next beat retries well before expiry.
+                    continue
+
+        thread = threading.Thread(
+            target=beat, name="retest-lease-heartbeat", daemon=True,
+        )
+        thread.start()
+        return stop, thread
 
     # ------------------------------------------------------------ validation
 
@@ -408,36 +668,52 @@ class ReportStoreRetestProvider:
 
     def submit(self, request: VerificationRequest) -> str:
         self._check_request(request)
-        row = self._claim(request)
-        if row["status"] == "completed":
-            return str(row["task_id"])
-        return self._execute_claimed(request, row)
+        if (
+            request.task_id is not None
+            and request.task_id != self._task_id(request.binding.request_id)
+        ):
+            raise self._invalid("复测任务标识与提供器账本不一致")
+        lease = self._claim(request)
+        if lease.row["status"] == "completed":
+            return str(lease.row["task_id"])
+        if lease.exhausted:
+            raise self._exhausted_error(lease.row)
+        if lease.owner is not None:
+            return self._execute_claimed(request, lease)
+        # Another live executor owns this request.  The task id is stable and
+        # already accepted by the ledger; waiters never start a second runner.
+        return str(lease.row["task_id"])
 
     def lookup(self, request: VerificationRequest) -> VerificationMetricBatch | None:
         self._check_request(request)
-        row = self._claim(request)
+        if (
+            request.task_id is not None
+            and request.task_id != self._task_id(request.binding.request_id)
+        ):
+            # Reject a mismatched task id before claiming/creating a row so a
+            # stale or foreign task reference can never launch a runner.
+            raise self._invalid("复测任务标识与提供器账本不一致")
+        lease = self._claim(request)
+        row = lease.row
         if request.task_id is not None and request.task_id != row["task_id"]:
             raise self._invalid("复测任务标识与提供器账本不一致")
         if row["status"] == "completed":
             return self._completed_batch(request, row, self._load_completed(Path(row["out_dir"])))
-        recovered = self._load_completed(Path(row["out_dir"]))
-        if recovered is not None:
-            run_id, batch_id, payload = recovered
-            self._update(request.binding.request_id, status="completed", run_id=run_id,
-                         batch_id=batch_id, error=None)
+        if lease.exhausted:
+            raise self._exhausted_error(row)
+        if lease.owner is not None:
+            self._execute_claimed(request, lease)
             with closing(self._connect()) as fresh_db:
-                fresh = fresh_db.execute(
-                    "SELECT * FROM retest_requests WHERE request_id = ?",
-                    (request.binding.request_id,),
-                ).fetchone()
-            return self._completed_batch(request, fresh, recovered)
-        self._execute_claimed(request, row)
-        with closing(self._connect()) as fresh_db:
-            fresh = fresh_db.execute(
-                "SELECT * FROM retest_requests WHERE request_id = ?",
-                (request.binding.request_id,),
-            ).fetchone()
-        return self._completed_batch(request, fresh, self._load_completed(Path(row["out_dir"])))
+                fresh = self._row(fresh_db, request.binding.request_id)
+            if fresh is None:
+                raise self._invalid("复测账本记录缺失")
+            return self._completed_batch(
+                request, fresh, self._load_completed(Path(row["out_dir"])),
+            )
+        # A live owner is still executing the runner; report pending so the
+        # coordinator can poll again.  The owner (or a later lookup) will
+        # recover the completed artifact exactly once.
+        return None
 
     # ------------------------------------------------------------- execution
 
@@ -469,29 +745,61 @@ class ReportStoreRetestProvider:
             return None
         return run_id, batch_id, payload
 
-    def _execute_claimed(self, request: VerificationRequest, row: sqlite3.Row) -> str:
+    def _settle_lost_lease(self, request: VerificationRequest) -> str:
+        """Wait for the new lease owner's result after this owner was fenced."""
         request_id = request.binding.request_id
+        deadline = time.monotonic() + max(self.wait_seconds, self.poll_interval_s)
+        while True:
+            with closing(self._connect()) as conn:
+                row = self._row(conn, request_id)
+            if row is not None and row["status"] == "completed":
+                return str(row["task_id"])
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            time.sleep(min(self.poll_interval_s, remaining))
+        raise ProposalLifecycleError(
+            "METRIC_SUBMISSION_REJECTED", "复测执行租约已被其他执行者接管，结果尚未完成",
+        )
+
+    def _execute_claimed(self, request: VerificationRequest, lease: _RetestLease) -> str:
+        """Run the runner exactly once for the lease this caller acquired."""
+        row = lease.row
         out_dir = Path(row["out_dir"])
         recovered = self._load_completed(out_dir)
         if recovered is None:
-            self._update(request_id, status="running", error=None)
+            stop, heartbeat = self._start_heartbeat(lease)
             try:
-                self._run_metrics_runner(out_dir)
-            except TimeoutError as exc:
-                self._update(request_id, status="unknown", error="runner timeout")
-                raise exc
-            except Exception as exc:
-                self._update(request_id, status="failed", error=f"{type(exc).__name__}: {exc}"[:800])
-                raise
+                try:
+                    self._run_metrics_runner(out_dir)
+                except TimeoutError:
+                    # The runner timed out and may have died before committing
+                    # a batch.  Preserve the attempt for a later artifact
+                    # recovery or a bounded retry; never claim it failed while
+                    # a completed batch could still be on disk.
+                    self._release(lease, status="unknown", error="runner timeout")
+                    raise
+                except Exception as exc:
+                    self._release(
+                        lease, status="failed", error=f"{type(exc).__name__}: {exc}"[:800],
+                    )
+                    raise
+            finally:
+                stop.set()
+                heartbeat.join(timeout=5.0)
             recovered = self._load_completed(out_dir)
             if recovered is None:
-                self._update(request_id, status="failed", error="runner produced no completed batch")
+                self._release(
+                    lease, status="failed", error="runner produced no completed batch",
+                )
                 raise ProposalLifecycleError(
                     "METRIC_SUBMISSION_REJECTED", "真实指标 runner 未产出可读取的 completed 批次",
                 )
         run_id, batch_id, _payload = recovered
-        self._update(request_id, status="completed", run_id=run_id, batch_id=batch_id, error=None)
-        return str(row["task_id"])
+        finished = self._finish(lease, run_id=run_id, batch_id=batch_id)
+        if finished is None:
+            return self._settle_lost_lease(request)
+        return str(finished["task_id"])
 
     def _run_metrics_runner(self, out_dir: Path) -> None:
         runs_dir = out_dir / "runs"
@@ -514,6 +822,12 @@ class ReportStoreRetestProvider:
             "OPENKB_EVAL_ROOT": str(out_dir / "runner_root"),
             "OPENKB_EVAL_AGENT_SHARED_DB": str(out_dir / "agent_shared_v13.sqlite3"),
             "OPENKB_EVAL_AGENT_AUTO_STATE_DIR": str(out_dir / "agent_auto_runs"),
+            # A rollback retest measures the restored target only.  The
+            # dependency runner enables the evolution agent by default for
+            # T2/T3 formal batches once shared input is written, which would
+            # start extra diagnostics / remote LLM calls / management writes
+            # inside the retest.  Force it off for every retest child process.
+            "OPENKB_EVAL_AGENT_AUTO": "0",
         })
         if token:
             env["OPENKB_EVAL_PROBE_TOKEN"] = token
@@ -631,6 +945,13 @@ def build_report_store_retest_coordinator(
         formal=bool(cfg.get("formal", True)),
         timeout_s=float(cfg.get("timeout_s", 300.0)),
         prefix=str(cfg.get("prefix") or cfg.get("target_id") or "s4_candidates"),
+        lease_seconds=(
+            cfg["lease_s"] if "lease_s" in cfg
+            else cfg["lease_seconds"] if "lease_seconds" in cfg else None
+        ),
+        wait_seconds=float(cfg.get("wait_s", cfg.get("wait_seconds", 30.0))),
+        poll_interval_s=float(cfg.get("poll_interval_s", 0.05)),
+        max_attempts=int(cfg.get("max_attempts", 3)),
     )
     return RollbackRetestCoordinator(
         store, provider, actor_id=str(cfg.get("actor_id") or actor_id),

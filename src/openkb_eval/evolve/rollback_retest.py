@@ -121,20 +121,22 @@ class RollbackRetestCoordinator:
         record = self.store.get(proposal_ref)
         if record is None:
             raise ValueError("提案不存在")
+        rollback = next((e for e in reversed(record.later_events)
+                         if e.event_type == "ROLLBACK" and e.detail
+                         and e.detail.get("rollback_status") == RollbackStatus.SUCCEEDED.value), None)
         reader = getattr(self.store, "get_rollback_recovery", None)
         existing = reader(proposal_ref) if callable(reader) else None
-        if existing is not None:
+        if existing is not None and (
+            rollback is None or existing.get("rollback_ref") in (None, rollback.event_ref)
+        ):
             # An already archived recovery is immutable history.  Replaying a
             # revoke/retest/restart must not query or relaunch the provider and
             # must not rewrite locators after a directory relocation.
             return {"status": "ROLLED_BACK_ARCHIVED", "task_id": existing.get("task_id"),
                     "cycle_id": existing.get("cycle_id"), "archive": existing, "replayed": True}
-        rollback = next((e for e in reversed(record.later_events)
-                         if e.event_type == "ROLLBACK" and e.detail
-                         and e.detail.get("rollback_status") == RollbackStatus.SUCCEEDED.value), None)
         if rollback is None:
             raise ValueError("需要已成功登记的撤销回执")
-        blocked = self._existing_blocked_observation(record)
+        blocked = self._existing_blocked_observation(record, rollback.event_ref)
         if blocked is not None:
             # The rollback-recovery request is immutable and its cycle has
             # already produced a terminal non-comparable batch.  Replaying a
@@ -196,12 +198,16 @@ class RollbackRetestCoordinator:
                         "reason": "复测终态不可比（未归档）：" + ", ".join(str(x) for x in issues),
                         "event": self._event_view(last),
                     }
+            recorded_task = self._recorded_task_id(result.record, cycle_id)
             if (
                 detail.get("cycle_id") == cycle_id
+                and detail.get("request_id") == request.binding.request_id
                 and detail.get("issues") == []
                 and isinstance(batch, dict)
                 and batch.get("task_id")
+                and batch.get("task_id") != request.source_task_id
                 and (request.task_id is None or batch.get("task_id") == request.task_id)
+                and (recorded_task is None or batch.get("task_id") == recorded_task)
                 and (batch.get("retest") or {}).get("request_id") == request.binding.request_id
             ):
                 archive = self.store.record_rollback_closeout(
@@ -217,17 +223,42 @@ class RollbackRetestCoordinator:
                 "event": self._event_view(last) if last is not None else None}
 
     @staticmethod
+    def _recorded_task_id(record: Any, cycle_id: str) -> str | None:
+        """Return the task id already durably bound to this cycle, if any."""
+        for event in reversed(record.later_events):
+            detail = event.detail or {}
+            if (
+                event.event_type == "VERIFICATION"
+                and detail.get("phase") == "TASK"
+                and detail.get("cycle_id") == cycle_id
+                and detail.get("task_id")
+            ):
+                return str(detail["task_id"])
+        return None
+
+    @staticmethod
     def _existing_blocked_observation(
-        record: Any,
+        record: Any, rollback_ref: str | None = None,
     ) -> tuple[Any, list[str], dict[str, Any] | None] | None:
-        """Return an already-recorded terminal non-comparable rollback observation."""
+        """Return an already-recorded terminal non-comparable rollback observation.
+
+        Only observations belonging to the current rollback receipt's cycle
+        (``rollback:<rollback_ref>`` or its follow-up windows) are considered,
+        so a terminal result from a different receipt can never suppress a new
+        recovery retest.
+        """
         for event in reversed(record.later_events):
             detail = event.detail or {}
             if event.event_type != "VERIFICATION" or detail.get("phase") != "OBSERVATION":
                 continue
             cycle_id = str(detail.get("cycle_id") or "")
-            if not cycle_id.startswith("rollback:"):
-                continue
+            if rollback_ref is None:
+                if not cycle_id.startswith("rollback:"):
+                    continue
+            else:
+                first_cycle = f"rollback:{rollback_ref}"
+                if cycle_id != first_cycle and not cycle_id.startswith(first_cycle + ":"):
+                    continue
             batch = detail.get("batch")
             issues = [str(item) for item in (detail.get("issues") or [])]
             if isinstance(batch, dict) and issues:
