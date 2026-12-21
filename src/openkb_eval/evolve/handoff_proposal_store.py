@@ -15,6 +15,8 @@ from pathlib import Path
 from openkb_eval.agent_core.models import AttributionStatus, ProposalStatus, ProposalType, RiskLevel, RollbackStatus
 from openkb_eval.evolve.context import RunContext, utcnow
 from openkb_eval.evolve.risk_policy import (
+    FLOOR_REASON_CODES,
+    approval_floor_change_reason,
     approval_requirement,
     effective_risk,
     evaluate,
@@ -53,9 +55,32 @@ _FORMAL_ROLLBACK = {
     RollbackStatus.FAILED: "FAILED",
 }
 
+#: 会签门槛历史表。仅记录待审批提案被「调高门槛/同步快照」的真实变化，
+#: 保留被覆盖前的原风险快照与策略版本；已批准/终态历史不在此改写。
+_FLOOR_HISTORY_TABLE = "handoff_proposal_approval_floor_history"
+_FLOOR_HISTORY_COLUMNS = (
+    "history_id", "proposal_ref", "approval_event_ref", "request_id", "actor",
+    "reason_code", "reason", "old_snapshot_present", "old_snapshot_source",
+    "old_snapshot_json", "old_snapshot_sha256",
+    "old_declared", "old_classified", "old_effective", "old_matched_rule",
+    "old_policy_version", "old_required_signatures", "old_required_approvals",
+    "new_snapshot_json", "new_snapshot_sha256",
+    "new_declared", "new_classified", "new_effective", "new_matched_rule",
+    "new_policy_version", "new_required_signatures", "new_required_approvals",
+    "occurred_at",
+)
+#: 直接调用 ``_raise_pending_approval_floor`` 而无法提供审批事件时，事件依据
+#: 只能明确标注为人工对账（系统身份），不得伪装成真实审批事件；真实审批路径
+#: 始终传入 ``event``，审计行绑定并可回查 ``approval_event_ref``。
+_MANUAL_FLOOR_EVENT_PREFIX = "manual-floor-reconcile:"
+
 
 def _json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, allow_nan=False, sort_keys=True)
+
+
+def _sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def proposal_drafts(ctx: RunContext) -> tuple[ProposalSubmission, ...]:
@@ -118,6 +143,39 @@ class FormalProposalStore:
         """CREATE TABLE IF NOT EXISTS handoff_proposal_risk (
             proposal_ref TEXT PRIMARY KEY REFERENCES handoff_proposal_draft(proposal_ref),
             decision_json TEXT NOT NULL
+        )""",
+        """CREATE TABLE IF NOT EXISTS handoff_proposal_approval_floor_history (
+            history_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            proposal_ref TEXT NOT NULL REFERENCES handoff_proposal_draft(proposal_ref),
+            approval_event_ref TEXT NOT NULL,
+            request_id TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            reason_code TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            old_snapshot_present INTEGER NOT NULL
+                CHECK (old_snapshot_present IN (0, 1)),
+            old_snapshot_source TEXT NOT NULL
+                CHECK (old_snapshot_source IN ('handoff_proposal_risk', 'change_request')),
+            old_snapshot_json TEXT,
+            old_snapshot_sha256 TEXT,
+            old_declared TEXT NOT NULL,
+            old_classified TEXT NOT NULL,
+            old_effective TEXT NOT NULL,
+            old_matched_rule TEXT NOT NULL,
+            old_policy_version TEXT NOT NULL,
+            old_required_signatures INTEGER NOT NULL CHECK (old_required_signatures >= 0),
+            old_required_approvals INTEGER NOT NULL CHECK (old_required_approvals >= 0),
+            new_snapshot_json TEXT NOT NULL,
+            new_snapshot_sha256 TEXT NOT NULL,
+            new_declared TEXT NOT NULL,
+            new_classified TEXT NOT NULL,
+            new_effective TEXT NOT NULL,
+            new_matched_rule TEXT NOT NULL,
+            new_policy_version TEXT NOT NULL,
+            new_required_signatures INTEGER NOT NULL CHECK (new_required_signatures >= 0),
+            new_required_approvals INTEGER NOT NULL CHECK (new_required_approvals >= 0),
+            occurred_at TEXT NOT NULL,
+            UNIQUE(proposal_ref, approval_event_ref)
         )""",
     )
     _EVENT_SELECT = """
@@ -495,14 +553,23 @@ class FormalProposalStore:
         self._save_risk_snapshot(proposal_ref, frozen)
         return replace(record, risk_snapshot=frozen)
 
-    def _save_risk_snapshot(self, proposal_ref: str, snapshot: dict[str, object]) -> None:
+    def _save_risk_snapshot(self, proposal_ref: str, snapshot: dict[str, object]) -> str:
+        raw = _json(snapshot)
         self.connection.execute(
             "INSERT OR REPLACE INTO handoff_proposal_risk (proposal_ref, decision_json) "
             "VALUES (?, ?)",
-            (proposal_ref, _json(snapshot)),
+            (proposal_ref, raw),
         )
+        return raw
 
-    def _raise_pending_approval_floor(self, record: ProposalRecord) -> None:
+    def _raise_pending_approval_floor(
+        self,
+        record: ProposalRecord,
+        *,
+        actor_id: str | None = None,
+        request_id: str | None = None,
+        event: ProposalLifecycleEvent | None = None,
+    ) -> dict[str, object] | None:
         """Raise a stale frozen threshold when the current policy is stricter.
 
         D-1 reclassified every retrieval_config proposal as HIGH.  A proposal
@@ -515,21 +582,53 @@ class FormalProposalStore:
         check true on every later read and satisfies the SQLite
         ``current_approvals <= required_approvals`` constraint.
 
+        The overwritten original snapshot and policy version are *not* lost:
+        inside the same transaction one row is appended to
+        ``handoff_proposal_approval_floor_history`` with the original snapshot
+        (raw JSON + SHA-256), the new snapshot, old/new thresholds, the
+        authenticated actor, request/approval event reference, a deterministic
+        reason derived only from persisted facts, and the event time.  The
+        raised snapshot carries ``approval_floor_history_id`` so a later
+        ``get()`` can verify the event -> history row -> current snapshot chain
+        and reject missing/truncated audit rows.
+
         Historical terminal/approved orders are intentionally not rewritten
-        here; execution paths validate their approval facts separately.
+        here; execution paths validate their approval facts separately, so
+        they (and pure replays) return ``None`` and append no audit row.
+
+        Returns the updated snapshot when a raise was applied, else ``None``.
+        ``event`` is the approval event being recorded; when it is omitted the
+        audit row is explicitly labelled as a manual reconciliation rather
+        than pretending to reference an approval event.
         """
         if record.status is not ProposalStatus.PENDING:
-            return
-        snapshot = dict(record.risk_snapshot or {})
+            return None
+        proposal_ref = record.proposal_ref
         proposal = record.submission.proposal
         current = evaluate(proposal)
         stored = self.connection.execute(
             "SELECT current_approvals, required_approvals, risk_level "
             "FROM change_request WHERE chg_code = ?",
-            (record.proposal_ref,),
+            (proposal_ref,),
         ).fetchone()
         if stored is None:
             raise ProposalPersistenceError("正式提案缺少审批门槛主记录")
+        old_row = self.connection.execute(
+            "SELECT decision_json FROM handoff_proposal_risk WHERE proposal_ref = ?",
+            (proposal_ref,),
+        ).fetchone()
+        old_raw = str(old_row[0]) if old_row is not None else None
+        try:
+            persisted_old = json.loads(old_raw) if old_raw is not None else None
+        except (TypeError, ValueError) as exc:
+            raise ProposalPersistenceError("原风险快照无法解析，不能覆盖") from exc
+        if persisted_old is not None and not isinstance(persisted_old, dict):
+            raise ProposalPersistenceError("原风险快照格式无效，不能覆盖")
+        snapshot = dict(record.risk_snapshot or {})
+        if persisted_old is not None:
+            if snapshot and snapshot != persisted_old:
+                raise ProposalPersistenceError("会签门槛调整前风险快照与库中记录不一致")
+            snapshot = dict(persisted_old)
         existing_effective = RiskLevel(
             str(snapshot.get("effective") or stored[2] or proposal.risk_level.value).upper()
         )
@@ -541,14 +640,32 @@ class FormalProposalStore:
         required = approval_requirement(
             proposal, snapshot=snapshot, floor=self.required_signatures or 1,
         )
-        required = max(required, int(stored[1] or 0), int(stored[0] or 0))
+        old_required_approvals = int(stored[1] or 0)
+        recorded_approvals = int(stored[0] or 0)
+        required = max(required, old_required_approvals, recorded_approvals)
         if (
             effective is existing_effective
-            and int(stored[1] or 0) == required
+            and old_required_approvals == required
             and int(snapshot.get("required_signatures") or 0) == required
             and str(stored[2] or "").lower() == effective.value.lower()
         ):
-            return
+            return None
+
+        old_state = dict(persisted_old) if persisted_old is not None else snapshot
+        old_present = 1 if persisted_old is not None else 0
+        old_source = "handoff_proposal_risk" if persisted_old is not None else "change_request"
+        old_declared = str(old_state.get("declared") or proposal.risk_level.value)
+        old_matched_rule = str(old_state.get("matched_rule") or "legacy-stored")
+        old_policy_version = str(old_state.get("policy_version") or "legacy")
+        raw_old_required = old_state.get("required_signatures")
+        if (
+            isinstance(raw_old_required, int) and not isinstance(raw_old_required, bool)
+            and raw_old_required > 0
+        ):
+            old_required_signatures = raw_old_required
+        else:
+            old_required_signatures = old_required_approvals
+
         updated = {
             **snapshot,
             "declared": str(snapshot.get("declared") or proposal.risk_level.value),
@@ -562,12 +679,76 @@ class FormalProposalStore:
             "policy_version": current.policy_version,
             "required_signatures": required,
         }
+        reason_code, reason_text = approval_floor_change_reason(
+            proposal,
+            old_snapshot=persisted_old,
+            old_effective=existing_effective,
+            old_required_signatures=old_required_signatures,
+            old_required_approvals=old_required_approvals,
+            new_effective=effective,
+            new_required_signatures=required,
+            recorded_approvals=recorded_approvals,
+            floor=self.required_signatures or 1,
+            current=current,
+        )
+        event_detail: Mapping[str, object] = (
+            event.detail
+            if event is not None and isinstance(event.detail, Mapping) else {}
+        )
+        resolved_actor = actor_id or (event.actor if event is not None else None)
+        if event is not None:
+            approval_event_ref = event.event_ref
+            occurred_at = event.occurred_at.isoformat()
+            actor = str(resolved_actor or "system:manual-floor-reconcile")
+        else:
+            # 无审批事件可绑定时，事件依据明确标注为人工对账并带上目标门槛，
+            # 既避免伪造审批事件，也允许同一提案后续再次调高门槛时追加成链。
+            approval_event_ref = (
+                f"{_MANUAL_FLOOR_EVENT_PREFIX}{proposal_ref}:to-{required}"
+            )
+            occurred_at = utcnow().isoformat()
+            actor = str(resolved_actor or "system:manual-floor-reconcile")
+        detail_request = str(event_detail.get("request_id") or "").strip() or None
+        resolved_request_id = (
+            (str(request_id).strip() if request_id else None)
+            or detail_request
+            or approval_event_ref
+        )
+        provisional_raw = _json(updated)
         self.connection.execute(
             "UPDATE change_request SET risk_level = ?, required_approvals = ? "
             "WHERE chg_code = ?",
-            (effective.value.lower(), required, record.proposal_ref),
+            (effective.value.lower(), required, proposal_ref),
         )
-        self._save_risk_snapshot(record.proposal_ref, updated)
+        placeholders = ", ".join("?" for _ in _FLOOR_HISTORY_COLUMNS[1:])
+        cursor = self.connection.execute(
+            f"INSERT INTO {_FLOOR_HISTORY_TABLE} "
+            f"({', '.join(_FLOOR_HISTORY_COLUMNS[1:])}) VALUES ({placeholders})",
+            (
+                proposal_ref, approval_event_ref, resolved_request_id, actor,
+                reason_code, reason_text, old_present, old_source,
+                old_raw, _sha256_text(old_raw) if old_raw is not None else None,
+                old_declared, existing_classified.value, existing_effective.value,
+                old_matched_rule, old_policy_version,
+                old_required_signatures, old_required_approvals,
+                provisional_raw, _sha256_text(provisional_raw),
+                str(updated["declared"]), str(updated["classified"]),
+                str(updated["effective"]), str(updated["matched_rule"]),
+                str(updated["policy_version"]), int(updated["required_signatures"]),
+                required, occurred_at,
+            ),
+        )
+        # 将审计行号写入当前快照，形成「审批事件 → 审计行 → 当前快照」的可核验
+        # 链条：删除/截断历史行或替换当前快照都会在 get() 中被发现。
+        history_id = int(cursor.lastrowid)
+        linked = {**updated, "approval_floor_history_id": history_id}
+        linked_raw = self._save_risk_snapshot(proposal_ref, linked)
+        self.connection.execute(
+            f"UPDATE {_FLOOR_HISTORY_TABLE} SET new_snapshot_json = ?, "
+            "new_snapshot_sha256 = ? WHERE history_id = ?",
+            (linked_raw, _sha256_text(linked_raw), history_id),
+        )
+        return linked
 
     def _load_risk_snapshot(self, proposal_ref: str) -> dict[str, object] | None:
         row = self.connection.execute(
@@ -575,6 +756,265 @@ class FormalProposalStore:
             (proposal_ref,),
         ).fetchone()
         return json.loads(row[0]) if row is not None else None
+
+    def _floor_history_rows(self, proposal_ref: str) -> list[tuple]:
+        exists = self.connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+            (_FLOOR_HISTORY_TABLE,),
+        ).fetchone()
+        if exists is None:
+            return []
+        return list(self.connection.execute(
+            f"SELECT {', '.join(_FLOOR_HISTORY_COLUMNS)} FROM {_FLOOR_HISTORY_TABLE} "
+            "WHERE proposal_ref = ? ORDER BY history_id",
+            (proposal_ref,),
+        ).fetchall())
+
+    @staticmethod
+    def _floor_snapshot_matches(
+        snapshot: Mapping[str, object],
+        *,
+        declared: str,
+        classified: str,
+        effective: str,
+        matched_rule: str,
+        policy_version: str,
+        required_signatures: int,
+        strict: bool,
+    ) -> bool:
+        def equal(key: str, expected: object, *, upper: bool = False) -> bool:
+            if key not in snapshot:
+                return not strict
+            actual = snapshot.get(key)
+            if upper:
+                return str(actual).strip().upper() == str(expected).strip().upper()
+            if key == "required_signatures":
+                if isinstance(actual, bool):
+                    return False
+                try:
+                    return int(actual) == int(expected)
+                except (TypeError, ValueError):
+                    return False
+            return str(actual) == str(expected)
+
+        return all((
+            equal("declared", declared, upper=True),
+            equal("classified", classified, upper=True),
+            equal("effective", effective, upper=True),
+            equal("matched_rule", matched_rule),
+            equal("policy_version", policy_version),
+            equal("required_signatures", required_signatures),
+        ))
+
+    def _verify_floor_event(
+        self, proposal_ref: str, event_ref: str, actor: str, occurred_at: str,
+    ) -> None:
+        """审计行的 actor/request/事件依据必须能回溯到真实 APPROVE 事件。"""
+        if event_ref.startswith(_MANUAL_FLOOR_EVENT_PREFIX):
+            return
+        row = self.connection.execute(
+            "SELECT e.event_type, e.actor, e.occurred_at, d.detail_json "
+            "FROM proposal_lifecycle_event AS e "
+            "JOIN change_request AS r ON r.id = e.proposal_id "
+            "LEFT JOIN handoff_proposal_event_detail AS d ON d.event_id = e.id "
+            "WHERE r.chg_code = ? AND e.event_code = ?",
+            (proposal_ref, event_ref),
+        ).fetchone()
+        if row is None:
+            raise ProposalPersistenceError("会签门槛审计缺少对应的审批事件依据")
+        if row[0] != "APPROVAL" or row[1] != actor or row[2] != occurred_at:
+            raise ProposalPersistenceError("会签门槛审计与审批事件事实不一致")
+        detail = json.loads(row[3]) if row[3] is not None else {}
+        if not isinstance(detail, dict) or detail.get("decision") != "APPROVE":
+            raise ProposalPersistenceError("会签门槛审计只能由批准事件触发")
+
+    def _parse_floor_history(self, proposal_ref: str) -> list[dict[str, object]]:
+        items: list[dict[str, object]] = []
+        previous_new: dict[str, object] | None = None
+        first = True
+        for row in self._floor_history_rows(proposal_ref):
+            (
+                history_id, ref, approval_event_ref, request_id, actor, reason_code, reason,
+                old_present, old_source, old_raw, old_sha,
+                old_declared, old_classified, old_effective, old_matched_rule,
+                old_policy_version, old_required_signatures, old_required_approvals,
+                new_raw, new_sha,
+                new_declared, new_classified, new_effective, new_matched_rule,
+                new_policy_version, new_required_signatures, new_required_approvals,
+                occurred_at,
+            ) = row
+            if ref != proposal_ref:
+                raise ProposalPersistenceError("会签门槛审计记录与提案不一致")
+            if not reason or reason_code not in FLOOR_REASON_CODES:
+                raise ProposalPersistenceError("会签门槛审计原因无效")
+            if not actor or not request_id or not approval_event_ref:
+                raise ProposalPersistenceError("会签门槛审计缺少操作者或事件依据")
+            if bool(old_present) != (old_raw is not None):
+                raise ProposalPersistenceError("会签门槛审计缺少原快照存在性依据")
+            if old_present:
+                if old_source != "handoff_proposal_risk" or old_sha != _sha256_text(str(old_raw)):
+                    raise ProposalPersistenceError("会签门槛审计原快照摘要不一致")
+                try:
+                    old_snapshot = json.loads(str(old_raw))
+                except (TypeError, ValueError) as exc:
+                    raise ProposalPersistenceError("会签门槛审计原快照无法解析") from exc
+                if not isinstance(old_snapshot, dict):
+                    raise ProposalPersistenceError("会签门槛审计原快照格式无效")
+                if not self._floor_snapshot_matches(
+                    old_snapshot,
+                    declared=str(old_declared), classified=str(old_classified),
+                    effective=str(old_effective), matched_rule=str(old_matched_rule),
+                    policy_version=str(old_policy_version),
+                    required_signatures=int(old_required_signatures), strict=False,
+                ):
+                    raise ProposalPersistenceError("会签门槛审计原快照与记录字段不一致")
+                old_marker = old_snapshot.get("approval_floor_history_id")
+                if first:
+                    if old_marker is not None:
+                        raise ProposalPersistenceError("会签门槛审计快照链缺少前序记录")
+                elif old_snapshot != previous_new:
+                    raise ProposalPersistenceError("会签门槛审计快照链断裂")
+            else:
+                if old_source != "change_request" or old_sha is not None:
+                    raise ProposalPersistenceError("会签门槛审计无快照记录来源无效")
+                if not first:
+                    raise ProposalPersistenceError("会签门槛审计只有首次变更可以没有原快照")
+                old_snapshot = None
+            if new_sha != _sha256_text(str(new_raw)):
+                raise ProposalPersistenceError("会签门槛审计新快照摘要不一致")
+            try:
+                new_snapshot = json.loads(str(new_raw))
+            except (TypeError, ValueError) as exc:
+                raise ProposalPersistenceError("会签门槛审计新快照无法解析") from exc
+            if not isinstance(new_snapshot, dict) or not self._floor_snapshot_matches(
+                new_snapshot,
+                declared=str(new_declared), classified=str(new_classified),
+                effective=str(new_effective), matched_rule=str(new_matched_rule),
+                policy_version=str(new_policy_version),
+                required_signatures=int(new_required_signatures), strict=True,
+            ):
+                raise ProposalPersistenceError("会签门槛审计新快照与记录字段不一致")
+            if int(new_required_approvals) != int(new_required_signatures):
+                raise ProposalPersistenceError("会签门槛审计新门槛与快照签名数不一致")
+            new_marker = new_snapshot.get("approval_floor_history_id")
+            if (
+                isinstance(new_marker, bool) or not isinstance(new_marker, int)
+                or new_marker != int(history_id)
+            ):
+                raise ProposalPersistenceError("会签门槛审计快照链标识不一致")
+            self._verify_floor_event(
+                proposal_ref, str(approval_event_ref), str(actor), str(occurred_at),
+            )
+            items.append({
+                "history_id": int(history_id),
+                "proposal_ref": str(ref),
+                "approval_event_ref": str(approval_event_ref),
+                "request_id": str(request_id),
+                "actor": str(actor),
+                "reason_code": str(reason_code),
+                "reason": str(reason),
+                "occurred_at": str(occurred_at),
+                "old_snapshot_present": bool(old_present),
+                "old_snapshot_source": str(old_source),
+                "old_snapshot": old_snapshot,
+                "old_snapshot_sha256": str(old_sha) if old_sha is not None else None,
+                "new_snapshot": new_snapshot,
+                "new_snapshot_sha256": str(new_sha),
+                "old_declared": str(old_declared),
+                "old_classified": str(old_classified),
+                "old_effective": str(old_effective),
+                "old_risk": str(old_effective).lower(),
+                "old_matched_rule": str(old_matched_rule),
+                "old_policy_version": str(old_policy_version),
+                "old_required_signatures": int(old_required_signatures),
+                "old_required_approvals": int(old_required_approvals),
+                "old_threshold": int(old_required_approvals),
+                "new_declared": str(new_declared),
+                "new_classified": str(new_classified),
+                "new_effective": str(new_effective),
+                "new_risk": str(new_effective).lower(),
+                "new_matched_rule": str(new_matched_rule),
+                "new_policy_version": str(new_policy_version),
+                "new_required_signatures": int(new_required_signatures),
+                "new_required_approvals": int(new_required_approvals),
+                "new_threshold": int(new_required_approvals),
+            })
+            previous_new = new_snapshot
+            first = False
+        return items
+
+    def get_approval_floor_history(self, proposal_ref: str) -> tuple[dict[str, object], ...]:
+        """读取会签门槛调高审计历史（按发生顺序；含原/新快照与事件依据）。"""
+        return tuple(self._parse_floor_history(proposal_ref))
+
+    def get_risk_audit(self, proposal_ref: str) -> dict[str, object] | None:
+        """回读当前快照、原始快照与门槛变更历史，供详情核验（只读）。"""
+        record = self.get(proposal_ref)
+        if record is None:
+            return None
+        history = self._parse_floor_history(proposal_ref)
+        current = dict(record.risk_snapshot or {})
+        persisted_current = self._load_risk_snapshot(proposal_ref) is not None
+        stored = self.connection.execute(
+            "SELECT current_approvals, required_approvals FROM change_request WHERE chg_code = ?",
+            (proposal_ref,),
+        ).fetchone()
+        stored_required = (
+            int(stored[1]) if stored is not None
+            else int(current.get("required_signatures") or 0)
+        )
+        if history:
+            first, latest = history[0], history[-1]
+            if latest["new_snapshot"] != current:
+                raise ProposalPersistenceError("当前风险快照与会签门槛审计不一致")
+            original = first["old_snapshot"]
+            source = str(first["old_snapshot_source"])
+            original_state = {
+                key: first[f"old_{key}"] for key in (
+                    "declared", "classified", "effective", "matched_rule",
+                    "policy_version", "required_signatures", "required_approvals",
+                )
+            }
+            current_state = {
+                key: latest[f"new_{key}"] for key in (
+                    "declared", "classified", "effective", "matched_rule",
+                    "policy_version", "required_signatures", "required_approvals",
+                )
+            }
+        else:
+            original = dict(current) if persisted_current else None
+            source = "handoff_proposal_risk" if persisted_current else "change_request"
+            original_state = {
+                "declared": str(current.get("declared") or ""),
+                "classified": str(current.get("classified") or ""),
+                "effective": str(current.get("effective") or ""),
+                "matched_rule": str(current.get("matched_rule") or ""),
+                "policy_version": str(current.get("policy_version") or ""),
+                "required_signatures": int(current.get("required_signatures") or 0),
+                "required_approvals": stored_required,
+            }
+            current_state = dict(original_state)
+        audit: dict[str, object] = {
+            "proposal_ref": proposal_ref,
+            "current_snapshot": current,
+            "current_snapshot_persisted": persisted_current,
+            "original_snapshot": original,
+            "original_snapshot_present": original is not None,
+            "original_snapshot_source": source,
+            "history": history,
+            "history_count": len(history),
+            "verified": True,
+        }
+        for prefix, state in (("original", original_state), ("current", current_state)):
+            audit[f"{prefix}_declared"] = str(state["declared"])
+            audit[f"{prefix}_classified"] = str(state["classified"])
+            audit[f"{prefix}_effective"] = str(state["effective"])
+            audit[f"{prefix}_risk"] = str(state["effective"]).lower()
+            audit[f"{prefix}_matched_rule"] = str(state["matched_rule"])
+            audit[f"{prefix}_policy_version"] = str(state["policy_version"])
+            audit[f"{prefix}_required_signatures"] = int(state["required_signatures"])
+            audit[f"{prefix}_required_approvals"] = int(state["required_approvals"])
+        return audit
 
     @staticmethod
     def _event(row: tuple[str, str, str, str, str, str, str, str | None]) -> ProposalLifecycleEvent:
@@ -624,6 +1064,20 @@ class FormalProposalStore:
                 raise ProposalPersistenceError("重开库时禁止改写既定会签门槛")
             if str(stored[0]).upper() != str(snapshot["effective"]).upper():
                 raise ProposalPersistenceError("重开库时禁止改写既定风险等级")
+        history = self._parse_floor_history(proposal_ref)
+        if history:
+            # 门槛调高审计与当前快照必须首尾一致：最新 new snapshot 即当前快照，
+            # 原快照/策略版本/审批事件依据已在 _parse_floor_history 中核验。
+            if snapshot is None or snapshot != history[-1]["new_snapshot"]:
+                raise ProposalPersistenceError("重开库时禁止改写会签门槛审计后的当前风险快照")
+            if stored is None:
+                raise ProposalPersistenceError("会签门槛审计缺少对应的审批主记录")
+        elif (
+            snapshot is not None
+            and snapshot.get("approval_floor_history_id") is not None
+        ):
+            # 当前快照带有审计行链标识，却读不到对应历史：绝不静默回退。
+            raise ProposalPersistenceError("会签门槛审计历史缺失，禁止静默回退到被改写的快照")
         return replace(record, later_events=later, risk_snapshot=snapshot)
 
     def get_event(self, event_ref: str) -> ProposalLifecycleEvent | None:
@@ -776,12 +1230,17 @@ class FormalProposalStore:
                 return ProposalEventResult(record, event, created=False)
             if event.proposal_ref != proposal_ref or event.prior_status != record.status.value:
                 raise ProposalPersistenceError("追加事件与提案或当前状态不一致")
+            updated_snapshot: dict[str, object] | None = None
             if (
                 event.event_type == "APPROVAL" and event.detail
                 and event.detail.get("decision") == "APPROVE"
                 and event.resulting_status in ("PENDING", "APPROVED")
             ):
-                self._raise_pending_approval_floor(record)
+                # 事件尚未落库，但在同一事务中随后写入；审计行绑定其 event_ref、
+                # actor 与 occurred_at，合入后 get()/get_risk_audit() 可回查核验。
+                updated_snapshot = self._raise_pending_approval_floor(
+                    record, event=event,
+                )
             # New approvals and implementations require intact action evidence.
             # A rollback is a safety recovery: the lifecycle layer still checks
             # actor authorization, the original implementation receipt, target
@@ -831,7 +1290,13 @@ class FormalProposalStore:
                         (proposal_ref, event.event_type, str(exc)[:1000], utcnow().isoformat()),
                     )
             self._store_event(record, event)
-            current = replace(record, later_events=(*record.later_events, event))
+            current = replace(
+                record,
+                later_events=(*record.later_events, event),
+                risk_snapshot=(
+                    updated_snapshot if updated_snapshot is not None else record.risk_snapshot
+                ),
+            )
             return ProposalEventResult(current, event, created=True)
 
     def _store_event(self, record: ProposalRecord, event: ProposalLifecycleEvent) -> None:
@@ -851,7 +1316,14 @@ class FormalProposalStore:
         reject_reason = None
         if event.event_type == "APPROVAL":
             decision = detail["decision"]
-            if decision in ("APPROVE", "REJECT"):
+            # The legacy ``change_approval`` projection has exactly two slots
+            # (first/second, enforced by the v1.3 CHECK + UNIQUE constraint).
+            # D-1 normally needs two signatures; when an explicitly configured
+            # floor is higher than two, the authoritative complete signature
+            # set lives in proposal_lifecycle_event and this two-slot legacy
+            # projection keeps only the first two decisions instead of failing
+            # or overwriting the second signer.
+            if decision in ("APPROVE", "REJECT") and approvals < 2:
                 conn.execute(
                     "INSERT INTO change_approval (change_request_id, approval_role, approver, "
                     "approver_title, decision, note, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?)",

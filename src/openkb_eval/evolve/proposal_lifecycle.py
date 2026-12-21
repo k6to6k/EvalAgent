@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import Enum
@@ -225,6 +226,35 @@ class ProposalLifecycleService:
         """会签人数配置下限（未显式设置时按单签下限 1，高风险由策略强制双签）。"""
         return self._required_signatures or 1
 
+    def _stored_required_approvals(self, proposal_ref: str) -> int:
+        """正式库 ``change_request.required_approvals`` 的已持久化门槛。
+
+        风险快照/当前策略/本服务配置下限之外，审批与实施登记还必须满足主表
+        已存门槛（取较大值，只收紧不放宽），避免旧快照或运行期上调的全局下限
+        被低于门槛的签名数绕过。非正式存储（无 ``change_request`` 表）返回 0，
+        保持既有行为。
+        """
+        connection = getattr(self.store, "connection", None)
+        if connection is None:
+            return 0
+        try:
+            if connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'change_request'",
+            ).fetchone() is None:
+                return 0
+            row = connection.execute(
+                "SELECT required_approvals FROM change_request WHERE chg_code = ?",
+                (proposal_ref,),
+            ).fetchone()
+        except sqlite3.Error:
+            return 0
+        if row is None or row[0] is None or isinstance(row[0], bool):
+            return 0
+        try:
+            return max(0, int(row[0]))
+        except (TypeError, ValueError):
+            return 0
+
     def _append(
         self, proposal_ref: str, decide: Callable[[ProposalRecord], ProposalLifecycleEvent]
     ) -> ProposalEventResult:
@@ -240,13 +270,20 @@ class ProposalLifecycleService:
         actor_id: str,
         decision: ApprovalDecision,
         reason: str | None = None,
+        request_id: str | None = None,
     ) -> ProposalEventResult:
-        """记录有权限的一次人工决策。相同人员的同一决策重放返回原事件。"""
+        """记录有权限的一次人工决策。相同人员的同一决策重放返回原事件。
+
+        ``request_id`` 可选：宿主有 HTTP/调用链请求标识时可传入，只进入事件
+        detail 供会签门槛审计留痕；不传时审计回退为审批事件 ``event_ref``。
+        """
         _identifier(actor_id)
         if not isinstance(decision, ApprovalDecision) or (
             reason is not None and not isinstance(reason, str)
         ):
             raise ProposalLifecycleError("APPROVAL_INVALID", "审批决定或理由格式无效")
+        if request_id is not None:
+            _identifier(request_id)
         reason = (reason or "").strip() or None
         if decision is not ApprovalDecision.APPROVE and reason is None:
             raise ProposalLifecycleError("APPROVAL_REASON_REQUIRED", "驳回或延后需要理由")
@@ -281,15 +318,18 @@ class ProposalLifecycleService:
                     snapshot=record.risk_snapshot,
                     floor=self._required_signatures or 1,
                 )
+                required = max(required, self._stored_required_approvals(proposal_ref))
                 if required >= 2 and any(event.detail and event.detail["role"] == role for event in approvals):
                     raise ProposalLifecycleError("APPROVAL_ROLE_CONFLICT", "会签需要不同审批角色")
                 to_status = (
                     ProposalStatus.APPROVED if len(approvals) + 1 == required else ProposalStatus.PENDING
                 )
-            return _new_event(
-                record, "APPROVAL", actor_id, to_status,
-                {"role": role, "decision": decision.value, "reason": reason},
-            )
+            detail: dict[str, object] = {
+                "role": role, "decision": decision.value, "reason": reason,
+            }
+            if request_id is not None:
+                detail["request_id"] = request_id
+            return _new_event(record, "APPROVAL", actor_id, to_status, detail)
 
         return self._append(proposal_ref, decide)
 
@@ -334,6 +374,7 @@ class ProposalLifecycleService:
                 snapshot=record.risk_snapshot,
                 floor=self._required_signatures or 1,
             )
+            required = max(required, self._stored_required_approvals(proposal_ref))
             if len(actors) < required or (required >= 2 and len(roles) < required):
                 raise ProposalLifecycleError(
                     "APPROVAL_FACT_INVALID",
