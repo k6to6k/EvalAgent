@@ -43,6 +43,8 @@ results/*.sqlite
 results/**/*.sqlite
 results/*.sqlite3
 results/**/*.sqlite3
+# 服务端账号文件含明文密码（本地 isolated 验收），不入库；模板见 release/templates/ACCOUNTS.md
+results/formal_accounts.json
 
 # 根目录临时日志/脚本
 /_*.log

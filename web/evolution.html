@@ -600,6 +600,7 @@ function HEADERS() {
 let CURRENT = null;   // /evolution/loops/current 的 data
 let CHANGES = [];     // /change-requests 的全部 items（含待审批/已生效/已撤销）
 let ARCHIVE = null;   // /evolution/archive 的 data
+let EVENTS = [];      // /events 的 items（含待关闭事件）
 let LIVE_PROGRESS = null;  // 发起评测运行期的实时阶段（{stage,name,round,run_id}），驱动 hero 同一套五环
 let ME = null;        // formal：/auth/me 的 data（username / approval_role）
 let RUNTIME = null;   // formal：{health, capabilities}
@@ -1495,7 +1496,64 @@ function renderEvt() {
       </div>
       <div class="now-sub">循环 <b>${esc(loop)}</b> · 级别 <b>${esc(level)}</b> · 当前五阶段进度见上方。${cur.plan_ref ? '规划引用 <b>' + esc(cur.plan_ref) + '</b>。' : ''}</div>
     </div>
-    ${tasks}`;
+    ${tasks}
+    ${renderEventList()}`;
+
+  bindCloseButtons();
+}
+
+// ===== 事件列表（/events）与关单入口 =====
+function renderEventList() {
+  if (!EVENTS || !EVENTS.length) return '';
+  const rows = EVENTS.map(function(ev) {
+    const isClosed = ev.status === 'closed';
+    const badge = isClosed
+      ? '<span class="badge badge-gray">已关闭</span>'
+      : '<span class="badge badge-green">处理中</span>';
+    const closeBtn = isClosed
+      ? ''
+      : `<button class="ha-btn" data-close="${esc(ev.event_id)}" style="padding:4px 14px;font-size:12px">关单</button>`;
+    return `<div style="display:flex;align-items:center;gap:10px;padding:10px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;color:var(--text-2)">
+      <span style="flex:1;min-width:0">
+        <b>${esc(ev.metric_name || ev.metric_code || '')}</b>
+        <span class="mono small" style="margin-left:8px">${esc(ev.event_id || '')}</span>
+        <span class="small" style="margin-left:8px;color:var(--text-3)">${esc(ev.level || '')} · 阈值 ${esc(ev.breach && ev.breach.value != null ? ev.breach.value : '—')}</span>
+        ${ev.attribution_class ? `<span class="small" style="margin-left:8px;color:var(--text-3)">归因：${esc(ev.attribution_class)}</span>` : ''}
+      </span>
+      ${badge}
+      ${closeBtn}
+    </div>`;
+  }).join('');
+  return `<div style="border:1px solid var(--border-2);border-radius:8px;background:#FAFBFC;overflow:hidden;margin-top:12px">
+    <div style="padding:9px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;font-weight:600;color:var(--text-2)">事件流水 <span style="font-weight:400;color:var(--text-3);font-size:12px">${EVENTS.length} 条 · 已关闭事件不显示关单入口</span></div>
+    ${rows}
+  </div>`;
+}
+
+function bindCloseButtons() {
+  document.querySelectorAll('[data-close]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      doCloseEvent(btn.getAttribute('data-close'));
+    });
+  });
+}
+
+async function doCloseEvent(eventId) {
+  if (ACTION_IN_FLIGHT) return;
+  const note = prompt('确认关闭该事件？可填写关闭备注：');
+  if (note === null) return;
+  ACTION_IN_FLIGHT = true;
+  try {
+    const body = { action: 'close' };
+    if (note && note.trim()) body.note = note.trim();
+    await request('/events/' + encodeURIComponent(eventId) + '/ack', { method: 'POST', body: JSON.stringify(body) });
+    toast('事件已关闭');
+    await loadAll();
+  } catch (e) {
+    toast('关单失败：' + e.message, true);
+  } finally {
+    ACTION_IN_FLIGHT = false;
+  }
 }
 
 // ===== 进化档案 Tab =====
@@ -1563,14 +1621,16 @@ async function loadAll() {
   if (MODE === 'formal') { await loadFormalFacts(); return; }
   hideError();
   try {
-    const [cur, chg, arch] = await Promise.all([
+    const [cur, chg, arch, evt] = await Promise.all([
       api('/evolution/loops/current'),
       api('/change-requests'),
       api('/evolution/archive'),
+      api('/events?limit=100'),
     ]);
     CURRENT = cur;
     CHANGES = chg.items || [];
     ARCHIVE = arch;
+    EVENTS = evt.items || [];
     renderAll();
   } catch (e) {
     if (e.status === 401) return;
@@ -1583,11 +1643,12 @@ async function loadFormalFacts() {
   clearGlobalError();
   hideError();
   try {
-    const [me, cur, chg, arch, health, caps] = await Promise.all([
+    const [me, cur, chg, arch, evt, health, caps] = await Promise.all([
       request('/auth/me'),
       api('/evolution/loops/current'),
       api('/change-requests?limit=200'),
       api('/evolution/archive'),
+      api('/events?limit=100'),
       fetchHealth(),
       fetchCapabilities(),
     ]);
@@ -1596,6 +1657,7 @@ async function loadFormalFacts() {
     applySessionUI();
     CURRENT = cur;
     ARCHIVE = arch;
+    EVENTS = evt.items || [];
     RUNTIME = { health: health && health.status ? health : null, capabilities: caps || null };
     const items = chg.items || [];
     CHANGES = await Promise.all(items.map(function(item) {

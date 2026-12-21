@@ -783,6 +783,10 @@ def main() -> None:
     parser.add_argument("--accounts", required=True, type=Path, help="JSON accounts file (service-side secret)")
     parser.add_argument("--calibration", type=Path, default=None, help="judge calibration JSON target")
     parser.add_argument("--redteam-dir", type=Path, default=None, help="SEC-D cases directory target")
+    parser.add_argument("--retrieval-config", type=Path, default=None,
+                        help="retrieval config JSON target (wiki retrieval_config 提案的真实实施对象)")
+    parser.add_argument("--evidence-dir", type=Path, default=None,
+                        help="受控证据根目录（默认 ROOT/results/evidence，对齐 serve_agent；证据 payload_ref 必须落在此根内）")
     parser.add_argument("--target-id", default="hnu_grad")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8122)
@@ -822,8 +826,10 @@ def main() -> None:
         target_id=args.target_id,
         calibration_path=args.calibration,
         redteam_dir=args.redteam_dir,
+        retrieval_config_path=args.retrieval_config,
     )
-    service = FormalManagementService(args.db, roster=roster, router=router, evidence_dir=args.db.parent / (args.db.name + ".evidence"))
+    evidence_dir = args.evidence_dir or (ROOT / "results" / "evidence")
+    service = FormalManagementService(args.db, roster=roster, router=router, evidence_dir=evidence_dir)
     retest_path: Path | None = None
     if not args.no_retest:
         retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")
