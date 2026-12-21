@@ -25,6 +25,10 @@
 from __future__ import annotations
 
 import json
+import os
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -118,6 +122,26 @@ class OpenAICompatClient:
             "messages": [{"role": m.role, "content": m.content} for m in request.messages],
             "temperature": 0,
         }
+        audit_dir = os.environ.get("OPENKB_EVAL_LLM_AUDIT_DIR", "").strip()
+        if audit_dir:
+            # Local evidence of exactly what was sent to the online model.
+            # Headers/API keys are never included; only model + messages.
+            try:
+                target = Path(audit_dir)
+                target.mkdir(parents=True, exist_ok=True)
+                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+                (target / f"llm-outbound-{stamp}-{uuid.uuid4().hex[:8]}.json").write_text(
+                    json.dumps({
+                        "sent_at": datetime.now(timezone.utc).isoformat(),
+                        "model": self.model_name,
+                        "messages": payload["messages"],
+                    }, ensure_ascii=False, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+            except OSError:
+                # Auditing must never break a diagnosis; the caller can still
+                # inspect the no-key/no-body evidence summaries in the run DB.
+                pass
         # 单次输出上限可配置：0 = 不发送该键（不同模型服务对键名与取值范围要求不同）
         if self._config.max_output_tokens > 0:
             payload[self._config.output_token_field or "max_tokens"] = (

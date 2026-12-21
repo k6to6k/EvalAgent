@@ -169,6 +169,7 @@ class HandoffEvolutionRuntime:
         metric_definitions: Any | None = None,
         metric_capabilities: Any | None = None,
         metric_targets: Any | None = None,
+        on_stage: Any | None = None,
     ) -> AgentRunResult:
         """Assemble dependencies and commit the complete observed run.
 
@@ -324,7 +325,7 @@ class HandoffEvolutionRuntime:
                 planning_input=planning_input, planning_factory=planning_factory,
                 perception_input=perception_input, authorized_targets=authorized_targets,
                 changelog_summary=changelog_summary, settings=settings,
-                incident_store=incident_store, sources=sources,
+                incident_store=incident_store, sources=sources, on_stage=on_stage,
             )
             self.connection.execute("COMMIT")
         except BaseException:
@@ -357,6 +358,7 @@ class HandoffEvolutionRuntime:
         authorized_targets: Any | None = None,
         changelog_summary: str | None = None,
         settings: Any | None = None,
+        on_stage: Any | None = None,
         incident_store: Any | None = None,
         sources: Any | None = None,
     ) -> AgentRunResult:
@@ -406,7 +408,11 @@ class HandoffEvolutionRuntime:
             llm_call_limit=run_store.llm_call_limit, max_rounds=max_rounds,
             proposal_store=self.proposal_store, run_log_store=run_store,
             catalog_snapshot=snapshot, registry=registry,
-            recipe_observer=observe_recipe, stage_transform=observe_stage,
+            recipe_observer=observe_recipe,
+            stage_transform=(
+                (lambda stage: _ObservedStage(observe_stage(stage), on_stage))
+                if on_stage is not None else observe_stage
+            ),
             is_mock=run_store.is_mock, llm_client=llm_client,
             replay_input=perception_input, authorized_targets=authorized_targets,
             changelog_summary=changelog_summary, settings=settings, sources=sources,

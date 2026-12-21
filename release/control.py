@@ -75,6 +75,7 @@ RESTORE_RECEIPT_SCHEMA = "evalagent-release-restore-receipt/v2"
 DEFAULT_AGENT_CONFIG_REL = Path("data") / "wiki_e2e" / "agent.wiki.yaml"
 FALLBACK_AGENT_CONFIG_REL = Path("config") / "agent.yaml"
 DEFAULT_RETEST_CONFIG_REL = Path("config") / "retest.wiki.json"
+DEFAULT_RETRIEVAL_CONFIG_REL = Path("results") / "wiki_retrieval_config.json"
 DEFAULT_FORMAL_PORT = 8122  # formal_server.py default; init uses a free port unless asked
 
 
@@ -416,7 +417,7 @@ def _normalize_retest_config(path: Path, root: Path) -> dict[str, Any]:
     return cfg
 
 
-def _service_env(root: Path) -> dict[str, str]:
+def _service_env(root: Path, config: dict[str, Any] | None = None) -> dict[str, str]:
     """Child environment for the A entry: operator env + A .env, no dev PYTHONPATH."""
     env = dict(os.environ)
     for key in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP", "PYTHONUSERBASE",
@@ -440,6 +441,18 @@ def _service_env(root: Path) -> dict[str, str]:
     # developer PYTHONPATH that happened to be set in the caller.
     env["PYTHONPATH"] = str(root.resolve() / "src")
     env["PYTHONUTF8"] = "1"
+    if config:
+        retrieval = config.get("retrieval_config")
+        if retrieval:
+            env["OPENKB_RETRIEVAL_CONFIG"] = str((Path(str(config.get("runtime") or root)) / str(retrieval)).resolve())
+    # Outbound LLM calls in the live diagnosis may only carry desensitized
+    # metric statistics / evidence identifiers, never raw question or document
+    # bodies.  The probe summary renderer honours this flag.
+    env["OPENKB_EVAL_OUTBOUND_EVIDENCE_ONLY"] = "1"
+    if config:
+        env["OPENKB_EVAL_LLM_AUDIT_DIR"] = str(
+            (Path(str(config.get("runtime") or root)) / "llm_outbound").resolve()
+        )
     return env
 
 
@@ -456,16 +469,82 @@ def _initial_calibration() -> dict[str, Any]:
     }
 
 
-def _initialize_empty_formal(root: Path, db_path: Path) -> None:
-    """Create the schema only: normal init never seeds events, proposals or evidence."""
+def _default_retrieval_state() -> dict[str, Any]:
+    return {
+        "multi_hop_mode": "single_shot",
+        "per_doc_dedup": False,
+        "query_decomposition": False,
+        "rerank_enabled": False,
+        "retrieve_top_k": 5,
+    }
+
+
+def _materialize_retrieval_target(runtime: Path, root: Path) -> Path:
+    """Copy/initialize an isolated retrieval target inside the runtime."""
+    target = runtime / "targets" / "wiki_retrieval_config.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = root / DEFAULT_RETRIEVAL_CONFIG_REL
+    if source.is_file() and not target.exists():
+        try:
+            state = _read_json(source)
+            if not isinstance(state, dict):
+                state = _default_retrieval_state()
+        except Exception:
+            state = _default_retrieval_state()
+    else:
+        state = _read_json(target) if target.is_file() else _default_retrieval_state()
+    target.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return target
+
+
+def _materialize_retest_config(
+    source: Path, runtime: Path, root: Path, retrieval_target: Path,
+) -> tuple[Path, dict[str, Any]]:
+    """Write a runtime-local retest config bound to the runtime target."""
+    cfg = _read_json(source)
+    if not isinstance(cfg, dict):
+        raise ReleaseError("RETEST_CONFIG_INVALID: 必须是 JSON 对象")
+    kind = str(cfg.get("kind") or "http").strip()
+    if kind == "http":
+        current = cfg.get("current_version")
+        if isinstance(current, dict) and current.get("kind") == "retrieval_config":
+            current = dict(current)
+            current["path"] = str(retrieval_target.resolve())
+            cfg["current_version"] = current
+    elif kind == "report_store_runner":
+        cfg["retests_dir"] = str((runtime / "retests").resolve())
+        current = cfg.get("current_version")
+        if isinstance(current, dict) and current.get("kind") == "retrieval_config":
+            current = dict(current)
+            current["path"] = str(retrieval_target.resolve())
+            cfg["current_version"] = current
+        for key in ("baseline_store", "qa_path", "adapter_config", "dependency_root", "runner_script"):
+            raw = cfg.get(key)
+            if isinstance(raw, str) and raw.strip():
+                p = Path(raw)
+                cfg[key] = str((p if p.is_absolute() else root / p).resolve())
+    else:
+        raise ReleaseError(f"RETEST_KIND_UNSUPPORTED: {kind}")
+    destination = runtime / "retest_config.json"
+    destination.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return destination, cfg
+
+
+def _initialize_empty_formal(
+    root: Path, db_path: Path, *, config_path: Path | None = None,
+) -> None:
+    """Create schema + catalog only: never seed events, proposals or evidence."""
     _a_src(root)
     from openkb_eval.evolve.handoff_run_store import DEFAULT_DDL
+    from openkb_eval.evolve.formal_assembly import ensure_runtime_catalog
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
     try:
         with conn:
             conn.executescript(DEFAULT_DDL.read_text(encoding="utf-8"))
+            conn.row_factory = sqlite3.Row
+            ensure_runtime_catalog(conn, root=root, config_path=config_path)
     finally:
         conn.close()
 
@@ -496,6 +575,8 @@ def cmd_init(
     agent_config: str | Path | None = None,
     retest_config: str | Path | None = None, no_retest_config: bool = False,
     judge_consumer_url: str | None = None,
+    shared_path: str | Path | None = None, shared_run: str | None = None,
+    max_rounds: int | None = None,
     fresh: bool = False, dry_run: bool = False,
 ) -> int:
     root = Path(root).resolve()
@@ -541,6 +622,9 @@ def cmd_init(
         "agent_config": agent_path.relative_to(root).as_posix(),
         "target_id": settings["target_id"],
         "retest_config": str(retest_path) if retest_path else None,
+        "shared_path": str(Path(shared_path).resolve()) if shared_path else None,
+        "shared_run": shared_run or None,
+        "max_rounds": int(max_rounds) if max_rounds is not None else None,
         "judge_consumer_url": judge_consumer_url or None,
         "acceptance_mode": acceptance_mode,
         "seeds_business_fixture": False,
@@ -560,9 +644,15 @@ def cmd_init(
     accounts = _new_accounts()
     _write_json(runtime / "accounts.json", accounts)
     _write_json(runtime / "calibration.json", _initial_calibration())
+    retrieval_target = _materialize_retrieval_target(runtime, root)
+    runtime_retest: Path | None = None
+    if retest_path is not None:
+        runtime_retest, _ = _materialize_retest_config(
+            retest_path, runtime, root, retrieval_target,
+        )
     db_name = "formal.sqlite"
     db_path = runtime / db_name
-    _initialize_empty_formal(root, db_path)
+    _initialize_empty_formal(root, db_path, config_path=agent_path)
     evidence_dir = runtime / (db_name + ".evidence")
     evidence_dir.mkdir(parents=True, exist_ok=True)
     counts = _count_rows(
@@ -583,9 +673,13 @@ def cmd_init(
         "db": db_name,
         "accounts": "accounts.json",
         "calibration": "calibration.json",
-        "retest_config": str(retest_path) if retest_path else None,
+        "retrieval_config": "targets/wiki_retrieval_config.json",
+        "retest_config": runtime_retest.name if runtime_retest else None,
         "agent_config": agent_path.relative_to(root).as_posix(),
         "target_id": settings["target_id"],
+        "shared_path": str(Path(shared_path).resolve()) if shared_path else None,
+        "shared_run": shared_run or None,
+        "max_rounds": int(max_rounds) if max_rounds is not None else None,
         "judge_consumer_url": judge_consumer_url or None,
         "session_ttl_seconds": 8 * 3600,
         "entrypoints": {
@@ -619,6 +713,7 @@ def cmd_init(
         "business_counts": counts,
         "agent_config": config["agent_config"],
         "target_id": config["target_id"],
+        "retrieval_config": str(retrieval_target),
         "retest_config": config["retest_config"],
         "assets_ready": not missing_assets,
         "missing_assets": [item["key"] for item in missing_assets],
@@ -676,6 +771,9 @@ def _retest_config_abs(config: dict[str, Any]) -> Path | None:
 
 def _formal_command(root: Path, runtime: Path, config: dict[str, Any], profile: str) -> list[str]:
     agent_config = _agent_config_abs(root, config)
+    retrieval: Path | None = None
+    if config.get("retrieval_config"):
+        retrieval = runtime / str(config["retrieval_config"])
     command = [
         sys.executable, "-B", str(root / "formal_server.py"),
         "--db", str(runtime / str(config["db"])),
@@ -686,7 +784,18 @@ def _formal_command(root: Path, runtime: Path, config: dict[str, Any], profile: 
         "--port", str(config["formal_port"]),
         "--profile", profile,
         "--config", str(agent_config),
+        "--evidence-dir", str(runtime / (str(config["db"]) + ".evidence")),
     ]
+    if retrieval is not None and retrieval.is_file():
+        command += ["--retrieval-config", str(retrieval)]
+    if config.get("shared_path"):
+        command += ["--shared-path", str(config["shared_path"])]
+    if config.get("shared_run"):
+        command += ["--shared-run", str(config["shared_run"])]
+    if config.get("rules_path"):
+        command += ["--rules-path", str(config["rules_path"])]
+    if config.get("max_rounds") is not None:
+        command += ["--max-rounds", str(config["max_rounds"])]
     retest = _retest_config_abs(config)
     if retest is not None:
         command += ["--retest-config", str(retest)]
@@ -717,6 +826,9 @@ def cmd_start(
         path = runtime / str(config.get(key) or "")
         if not path.is_file():
             raise ReleaseError(f"START_PRECONDITION_MISSING: {key} -> {path}")
+    retrieval = runtime / str(config.get("retrieval_config") or "targets/wiki_retrieval_config.json")
+    if not retrieval.is_file():
+        raise ReleaseError(f"START_PRECONDITION_MISSING: retrieval_config -> {retrieval}")
     evidence_dir = runtime / (str(config["db"]) + ".evidence")
     if not evidence_dir.is_dir():
         raise ReleaseError(f"START_PRECONDITION_MISSING: evidence directory -> {evidence_dir}")
@@ -735,6 +847,7 @@ def cmd_start(
         "command": command,
         "cwd": str(root),
         "agent_config": str(agent_config),
+        "retrieval_config": str(retrieval),
         "retest_config": str(retest) if retest else None,
         "assets_ready": not missing_assets,
         "missing_assets": [item["key"] for item in missing_assets],
@@ -759,7 +872,7 @@ def cmd_start(
     pids = _read_pids(runtime)
     logs = runtime / "logs"
     logs.mkdir(exist_ok=True)
-    env_base = _service_env(root)
+    env_base = _service_env(root, config)
     started: dict[str, Any] = {}
     formal_process: subprocess.Popen | None = None
     existing = pids.get("formal") if isinstance(pids.get("formal"), dict) else None
@@ -1073,8 +1186,6 @@ def _backup_locked(root: Path, runtime: Path, config: dict[str, Any], output: Pa
             raise ValueError(
                 "BACKUP_REQUIRED_COMPONENT_MISSING: formal database, calibration or evidence directory"
             )
-        if _formal_requires_operations(formal) and not operations.is_file():
-            raise ValueError("BACKUP_REQUIRED_COMPONENT_MISSING: active operations ledger")
         archival = _formal_has_recovery_archive(formal)
         retest_path = _retest_config_abs(config)
         retest_cfg: dict[str, Any] | None = None
@@ -1109,6 +1220,36 @@ def _backup_locked(root: Path, runtime: Path, config: dict[str, Any], output: Pa
             if arc not in components[component]:
                 components[component].append(arc)
 
+        # Runtime-owned controlled targets (retrieval config etc.) are part of
+        # the consistent recovery point when they live inside the runtime.  A
+        # legacy external repository target stays outside and is reported as
+        # such by the restore receipt.
+        target_candidates: list[Path] = []
+        raw_retrieval = config.get("retrieval_config")
+        if raw_retrieval:
+            target_candidates.append(runtime / str(raw_retrieval))
+        if isinstance(retest_cfg, dict):
+            current_target = retest_cfg.get("current_version")
+            if isinstance(current_target, dict) and current_target.get("path"):
+                target_candidates.append(Path(str(current_target["path"])))
+        seen_targets: set[Path] = set()
+        for candidate in target_candidates:
+            resolved = candidate.resolve()
+            if resolved in seen_targets or not resolved.is_file():
+                continue
+            seen_targets.add(resolved)
+            if resolved.is_relative_to(runtime):
+                add(str(resolved.relative_to(runtime)), resolved, "target_and_operations")
+        operation_ledgers: list[Path] = []
+        for candidate in [operations] + [
+            Path(str(path) + ".operations.sqlite3") for path in target_candidates
+        ]:
+            resolved = candidate.resolve()
+            if resolved not in operation_ledgers and resolved.is_file() and resolved.is_relative_to(runtime):
+                operation_ledgers.append(resolved)
+        if _formal_requires_operations(formal) and not operation_ledgers:
+            raise ValueError("BACKUP_REQUIRED_COMPONENT_MISSING: active operations ledger")
+
         for name, component in (
             ("config.json", "management_state"), ("accounts.json", "management_state"),
         ):
@@ -1121,8 +1262,8 @@ def _backup_locked(root: Path, runtime: Path, config: dict[str, Any], output: Pa
             add("recovery_manual_actions.json", audit_path, "management_state")
         add(db_name, formal, "formal_database", sqlite=True)
         add(str(calibration.relative_to(runtime)), calibration, "target_and_operations")
-        if operations.is_file():
-            add(str(operations.relative_to(runtime)), operations, "target_and_operations", sqlite=True)
+        for ledger in operation_ledgers:
+            add(str(ledger.relative_to(runtime)), ledger, "target_and_operations", sqlite=True)
         for path in sorted(evidence_dir.rglob("*")):
             if path.is_file() and not path.is_symlink():
                 add(str(path.relative_to(runtime)), path, "controlled_evidence")
@@ -1184,11 +1325,11 @@ def _backup_locked(root: Path, runtime: Path, config: dict[str, Any], output: Pa
             else:
                 shutil.copy2(sources[arc], target)
             files[arc] = {"sha256": sha256_file(target), "size": target.stat().st_size}
-        operations_arc = "runtime/" + str(operations.relative_to(runtime)).replace("\\", "/")
-        if operations_arc in files:
-            operation_rows = _validate_operation_database(stage / operations_arc)
-        else:
-            operation_rows = 0
+        operation_rows = sum(
+            _validate_operation_database(stage / "runtime" / str(ledger.relative_to(runtime)))
+            for ledger in operation_ledgers
+            if ("runtime/" + str(ledger.relative_to(runtime)).replace("\\", "/")) in files
+        )
         directories = ["runtime/" + str(evidence_dir.relative_to(runtime)).replace("\\", "/")]
         if (stage / "runtime/retests").is_dir():
             directories.append("runtime/retests")
@@ -1321,25 +1462,32 @@ def _restore_retest_config(
         return None
     cfg = _rewrite_json_paths(_read_json(source), old_runtime, str(final_runtime))
     kind = str(cfg.get("kind") or "http").strip()
+    # Files are still in the staging directory while this receipt is built;
+    # paths written into the restored config must point at the final location
+    # to which the staged tree will be atomically renamed.
+    staged_assets = staged_runtime / "recovery_assets"
     assets = final_runtime / "recovery_assets"
-    info: dict[str, Any] = {"kind": kind, "config": str(source)}
+    info: dict[str, Any] = {
+        "kind": kind,
+        "config": str(final_runtime / "recovery_assets" / "retest_config.json"),
+    }
     if kind == "report_store_runner":
-        baseline = assets / "baseline_report_store.db"
-        qa = assets / "qa.jsonl"
-        if not baseline.is_file() or not qa.is_file():
+        baseline_src = staged_assets / "baseline_report_store.db"
+        qa_src = staged_assets / "qa.jsonl"
+        if not baseline_src.is_file() or not qa_src.is_file():
             raise ValueError(
                 "BACKUP_REQUIRED_COMPONENT_MISSING: self-contained retest baseline/QA assets"
             )
-        _sqlite_integrity(baseline)
-        cfg["baseline_store"] = str(baseline)
-        cfg["qa_path"] = str(qa)
+        _sqlite_integrity(baseline_src)
+        cfg["baseline_store"] = str(assets / "baseline_report_store.db")
+        cfg["qa_path"] = str(assets / "qa.jsonl")
         cfg["dependency_root"] = str(root.resolve())
         cfg["runner_script"] = str((root.resolve() / "scripts" / "metrics_run_adapter.py").resolve())
         if cfg.get("adapter_config"):
-            adapter = assets / "adapter.json"
-            if not adapter.is_file():
+            adapter_src = staged_assets / "adapter.json"
+            if not adapter_src.is_file():
                 raise ValueError("BACKUP_REQUIRED_COMPONENT_MISSING: self-contained retest adapter config")
-            cfg["adapter_config"] = str(adapter)
+            cfg["adapter_config"] = str(assets / "adapter.json")
         cfg["retests_dir"] = str(final_runtime / "retests")
         if "python_executable" in cfg:
             cfg["python_executable"] = sys.executable
@@ -1356,11 +1504,22 @@ def _restore_retest_config(
         target = None
         if isinstance(current, dict) and current.get("kind") == "retrieval_config":
             target = Path(str(current.get("path") or ""))
+            if target.is_relative_to(final_runtime) and not target.is_file():
+                raise ValueError(
+                    "BACKUP_REQUIRED_COMPONENT_MISSING: runtime retrieval target was not restored"
+                )
+        restored_from_backup = bool(
+            target is not None and target.is_relative_to(final_runtime) and target.is_file()
+        )
         info["external_target"] = {
             "path": str(target) if target is not None else None,
-            "restored_from_backup": False,
+            "restored_from_backup": restored_from_backup,
             "present_now": bool(target.is_file()) if target is not None else None,
-            "note": "A 仓库级检索配置属于仓库状态，不在 runtime 备份中搬移；恢复仅重定位到当前 A 根。",
+            "note": (
+                "运行目录内的检索配置已随一致性备份保存并校验还原。"
+                if restored_from_backup else
+                "旧版配置指向仓库级检索目标，该目标不在本 runtime 备份中；恢复仅重定位路径并在回执中标明。"
+            ),
         }
     _write_json(source, cfg)
     return info
@@ -1781,6 +1940,12 @@ def cmd_doctor(root: Path, runtime: Path | None) -> int:
                 "db_exists": (runtime / str(cfg.get("db") or "")).is_file(),
                 "accounts_exists": (runtime / str(cfg.get("accounts") or "")).is_file(),
                 "calibration_exists": (runtime / str(cfg.get("calibration") or "")).is_file(),
+                "retrieval_target_exists": (
+                    runtime / str(cfg.get("retrieval_config") or "targets/wiki_retrieval_config.json")
+                ).is_file(),
+                "retest_config_exists": bool(
+                    _retest_config_abs(cfg) and _retest_config_abs(cfg).is_file()
+                ),
             }
         except Exception as exc:
             runtime_summary = {"initialized": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -1829,6 +1994,39 @@ def cmd_doctor(root: Path, runtime: Path | None) -> int:
     return 0 if (not missing and clean_imports_ok and confinement_ok) else 1
 
 
+def cmd_baseline_check(root: Path, runtime: Path | None) -> int:
+    """Qualify the configured retest baseline and write an audit receipt."""
+    root = Path(root).resolve()
+    runtime = Path(runtime or _runtime_path(root, None)).resolve()
+    config = _load_config(runtime)
+    retest = _retest_config_abs(config)
+    if retest is None or not retest.is_file():
+        print(json.dumps({
+            "status": "NO_RETEST_CONFIG", "runtime": str(runtime),
+            "error": "runtime 未配置恢复复测基线；无法证明正式复测/归档资格",
+        }, ensure_ascii=False, indent=2))
+        return 2
+    _a_src(root)
+    from openkb_eval.evolve.baseline_precheck import qualify_configured_baseline
+
+    audit = runtime / "baseline_qualification.json"
+    report = qualify_configured_baseline(retest, audit_path=audit)
+    print(json.dumps({
+        "status": "QUALIFIED" if report.get("qualified") else "BASELINE_NOT_QUALIFIED",
+        "qualified": bool(report.get("qualified")),
+        "runtime": str(runtime),
+        "retest_config": str(retest),
+        "kind": report.get("kind"),
+        "selected": report.get("selected"),
+        "reportability": report.get("reportability"),
+        "lamp_eligibility": report.get("lamp_eligibility"),
+        "reasons": report.get("reasons") or [],
+        "unresolved_contracts": report.get("unresolved_contracts") or [],
+        "audit": str(audit),
+    }, ensure_ascii=False, indent=2))
+    return 0 if report.get("qualified") else 1
+
+
 # ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
@@ -1862,6 +2060,12 @@ def _build_parser() -> argparse.ArgumentParser:
                         help="不装配恢复复测（撤销后如实 NOT_CONFIGURED）")
     p_init.add_argument("--judge-consumer-url", default=None,
                         help="formal profile 的裁判校准消费端 URL（仅记录，不探测）")
+    p_init.add_argument("--shared-path", type=Path, default=None,
+                        help="真实共享输入库路径（覆盖 agent 配置并由 formal_server 显式绑定）")
+    p_init.add_argument("--shared-run", default=None,
+                        help="真实共享输入锚点 RUN 编号（覆盖 agent 配置 history.run_code）")
+    p_init.add_argument("--max-rounds", type=int, default=None,
+                        help="真实五阶段最大补查轮次（默认 3）")
     p_init.add_argument("--fresh", action="store_true", help="显式清空已有本层 runtime 后重建")
     p_init.add_argument("--dry-run", action="store_true", help="只校验布局并打印初始化计划，不写文件")
 
@@ -1905,8 +2109,11 @@ def _build_parser() -> argparse.ArgumentParser:
     p_doc = sub.add_parser("doctor", help="检查 A 统一布局、venv/解释器、模块来源与资产")
     p_doc.add_argument("--runtime", type=Path, default=None)
 
+    p_base = sub.add_parser("baseline-check", help="校验 runtime 配置的正式复测基线并留痕")
+    p_base.add_argument("--runtime", type=Path, default=None)
+
     # Wrappers may pass --root after the subcommand; accept both placements.
-    for child in (p_init, p_start, p_stop, p_health, p_backup, p_restore, p_repair, p_acc, p_doc):
+    for child in (p_init, p_start, p_stop, p_health, p_backup, p_restore, p_repair, p_acc, p_doc, p_base):
         child.add_argument("--root", type=Path, default=argparse.SUPPRESS)
     return parser
 
@@ -1924,6 +2131,7 @@ def main(argv: list[str] | None = None) -> int:
                 acceptance_mode=args.acceptance_mode, agent_config=args.agent_config,
                 retest_config=args.retest_config, no_retest_config=args.no_retest_config,
                 judge_consumer_url=args.judge_consumer_url, fresh=args.fresh, dry_run=args.dry_run,
+                shared_path=args.shared_path, shared_run=args.shared_run, max_rounds=args.max_rounds,
             )
         if args.command == "start":
             return cmd_start(root, runtime_path, profile=args.profile, dry_run=args.dry_run)
@@ -1945,6 +2153,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_init_accounts(runtime_path, args.force)
         if args.command == "doctor":
             return cmd_doctor(root, runtime_path)
+        if args.command == "baseline-check":
+            return cmd_baseline_check(root, runtime_path)
         return 2
     except (ReleaseError, FileNotFoundError, ValueError, OSError) as exc:
         print(json.dumps({

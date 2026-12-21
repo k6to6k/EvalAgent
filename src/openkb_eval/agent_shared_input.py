@@ -209,25 +209,37 @@ def _insert_dataset(
     return int(new_id)
 
 
-def _corpus_fingerprint(payload: Mapping[str, Any]) -> str | None:
+def _corpus_fingerprint(payload: Mapping[str, Any], *, root: Path | None = None) -> str | None:
     evidence = payload.get("evidence")
-    if not isinstance(evidence, list):
-        return None
-    for entry in evidence:
-        if not isinstance(entry, Mapping):
-            continue
-        metadata = entry.get("metadata")
-        if not isinstance(metadata, Mapping):
-            continue
-        response = metadata.get("response")
-        if not isinstance(response, Mapping):
-            continue
-        stats = response.get("corpus_stats")
-        if not isinstance(stats, Mapping):
-            continue
-        value = stats.get("versionHash")
-        if isinstance(value, str) and value.strip():
-            return value
+    if isinstance(evidence, list):
+        for entry in evidence:
+            if not isinstance(entry, Mapping):
+                continue
+            metadata = entry.get("metadata")
+            if not isinstance(metadata, Mapping):
+                continue
+            response = metadata.get("response")
+            if not isinstance(response, Mapping):
+                continue
+            stats = response.get("corpus_stats")
+            if not isinstance(stats, Mapping):
+                continue
+            value = stats.get("versionHash")
+            if isinstance(value, str) and value.strip():
+                return value
+    # Some formal runners persist only per-question probe evidence and not the
+    # audit response.  The shared input DB still needs a verifiable corpus
+    # binding, so derive it from the actual local corpus file (never fabricate).
+    if root is not None:
+        scope = payload.get("scope") if isinstance(payload.get("scope"), Mapping) else {}
+        target = str(scope.get("tested_system") or "").strip()
+        candidates = []
+        if target:
+            candidates.append(Path(root) / "kb" / target / "chunks.jsonl")
+        candidates.extend(sorted((Path(root) / "kb").glob("*/chunks.jsonl")))
+        for candidate in candidates:
+            if candidate.is_file():
+                return _sha256(candidate)
     return None
 
 
@@ -423,7 +435,7 @@ def _insert_run(
             )
             datasets_added += 1
 
-    corpus_fp = _corpus_fingerprint(batch)
+    corpus_fp = _corpus_fingerprint(batch, root=root)
     evidence_added = _insert_evidence(db, payload=batch, run_id=run_id, now=now)
     by_metric: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for result in results:

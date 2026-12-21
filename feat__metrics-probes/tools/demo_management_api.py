@@ -470,7 +470,7 @@ class DemoTasks:
             if result.status in {"failed", "partial"}:
                 error = {"code": "EVALUATION_FAILED", "message": "有指标或样本执行失败"}
         except Exception:
-            logging.error("Evaluation task failed: %s", task.plan.scope.task_id)
+            logging.exception("Evaluation task failed: %s", task.plan.scope.task_id)
             error = {"code": "EVALUATION_FAILED", "message": "评测执行失败"}
         report = None
         report_reason = None

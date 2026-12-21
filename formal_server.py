@@ -44,7 +44,21 @@ from openkb_eval.evolve.risk_policy import (  # noqa: E402
     evaluate as evaluate_risk,
 )
 from openkb_eval.evolve.management.common import ApiError, require_object, success  # noqa: E402
-from openkb_eval.evolve.formal_assembly import inspect_formal_capabilities  # noqa: E402
+from openkb_eval.evolve.baseline_qualification import (  # noqa: E402
+    BaselineExpectation,
+    qualify_report_store_baseline,
+)
+from openkb_eval.evolve.baseline_precheck import (  # noqa: E402
+    preimplementation_baseline_lock,
+    qualify_configured_baseline,
+)
+from openkb_eval.evolve.formal_assembly import (  # noqa: E402
+    build_formal_router,
+    build_live_runner,
+    ensure_runtime_catalog,
+    inspect_formal_capabilities,
+    resolve_runtime_binding,
+)
 from openkb_eval.evolve.runtime_gate import RuntimeGateTimeout, mutation_gate  # noqa: E402
 from openkb_eval.evolve.proposal_capability import assess_proposal_capability  # noqa: E402
 
@@ -192,6 +206,69 @@ class FormalManagementService(ManagementService):
             self._connection, loop_id=draft[0], evidence_codes_json=draft[1], submission=source,
         )
 
+    def _record_baseline_precheck(self, code: str, report: dict[str, Any]) -> None:
+        """Persist the pre-implementation baseline lock/qualification audit."""
+        self._connection.execute(
+            "CREATE TABLE IF NOT EXISTS handoff_baseline_precheck ("
+            "proposal_ref TEXT PRIMARY KEY, report_json TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        now = datetime.now(timezone.utc).isoformat()
+        self._connection.execute(
+            "INSERT INTO handoff_baseline_precheck(proposal_ref, report_json, created_at) "
+            "VALUES (?, ?, ?) ON CONFLICT(proposal_ref) DO UPDATE SET "
+            "report_json = excluded.report_json, created_at = excluded.created_at",
+            (code, json.dumps(report, ensure_ascii=False, sort_keys=True), now),
+        )
+        self._connection.commit()
+
+    def _get_baseline_precheck(self, code: str) -> dict[str, Any] | None:
+        table = self._connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='handoff_baseline_precheck'"
+        ).fetchone()
+        if table is None:
+            return None
+        row = self._connection.execute(
+            "SELECT report_json, created_at FROM handoff_baseline_precheck WHERE proposal_ref = ?",
+            (code,),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            report = json.loads(row[0])
+        except (TypeError, ValueError):
+            report = {"qualified": False, "reasons": ["BASELINE_AUDIT_CORRUPT"]}
+        return {"created_at": row[1], "report": report}
+
+    def _target_restore_readback(self, code: str, receipt: Any) -> dict[str, Any] | None:
+        """Read the actual controlled target after rollback and compare its digest."""
+        current_version = getattr(self._formal_router, "current_version", None)
+        if not callable(current_version):
+            return None
+        record = self._formal_store.get(code)
+        if record is None:
+            return None
+        source = record.submission
+        request = ImplementationRequest(
+            code, f"readback:{code}", "executor", source.target_id,
+            change_component(source.proposal.proposal_type), source.is_mock,
+        )
+        try:
+            observed = current_version(request)
+        except Exception as exc:  # noqa: BLE001 - readback failure must be visible
+            restored = receipt.get("after_version") if isinstance(receipt, dict) else getattr(receipt, "after_version", None)
+            return {
+                "available": True, "matches": False,
+                "restored_version": restored,
+                "observed_version": None,
+                "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+            }
+        restored = receipt.get("after_version") if isinstance(receipt, dict) else getattr(receipt, "after_version", None)
+        return {
+            "available": True, "matches": bool(observed == restored),
+            "restored_version": restored, "observed_version": observed,
+            "target_component": request.target_component,
+        }
+
     def _assert_approved_fact(self, code: str, record: Any) -> None:
         """Recheck persisted approval facts before backfill or execution."""
         row = self._connection.execute(
@@ -337,6 +414,20 @@ class FormalManagementService(ManagementService):
             )
             self._connection.commit()
             return
+
+        # Pre-implementation baseline qualification and verification-plan lock.
+        # This runs only on the first-write path, before any target write or
+        # implementation request is registered.  A trusted receipt already
+        # present is historical evidence and is handled above without re-locking.
+        precheck = getattr(self, "_preimplementation_baseline_precheck", None)
+        if callable(precheck) and receipt is None:
+            precheck(self, code, record)
+            # Freeze/plan events were committed; reload the proposal before
+            # continuing so the subsequent evidence/execution checks see it.
+            refreshed = self._formal_store.get(code)
+            if refreshed is None:
+                raise ProposalLifecycleError("PROPOSAL_NOT_FOUND", "基线锁定后无法回读原提案")
+            record = refreshed
 
         # No trusted receipt exists.  Preserve any pre-write unfinished intent,
         # then revalidate evidence before allowing the executor's own
@@ -548,6 +639,29 @@ class FormalManagementService(ManagementService):
                         for event in reversed(record.later_events)
                         if event.event_type == "ROLLBACK" and event.detail
                     ), None) or recovery.get("rollback_ref")
+                    prior_receipt = next((
+                        (event.detail or {}).get("receipt")
+                        for event in reversed(record.later_events)
+                        if event.event_type == "ROLLBACK" and event.detail
+                        and isinstance((event.detail or {}).get("receipt"), dict)
+                    ), None)
+                    readback = (
+                        self._target_restore_readback(identifier, prior_receipt)
+                        if prior_receipt is not None else None
+                    )
+                    if readback is not None and readback.get("matches") is False:
+                        incident = self._record_recovery_issue(
+                            identifier,
+                            f"撤销历史已成功，但当前目标读数与恢复版本不一致：{readback}",
+                            "ROLLBACK_REPLAY_TARGET_DRIFT", request_id=f"revoke:{identifier}",
+                            state="ROLLED_BACK_TARGET_DRIFT",
+                            allowed_actions=["inspect_runtime_issue", "restore_trusted_snapshot"],
+                        )
+                        raise ApiError(
+                            3001, "撤销重放未确认当前目标仍为恢复版本", data={
+                                "target_restore": readback, "incident": incident,
+                            }, http_status=409,
+                        )
                     self._reopen_event(identifier)
                     self._connection.commit()
                     return success({
@@ -559,6 +673,7 @@ class FormalManagementService(ManagementService):
                         "retest_error": None,
                         "retest_error_code": None,
                         "retest_retryable": False,
+                        "target_restore": readback,
                     }, message="撤销已完成（重放，原归档不变）", meta=meta)
             request_id = f"revoke:{identifier}"
             history = _rollback_events(record, request_id)
@@ -611,6 +726,27 @@ class FormalManagementService(ManagementService):
             current = self._formal_store.get(identifier)
             if current is None or current.rollback_status.value not in ("SUCCEEDED", "ROLLED_BACK"):
                 raise ApiError(3001, "撤销未成功，请核验目标后重试", http_status=409)
+            latest_receipt = (
+                (history[-1].detail or {}).get("receipt")
+                if history and history[-1].detail else None
+            )
+            readback = (
+                self._target_restore_readback(identifier, latest_receipt)
+                if latest_receipt is not None else None
+            )
+            if readback is not None and readback.get("matches") is False:
+                incident = self._record_recovery_issue(
+                    identifier,
+                    f"撤销回执已登记，但目标恢复读数不一致：{readback}",
+                    "ROLLBACK_RESTORE_READBACK_MISMATCH", request_id=request_id,
+                    state="ROLLBACK_TARGET_READBACK_MISMATCH",
+                    allowed_actions=["inspect_runtime_issue", "restore_trusted_snapshot"],
+                )
+                raise ApiError(
+                    3001, "撤销未确认目标恢复读数，不进入复测", data={
+                        "target_restore": readback, "incident": incident,
+                    }, http_status=409,
+                )
             # A previously closed event must return to observation when its
             # confirmed change is actually rolled back.  The base management
             # service does this for its revoke paths; the formal service must
@@ -679,7 +815,8 @@ class FormalManagementService(ManagementService):
                             "replayed": replayed, "retest_state": retest_state,
                             "retest": retest_result, "retest_error": retest_error,
                             "retest_error_code": retest_error_code,
-                            "retest_retryable": retest_retryable},
+                            "retest_retryable": retest_retryable,
+                            "target_restore": readback},
                            message="撤销已完成（重放）" if replayed else "已执行真实撤销并登记回执",
                            meta=meta)
 
@@ -762,12 +899,108 @@ class FormalManagementService(ManagementService):
             }, message="复测已归档" if result.get("status") == "ROLLED_BACK_ARCHIVED" else "复测已派发",
                meta=meta)
 
+    def _retest_progress(self, record: Any, recovery: dict[str, Any] | None) -> dict[str, Any]:
+        """Derive an explicit retest state from durable events/archive only."""
+        if recovery is not None:
+            return {
+                "state": "ARCHIVED", "retryable": False,
+                "task_id": recovery.get("task_id"), "cycle_id": recovery.get("cycle_id"),
+                "archive": recovery, "issues": [], "request_id": recovery.get("rollback_ref"),
+                "note": "恢复归档不可等同于收益确认",
+            }
+        rollback = next((
+            event for event in reversed(record.later_events)
+            if event.event_type == "ROLLBACK" and event.detail
+            and event.detail.get("rollback_status") in ("SUCCEEDED", "ROLLED_BACK")
+        ), None)
+        if rollback is None:
+            return {"state": "NOT_REQUIRED", "retryable": False, "issues": [], "note": "尚未成功撤销"}
+        verification_events = [
+            event for event in record.later_events
+            if event.event_type == "VERIFICATION" and event.detail
+            and str(event.detail.get("cycle_id") or "").startswith("rollback:")
+        ]
+        request_event = next((
+            event for event in verification_events
+            if event.detail.get("phase") == "REQUEST"
+        ), None)
+        task_event = next((
+            event for event in reversed(verification_events)
+            if event.detail.get("phase") == "TASK"
+        ), None)
+        observation = next((
+            event for event in reversed(verification_events)
+            if event.detail.get("phase") == "OBSERVATION"
+        ), None)
+        pending_issues = {"RESULT_PENDING", "SUBMISSION_UNKNOWN", "RESULT_QUERY_UNKNOWN"}
+        if observation is not None:
+            detail = observation.detail or {}
+            issues = [str(item) for item in (detail.get("issues") or [])]
+            batch = detail.get("batch")
+            terminal = bool(
+                isinstance(batch, dict) and issues
+            ) or bool(
+                batch is None and any(issue not in pending_issues for issue in issues)
+            )
+            if terminal:
+                return {
+                    "state": "BLOCKED", "retryable": False,
+                    "task_id": (batch or {}).get("task_id") or detail.get("task_id"),
+                    "cycle_id": detail.get("cycle_id"), "issues": issues,
+                    "request_id": (request_event.detail if request_event else {}).get("request_id"),
+                    "note": "终态不可比，未归档；同一不可恢复结果不再重复提交",
+                    "error_code": "RETEST_OBSERVATION_NOT_COMPARABLE",
+                }
+            if not issues and isinstance(batch, dict):
+                return {
+                    "state": "OBSERVED", "retryable": False,
+                    "task_id": batch.get("task_id"), "cycle_id": detail.get("cycle_id"),
+                    "issues": [], "batch_id": batch.get("batch_id"),
+                    "request_id": (request_event.detail if request_event else {}).get("request_id"),
+                    "note": "已观测但尚未形成归档",
+                }
+            return {
+                "state": "PENDING", "retryable": True,
+                "task_id": (batch or {}).get("task_id") or (task_event.detail if task_event else {}).get("task_id"),
+                "cycle_id": detail.get("cycle_id"), "issues": issues,
+                "request_id": (request_event.detail if request_event else {}).get("request_id"),
+            }
+        if task_event is not None:
+            return {
+                "state": "PENDING", "retryable": True,
+                "task_id": (task_event.detail or {}).get("task_id"),
+                "cycle_id": (task_event.detail or {}).get("cycle_id"), "issues": [],
+                "request_id": (request_event.detail if request_event else {}).get("request_id"),
+            }
+        if request_event is not None:
+            return {
+                "state": "PENDING", "retryable": True, "task_id": None,
+                "cycle_id": (request_event.detail or {}).get("cycle_id"), "issues": [],
+                "request_id": (request_event.detail or {}).get("request_id"),
+            }
+        return {
+            "state": "NOT_CONFIGURED" if self._retest_coordinator is None else "PENDING",
+            "retryable": self._retest_coordinator is not None, "issues": [],
+            "note": "尚无复测请求",
+        }
+
     def get_change_request(self, identifier: str, meta: Any) -> Any:
         response = super().get_change_request(identifier, meta)
         data = response.body.get("data")
         record = self._formal_store.get(identifier)
         if isinstance(data, dict) and record is not None:
             data["rollback_recovery"] = self._formal_store.get_rollback_recovery(identifier)
+            retest_progress = self._retest_progress(record, data["rollback_recovery"])
+            data["retest_state"] = retest_progress["state"]
+            data["retest"] = retest_progress
+            data["retest_error"] = retest_progress.get("note") if retest_progress["state"] == "BLOCKED" else None
+            data["retest_error_code"] = retest_progress.get("error_code")
+            data["retest_retryable"] = retest_progress.get("retryable", False)
+            data["baseline_precheck"] = self._get_baseline_precheck(identifier)
+            history_reader = getattr(self._formal_store, "get_approval_floor_history", None)
+            audit_reader = getattr(self._formal_store, "get_risk_audit", None)
+            data["approval_floor_history"] = history_reader(identifier) if callable(history_reader) else []
+            data["risk_audit"] = audit_reader(identifier) if callable(audit_reader) else None
             capability = assess_proposal_capability(self._formal_router, record.submission)
             data["execution_capability"] = capability
             # Project the *effective* requirement, not only the frozen/DB
@@ -979,12 +1212,21 @@ def main() -> None:
     parser.add_argument("--accounts", required=True, type=Path, help="JSON accounts file (service-side secret)")
     parser.add_argument("--calibration", type=Path, default=None, help="judge calibration JSON target")
     parser.add_argument("--redteam-dir", type=Path, default=None, help="SEC-D cases directory target")
-    parser.add_argument("--target-id", default="hnu_grad")
+    parser.add_argument("--target-id", default=None, help="被测目标；默认取 agent 配置 services.target")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8122)
     parser.add_argument("--profile", choices=("isolated", "formal"), default="isolated",
                         help="isolated keeps prior local acceptance; formal requires all live capabilities")
-    parser.add_argument("--config", type=Path, default=None, help="agent.yaml path for formal profile/capabilities")
+    parser.add_argument("--config", type=Path, default=None,
+                        help="agent.yaml 路径（默认 data/wiki_e2e/agent.wiki.yaml）")
+    parser.add_argument("--retrieval-config", type=Path, default=None,
+                        help="检索配置受控目标（默认 OPENKB_RETRIEVAL_CONFIG 或 results/wiki_retrieval_config.json）")
+    parser.add_argument("--shared-path", type=Path, default=None, help="共享输入库；默认取 config/history 或 data/wiki_e2e/shared_v13.sqlite3")
+    parser.add_argument("--shared-run", default=None, help="共享输入锚点 RUN；默认取 config/history 或内置默认锚点")
+    parser.add_argument("--rules-path", type=Path, default=None, help="规则文件；默认取 agent 配置 perception.rules_path")
+    parser.add_argument("--max-rounds", type=int, default=3, help="真实五阶段最大补查轮次")
+    parser.add_argument("--evidence-dir", type=Path, default=None,
+                        help="受控证据/运行期 incident 目录；默认 <db>.evidence")
     parser.add_argument("--judge-consumer-url", default=None, help="calibration consumer service base URL")
     parser.add_argument("--retest-config", type=Path, default=None,
                         help="覆盖默认 config/retest.wiki.json 的真实恢复复测配置（无密钥）")
@@ -1001,11 +1243,62 @@ def main() -> None:
     if (args.calibration is None) == (args.redteam_dir is None):
         raise SystemExit("exactly one of --calibration or --redteam-dir is required")
     accounts, roster = load_accounts(args.accounts)
-    capabilities = inspect_formal_capabilities(
-        config_path=args.config, handoff_db=args.db, accounts=accounts,
-        approvers=tuple(roster.approvers), calibration_path=args.calibration,
-        judge_consumer_url=args.judge_consumer_url,
+    config_path = (args.config or (ROOT / "data" / "wiki_e2e" / "agent.wiki.yaml")).resolve()
+    evidence_dir = (args.evidence_dir or (args.db.parent / (args.db.name + ".evidence"))).resolve()
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    if not config_path.is_file():
+        capability_report = inspect_formal_capabilities(
+            config_path=None, handoff_db=args.db, accounts=accounts,
+            approvers=tuple(roster.approvers), calibration_path=args.calibration,
+            judge_consumer_url=args.judge_consumer_url,
+        )
+        if args.print_capabilities:
+            print(json.dumps(capability_report, ensure_ascii=False, indent=2))
+        else:
+            print(f"FORMAL_CAPABILITIES_NOT_READY: agent config not found: {config_path}", file=sys.stderr)
+        raise SystemExit(2 if not args.print_capabilities else 1)
+
+    binding = resolve_runtime_binding(
+        config_path, root=ROOT, target_id=args.target_id,
+        retrieval_config_path=args.retrieval_config, shared_path=args.shared_path,
+        shared_run=args.shared_run, rules_path=args.rules_path, max_rounds=args.max_rounds,
     )
+    runner = build_live_runner(binding)
+    router = build_formal_router(
+        binding, calibration_path=args.calibration, redteam_dir=args.redteam_dir,
+    )
+    executor_names = tuple(sorted(router._executors))
+
+    retest_path: Path | None = None
+    if not args.no_retest:
+        retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")
+        if args.retest_config is not None and not retest_path.is_file():
+            raise SystemExit(f"retest config not found: {retest_path}")
+        if not retest_path.is_file():
+            retest_path = None
+
+    def _capabilities(*, write_audit: bool = False) -> dict[str, Any]:
+        baseline_report: dict[str, Any] | None = None
+        if retest_path is not None:
+            audit_path = (
+                evidence_dir / "baseline-prechecks" / "capability-precheck.json"
+                if write_audit else None
+            )
+            baseline_report = qualify_configured_baseline(retest_path, audit_path=audit_path)
+        return inspect_formal_capabilities(
+            config_path=config_path, handoff_db=args.db, accounts=accounts,
+            approvers=tuple(roster.approvers), calibration_path=args.calibration,
+            judge_consumer_url=args.judge_consumer_url,
+            target_id=str(binding["target_id"]),
+            retrieval_config_path=str(binding["retrieval_config_path"]),
+            shared_path=str(binding["shared_path"]), shared_run=str(binding["shared_run"]),
+            rules_path=str(binding["rules_path"]), max_rounds=int(binding["max_rounds"]),
+            runner=runner, executor_names=executor_names, async_diagnostics=True,
+            retest_config_path=str(retest_path) if retest_path else None,
+            baseline_report=baseline_report,
+        )
+
+    capabilities = _capabilities(write_audit=False)
     if args.print_capabilities:
         print(json.dumps(capabilities, ensure_ascii=False, indent=2))
         if args.profile == "formal" and not capabilities["ready"]:
@@ -1014,23 +1307,24 @@ def main() -> None:
     if args.profile == "formal" and not capabilities["ready"]:
         print("FORMAL_CAPABILITIES_NOT_READY: " + ", ".join(capabilities["missing"]), file=sys.stderr)
         raise SystemExit(2)
-    router = build_change_executor_router(
-        target_id=args.target_id,
-        calibration_path=args.calibration,
-        redteam_dir=args.redteam_dir,
+
+    service = FormalManagementService(
+        args.db, roster=roster, router=router, evidence_dir=evidence_dir,
+        runner=runner, async_diagnostics=True,
     )
-    service = FormalManagementService(args.db, roster=roster, router=router, evidence_dir=args.db.parent / (args.db.name + ".evidence"))
-    retest_path: Path | None = None
-    if not args.no_retest:
-        retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")
-        if args.retest_config is not None and not retest_path.is_file():
-            raise SystemExit(f"retest config not found: {retest_path}")
-        if not retest_path.is_file():
-            retest_path = None
+    ensure_runtime_catalog(service.connection, root=ROOT, config_path=config_path)
     if retest_path is not None:
         service._retest_coordinator = build_retest_coordinator(
             service._formal_store, retest_path,
         )
+    if args.profile == "formal" and retest_path is not None:
+        def _lock_baseline(current_service: Any, code: str, record: Any) -> Any:
+            return preimplementation_baseline_lock(
+                current_service, code, record,
+                config_path=retest_path, evidence_dir=evidence_dir,
+            )
+
+        service._preimplementation_baseline_precheck = _lock_baseline
     # Recovery is itself a durable writer.  Taking the same cross-process gate
     # at process startup guarantees a concurrent backup cannot observe half of
     # a recovered target write or retest closure.
@@ -1074,11 +1368,7 @@ def main() -> None:
         return await call_next(request)
 
     def _current_capabilities() -> dict:
-        return inspect_formal_capabilities(
-            config_path=args.config, handoff_db=args.db, accounts=accounts,
-            approvers=tuple(roster.approvers), calibration_path=args.calibration,
-            judge_consumer_url=args.judge_consumer_url,
-        )
+        return _capabilities(write_audit=False)
 
     @app.get("/api/v1/health")
     def health() -> dict:

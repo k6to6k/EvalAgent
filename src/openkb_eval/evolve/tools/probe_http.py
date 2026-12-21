@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
 from typing import Any
@@ -29,6 +30,17 @@ from openkb_eval.evolve.tools.probe_timeout import TimedReadOnlyProbeTool
 from openkb_eval.evolve.tools.provider_contracts import to_metric_probe_capability
 
 _SPECS = {spec.name: spec for spec in (CAPABILITY_SPEC, QUERY_SPEC, RETRIEVE_SPEC, AUDIT_SPEC)}
+
+
+def _outbound_evidence_only() -> bool:
+    """Formal live runs only send metric statistics and evidence identifiers.
+
+    ``OPENKB_EVAL_OUTBOUND_EVIDENCE_ONLY=1`` removes human-readable changelog
+    text and document titles from evidence summaries before they can reach an
+    online model.  Raw question/document bodies are never put in summaries in
+    the first place.
+    """
+    return os.environ.get("OPENKB_EVAL_OUTBOUND_EVIDENCE_ONLY", "").strip() in {"1", "true", "TRUE"}
 
 
 class _ProbeHttpTimeout(TimeoutError):
@@ -146,7 +158,10 @@ def _audit_digest(data: Mapping[str, Any]) -> dict[str, Any]:
                 "event_id": e.get("event_id"),
                 "op": e.get("op") or e.get("action"),
                 "at": e.get("at"),
-                "detail": (e.get("detail") or "")[:_AUDIT_DETAIL_LIMIT],
+                "detail": (
+                    None if _outbound_evidence_only()
+                    else (e.get("detail") or "")[:_AUDIT_DETAIL_LIMIT]
+                ),
                 "before": e.get("before") if isinstance(e.get("before"), Mapping) else None,
                 "after": e.get("after") if isinstance(e.get("after"), Mapping) else None,
             }
@@ -463,7 +478,10 @@ class HttpxReadOnlyProbeTransport:
                 payload["hits"] = hits
                 preview = "；".join(
                     f"#{h['rank']} {h['doc_id'] or '?'}"
-                    + (f"《{h['title']}》" if h.get("title") else "")
+                    + (
+                        f"《{h['title']}》"
+                        if h.get("title") and not _outbound_evidence_only() else ""
+                    )
                     + (f" score={h['score']:.4f}" if isinstance(h.get("score"), (int, float)) else "")
                     for h in hits[:5]
                 )

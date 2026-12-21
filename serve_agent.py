@@ -49,7 +49,12 @@ if str(SRC) not in sys.path:
 from openkb_eval.agent_core.agent_settings import load_agent_settings  # noqa: E402
 from openkb_eval.evolve.approval_guard import ApprovalRoster  # noqa: E402
 from openkb_eval.evolve.management.api_app import create_management_app  # noqa: E402
-from openkb_eval.evolve.management.service import run_shared_diagnostics  # noqa: E402
+from openkb_eval.evolve.formal_assembly import (  # noqa: E402
+    build_formal_router,
+    build_live_runner,
+    ensure_runtime_catalog,
+    resolve_runtime_binding,
+)
 from openkb_eval.version import VERSION  # noqa: E402
 
 WEB = ROOT / "web"
@@ -81,9 +86,10 @@ def _ensure_retrieval_config() -> None:
     """Initialize the retrieval-config target read by openkb_llama/store.py."""
     import json
 
-    if RETRIEVAL_CONFIG.is_file():
+    target = Path(os.environ.get("OPENKB_RETRIEVAL_CONFIG") or RETRIEVAL_CONFIG)
+    if target.is_file():
         return
-    RETRIEVAL_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
     initial = {
         "multi_hop_mode": "single_shot",
         "per_doc_dedup": False,
@@ -91,7 +97,7 @@ def _ensure_retrieval_config() -> None:
         "rerank_enabled": False,
         "retrieve_top_k": 5,
     }
-    RETRIEVAL_CONFIG.write_text(
+    target.write_text(
         json.dumps(initial, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
     )
 
@@ -167,7 +173,6 @@ def build_service(
             "已废止 --proposal-db 独立提案库模式：请在统一管理库中经 FormalProposalStore "
             "处理主库原单（本入口使用 FormalManagementService）；不要再混接第二提案库。"
         )
-    from openkb_eval.evolve.change_executor_router import build_change_executor_router
     from formal_server import FormalManagementService
 
     config = Path(config_path) if config_path is not None else DEFAULT_CONFIG
@@ -175,19 +180,21 @@ def build_service(
     roster = ApprovalRoster.from_settings(settings)
     _ensure_calibration()
     _ensure_retrieval_config()
-    router = build_change_executor_router(
-        target_id=settings.services.target or "",
-        calibration_path=CALIBRATION,
-        retrieval_config_path=RETRIEVAL_CONFIG,
+    binding = resolve_runtime_binding(
+        config, root=ROOT, target_id=settings.services.target or None,
+        retrieval_config_path=os.environ.get("OPENKB_RETRIEVAL_CONFIG") or RETRIEVAL_CONFIG,
     )
+    runner = build_live_runner(binding)
+    router = build_formal_router(binding, calibration_path=CALIBRATION)
     service = FormalManagementService(
         str(db),
         roster=roster,
         router=router,
         evidence_dir=ROOT / "results" / "evidence",
-        runner=run_shared_diagnostics,
+        runner=runner,
         async_diagnostics=True,
     )
+    ensure_runtime_catalog(service.connection, root=ROOT, config_path=config)
     return configure_retest(service, retest_config)
 
 
