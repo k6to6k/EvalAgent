@@ -12,8 +12,10 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1337,6 +1339,20 @@ def main() -> None:
     identity = make_identity(accounts, sessions, roster)
     app = create_management_app(service, web_dir=str(ROOT / "web"), identity=identity)
 
+    # Capability probing talks to Probe/Dataset/Metric/LLM and can take several
+    # seconds (measured 7.62 s on a cold probe).  Process liveness must never be
+    # conflated with that dependency check: /api/v1/health serves the startup
+    # result from a short-lived cache and refreshes it only when stale/asked.
+    # The release controller therefore reads *liveness* quickly while still
+    # seeing an honest live_ready/missing_capabilities pair.
+    capability_state: dict[str, Any] = {
+        "data": capabilities, "checked_at": time.time(), "source": "startup",
+    }
+    capability_lock = threading.Lock()
+    capability_ttl = max(
+        1.0, float(os.environ.get("OPENKB_EVAL_HEALTH_CACHE_TTL_S", "30") or 30),
+    )
+
     _PUBLIC_API = {
         "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me",
         "/api/v1/health", "/api/v1/capabilities",
@@ -1367,20 +1383,42 @@ def main() -> None:
                     }, headers={"Retry-After": "2"})
         return await call_next(request)
 
-    def _current_capabilities() -> dict:
-        return _capabilities(write_audit=False)
+    def _current_capabilities(*, refresh: bool = False) -> dict:
+        now = time.time()
+        with capability_lock:
+            cached = capability_state["data"]
+            age = now - float(capability_state["checked_at"])
+            if not refresh and cached is not None and age <= capability_ttl:
+                return cached
+            fresh = _capabilities(write_audit=False)
+            capability_state.update({
+                "data": fresh, "checked_at": time.time(),
+                "source": "refresh" if refresh else "ttl",
+            })
+            return fresh
 
     @app.get("/api/v1/health")
-    def health() -> dict:
-        current = _current_capabilities()
-        return {"code": 0, "status": "ok", "version": __version__,
-                "service": "formal-management", "profile": args.profile,
-                "live_ready": bool(current["ready"]),
-                "missing_capabilities": current["missing"]}
+    def health(refresh: bool = False) -> dict:
+        current = _current_capabilities(refresh=refresh)
+        ready = bool(current["ready"])
+        checked_at = float(capability_state["checked_at"])
+        return {
+            # status=ok means the HTTP process is alive.  Dependency readiness
+            # is reported separately and is never implied by liveness.
+            "code": 0, "status": "ok", "health_kind": "liveness",
+            "readiness": "ready" if ready else "not_ready",
+            "version": __version__, "service": "formal-management",
+            "profile": args.profile, "live_ready": ready,
+            "missing_capabilities": current["missing"],
+            "capability_source": capability_state["source"],
+            "capability_checked_at": checked_at,
+            "capability_age_s": round(max(0.0, time.time() - checked_at), 3),
+            "capability_cache_ttl_s": capability_ttl,
+        }
 
     @app.get("/api/v1/capabilities")
-    def capabilities_view() -> dict:
-        return {"code": 0, "data": _current_capabilities()}
+    def capabilities_view(refresh: bool = False) -> dict:
+        return {"code": 0, "data": _current_capabilities(refresh=refresh)}
 
     @app.post("/api/v1/auth/login")
     def login(response: Response, body: dict) -> Any:

@@ -125,18 +125,128 @@ def _http_json(url: str, timeout: float = 3.0) -> tuple[int, Any]:
         return 0, None
 
 
-def _wait_health(url: str, timeout: float, process: subprocess.Popen | None = None) -> tuple[bool, Any]:
-    deadline = time.time() + timeout
-    last = None
-    while time.time() < deadline:
+def _http_probe(url: str, timeout: float) -> tuple[int, Any, str | None]:
+    """One health request that distinguishes timeout, refusal and HTTP errors."""
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            raw = response.read()
+            try:
+                data = json.loads(raw) if raw else None
+            except (ValueError, UnicodeDecodeError):
+                data = None
+            return int(response.status), data, None
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        try:
+            data = json.loads(raw) if raw else None
+        except Exception:
+            data = None
+        return int(exc.code), data, f"http_{exc.code}"
+    except (TimeoutError, socket.timeout):
+        return 0, None, "timeout"
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            return 0, None, "timeout"
+        return 0, None, "connection"
+    except Exception as exc:  # noqa: BLE001 - probe must never crash startup
+        return 0, None, type(exc).__name__
+
+
+def _wait_health(
+    url: str,
+    timeout: float,
+    process: subprocess.Popen | None = None,
+    *,
+    request_timeout: float | None = None,
+    retry_interval: float | None = None,
+    max_attempts: int | None = None,
+) -> dict[str, Any]:
+    """Wait for process liveness with explicit cold-start/one-shot/retry budgets.
+
+    Three different things are recorded separately:
+    * cold-start budget (``timeout`` seconds overall);
+    * one-shot request timeout (default 10 s, above the measured 7.62 s cold
+      capability probe; the old fixed 2 s made a healthy slow server look dead);
+    * retry count / interval (bounded attempts, never an unbounded loop).
+
+    ``failure_kind`` is one of ``ok``, ``process_exited``, ``timeout``,
+    ``connection``, ``http_error``, ``attempt_limit`` or ``budget``.
+    """
+    startup_budget = max(0.1, float(timeout))
+    single = max(
+        0.2,
+        float(
+            request_timeout
+            if request_timeout is not None
+            else os.environ.get("OPENKB_CTL_HEALTH_REQUEST_TIMEOUT_S", "10") or 10
+        ),
+    )
+    interval = max(
+        0.0,
+        float(
+            retry_interval
+            if retry_interval is not None
+            else os.environ.get("OPENKB_CTL_HEALTH_RETRY_INTERVAL_S", "0.5") or 0.5
+        ),
+    )
+    attempts_cap = int(
+        max_attempts
+        if max_attempts is not None
+        else os.environ.get("OPENKB_CTL_HEALTH_MAX_ATTEMPTS", "60") or 60
+    )
+    attempts_cap = max(1, attempts_cap)
+    started = time.monotonic()
+    deadline = started + startup_budget
+    attempts = 0
+    last_status = 0
+    last_data: Any = None
+    last_error: str | None = None
+    exit_code: int | None = None
+    while attempts < attempts_cap and time.monotonic() < deadline:
         if process is not None and process.poll() is not None:
-            return False, last
-        status, data = _http_json(url, timeout=2.0)
-        last = data
+            exit_code = process.poll()
+            return {
+                "healthy": False, "data": last_data, "failure_kind": "process_exited",
+                "exit_code": exit_code, "attempts": attempts, "last_status": last_status,
+                "last_error": "process exited before health check",
+                "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
+                "startup_budget_s": startup_budget, "request_timeout_s": single,
+                "retry_interval_s": interval, "max_attempts": attempts_cap,
+            }
+        remaining = max(0.05, deadline - time.monotonic())
+        attempts += 1
+        status, data, error = _http_probe(url, timeout=min(single, remaining))
+        last_status, last_data, last_error = status, data, error
         if status == 200:
-            return True, data
-        time.sleep(0.25)
-    return False, last
+            return {
+                "healthy": True, "data": data, "failure_kind": "ok",
+                "attempts": attempts, "last_status": status, "last_error": None,
+                "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
+                "startup_budget_s": startup_budget, "request_timeout_s": single,
+                "retry_interval_s": interval, "max_attempts": attempts_cap,
+            }
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        time.sleep(min(interval, remaining))
+    if attempts >= attempts_cap and time.monotonic() < deadline:
+        failure_kind = "attempt_limit"
+    elif last_error == "timeout":
+        failure_kind = "timeout"
+    elif last_error == "connection":
+        failure_kind = "connection"
+    elif last_status and last_status != 200:
+        failure_kind = "http_error"
+    else:
+        failure_kind = "budget"
+    return {
+        "healthy": False, "data": last_data, "failure_kind": failure_kind,
+        "attempts": attempts, "last_status": last_status, "last_error": last_error,
+        "elapsed_ms": round((time.monotonic() - started) * 1000, 1),
+        "startup_budget_s": startup_budget, "request_timeout_s": single,
+        "retry_interval_s": interval, "max_attempts": attempts_cap,
+    }
 
 
 def _pid_alive(pid: int) -> bool:
@@ -894,14 +1004,36 @@ def cmd_start(
             "command": [str(Path(command[0]).name), *command[1:]],
         }
         _write_json(_pidfile(runtime), pids)
-    healthy, health = _wait_health(f"{_formal_url(config)}/api/v1/health", 45, formal_process)
+    startup_budget = float(os.environ.get("OPENKB_CTL_STARTUP_BUDGET_S", "60") or 60)
+    probe = _wait_health(
+        f"{_formal_url(config)}/api/v1/health", startup_budget, formal_process,
+        request_timeout=float(os.environ.get("OPENKB_CTL_HEALTH_REQUEST_TIMEOUT_S", "10") or 10),
+        retry_interval=float(os.environ.get("OPENKB_CTL_HEALTH_RETRY_INTERVAL_S", "0.5") or 0.5),
+        max_attempts=int(os.environ.get("OPENKB_CTL_HEALTH_MAX_ATTEMPTS", "60") or 60),
+    )
+    healthy = bool(probe["healthy"])
+    health = probe.get("data")
+    failure_kind = str(probe.get("failure_kind") or "unknown")
     live_ready = bool(health.get("live_ready")) if isinstance(health, dict) else False
     if selected == "formal" and healthy and not live_ready:
         # A formal profile must never be reported RUNNING without live readiness.
         healthy = False
+        failure_kind = "not_live_ready"
     if not healthy:
+        friendly = {
+            "process_exited": "进程在就绪前退出（失效退出）",
+            "timeout": "冷启动预算内健康请求超时（单次超时）",
+            "connection": "端口未监听或连接被拒绝",
+            "http_error": "健康端点返回非 200",
+            "attempt_limit": "达到重试上限仍未就绪",
+            "budget": "冷启动预算耗尽",
+            "not_live_ready": "进程存活，但依赖能力未就绪（live_ready=false）",
+        }.get(failure_kind, failure_kind)
         result = {
             "status": "START_FAILED",
+            "failure_kind": failure_kind,
+            "failure": friendly,
+            "health_probe": probe,
             "profile": selected,
             "runtime": str(runtime),
             "formal_healthy": healthy,
@@ -924,7 +1056,7 @@ def cmd_start(
         return 1
     _write_json(runtime / "last_start.json", {
         "at": utcnow(), "started_new": started, "pids": pids,
-        "profile": selected, "formal_health": health,
+        "profile": selected, "formal_health": health, "health_probe": probe,
     })
     print(json.dumps({
         "status": "RUNNING",
@@ -935,6 +1067,7 @@ def cmd_start(
         "formal_url": _formal_url(config),
         "formal_health": health,
         "live_ready": live_ready,
+        "health_probe": probe,
         "managed_services": ["formal"],
         "note": (
             "本层只管理 formal_server.py；A 的探针/指标/目录三服务由 scripts/start_services.ps1 独立管理，"
