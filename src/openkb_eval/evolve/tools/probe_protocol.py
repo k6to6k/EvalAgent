@@ -434,8 +434,13 @@ def parse_probe_response(
                 else:
                     block = data.get(key, data.get(scope))
                 if block is not None:
-                    check = array if scope == "changelog" else obj
-                    check(block, path)
+                    if scope == "changelog" and isinstance(block, Mapping):
+                        # 探针两种口径：changelog: [...]（旧）与
+                        # changelog: {"entries": [...]}（openkb_llama 现行分页口径）。
+                        array(block.get("entries"), f"{path}.entries")
+                    else:
+                        check = array if scope == "changelog" else obj
+                        check(block, path)
                     if scope == "acl_model" and "digest" in block:
                         text(block["digest"], f"{path}.digest")
         else:

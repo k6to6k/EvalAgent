@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from importlib.resources import files
 from math import isfinite
@@ -769,7 +769,46 @@ class HttpDiagnosticMetricRunTool:
         params: dict[str, Any],
     ) -> ToolOutput:
         scope = self._scope(ctx, params)
-        return self._runner(scope).invoke_for_step(ctx, step, {**params, "metric_id": scope.metric_id})
+        output = self._runner(scope).invoke_for_step(ctx, step, {**params, "metric_id": scope.metric_id})
+        return self._with_case_summary(output)
+
+    def _with_case_summary(self, output: ToolOutput) -> ToolOutput:
+        """把逐题明细的确定性统计补进 evidence 摘要（P1）。
+
+        逐题数据只落 ``case_result`` 表 LLM 是看不到的（归因读的是证据摘要）。
+        这里用 ``cases/list`` 的逐题行做确定性统计（非 LLM 编造）并拼进 summary。
+        取不到就原样返回，不影响主结果。
+        """
+        if not output.ok or not isinstance(output.payload, dict):
+            return output
+        try:
+            rows = self.case_rows(output.payload, limit=200)
+        except Exception:
+            return output
+        if not rows:
+            return output
+
+        def _state(item: Mapping[str, Any]) -> str:
+            return str(item.get("result") or item.get("status") or "").lower()
+
+        total = len(rows)
+        passed = sum(1 for r in rows if _state(r) in ("pass", "passed"))
+        failed = sum(1 for r in rows if _state(r) in ("fail", "failed"))
+        zero_hit = sum(
+            1 for r in rows
+            if isinstance(r.get("hit_count"), (int, float))
+            and not isinstance(r.get("hit_count"), bool) and int(r["hit_count"]) == 0
+        )
+        gold = sum(
+            1 for r in rows
+            if isinstance(r.get("gold_count"), (int, float))
+            and not isinstance(r.get("gold_count"), bool) and int(r["gold_count"]) > 0
+        )
+        summary = (
+            f"{output.summary}；逐题 {total} 题：{passed} pass / {failed} fail；"
+            f"{zero_hit} 题 hit_count=0（gold_count>0 的 {gold} 题）"
+        )
+        return replace(output, summary=summary)
 
     def resume_for_step(
         self, ctx: RunContext, step: RecipeStep, observation: Mapping[str, Any],
@@ -802,10 +841,11 @@ class HttpDiagnosticMetricRunTool:
             or type(retry_count) is not int or not 0 <= retry_count <= 3
         ):
             self._fail("指标续查的任务、批次或重试记录无效", "METRIC_RESUME_INVALID")
-        return self._runner(scope, diagnostic_id=diagnostic_id).invoke_for_step(
+        output = self._runner(scope, diagnostic_id=diagnostic_id).invoke_for_step(
             ctx, step, {**step.params, "metric_id": scope.metric_id},
             continuation=MetricTaskContinuation(receipt, batch_id, retry_count),
         )
+        return self._with_case_summary(output)
 
 
 def _retest_config_base_dir(config_path: Path) -> Path:

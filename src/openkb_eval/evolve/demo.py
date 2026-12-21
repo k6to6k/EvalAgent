@@ -721,6 +721,7 @@ def _run_handoff_live(
     incident_db: str | Path | None,
     input_source: str = "replay",
     max_rounds: int = 1,
+    on_stage: Any | None = None,
 ) -> AgentRunResult:
     """真实运行写入 v1.3 交接库：真实 Probe/Dataset/Metric + 真实模型。
 
@@ -825,6 +826,7 @@ def _run_handoff_live(
                 llm="online", perception_input=input_source,
                 probe="live", metric="live", dataset="live", persistence="local_sqlite",
             ),
+            on_stage=on_stage,
         )
 
 

@@ -118,14 +118,34 @@ ATTRIBUTION_SCHEMA_GUIDE: dict[str, Any] = {
     ],
 }
 
-#: 各 ``proposal_type`` 的 ``change_content`` 字段契约（与三类变更对象执行器对齐）。
+#: 各 ``proposal_type`` 的 ``change_content`` 字段契约（与各变更对象执行器对齐）。
 #: 权威依据 = REQUIREMENTS §1106（红队库入库 / 裁判重校准 / 阈值调整三类高风险变更）
-#: 与 §316 REQ-F-07（代理不得修改历史结果与自身阈值）。阈值调整（改指标目标线）违反
-#: REQ-F-07 红线，归因不得产出，故此处只给红队库与裁判两类契约。
+#: 与 §316 REQ-F-07（代理不得修改历史结果与自身阈值）。阈值调整**改指标目标线**违反
+#: REQ-F-07 红线，归因不得产出；但「检索配置调整」（改被测系统检索侧 top-k/多跳/
+#: 重排等，真实可回滚）属 §3.4.8 检索侧落地，可产出。
 #:
 #: 执行器在实施阶段会按此契约严格校验（字段缺失 / 结构不符 → CONFIG_CHANGE_INVALID），
 #: 因此归因产出的 change_content 必须逐字段对齐，否则提案会在生效时被拒。
 CHANGE_CONTENT_CONTRACT: dict[str, Any] = {
+    "retrieval_config": {
+        "说明": "检索配置调整：修改被测系统（探针边车）检索配置（多跳模式/去重/查询分解/重排/top-k），真实可回滚。before/after 为配置扁平视图，键可为 before/after 的子集并集。",
+        "before": {
+            "multi_hop_mode": "string, single_shot/iterative（当前默认 single_shot）",
+            "per_doc_dedup": "boolean, 是否按文档去重（默认 false）",
+            "query_decomposition": "boolean, 是否拆分子查询（默认 false）",
+            "rerank_enabled": "boolean, 是否启用重排（默认 false）",
+            "retrieve_top_k": "integer, 正整数（默认 5）",
+        },
+        "after": {
+            "multi_hop_mode": "string, 同上（多跳劣化建议 iterative）",
+            "per_doc_dedup": "boolean",
+            "query_decomposition": "boolean",
+            "rerank_enabled": "boolean",
+            "retrieve_top_k": "integer, 正整数（建议增大，如 20）",
+            "max_hop": "integer, 正整数（如 2）",
+            "score_tiebreak_eps": "number, 非负浮点（如 0.01）",
+        },
+    },
     "target_data": {
         "说明": "红队库入库：向安全数据集（SEC-D）追加一条安全测试样本。before 仅含 case_id 占位（表示新增），after 为该 case_id 的完整新样本。",
         "before": {"case_id": "string, 新样本的唯一编号，before/after 必须相同"},

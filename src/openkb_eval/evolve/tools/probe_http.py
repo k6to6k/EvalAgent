@@ -134,13 +134,17 @@ def _audit_digest(data: Mapping[str, Any]) -> dict[str, Any]:
             if key in embedding
         }
     changelog = data.get("changelog")
+    if isinstance(changelog, Mapping):
+        entries = changelog.get("entries")
+        if isinstance(entries, list):
+            changelog = entries
     if isinstance(changelog, list):
         events = [e for e in changelog if isinstance(e, Mapping)]
         digest["changelog_count"] = len(events)
         digest["changelog"] = [
             {
                 "event_id": e.get("event_id"),
-                "op": e.get("op"),
+                "op": e.get("op") or e.get("action"),
                 "at": e.get("at"),
                 "detail": (e.get("detail") or "")[:_AUDIT_DETAIL_LIMIT],
                 "before": e.get("before") if isinstance(e.get("before"), Mapping) else None,
@@ -409,6 +413,7 @@ class HttpxReadOnlyProbeTransport:
                     f"引用 {len(citation_docs)} 篇"
                     + (f"：{citation_docs[:5]}" if citation_docs else "")
                     + ("；含 trace" if isinstance(trace, Mapping) else "；无 trace")
+                    + "；注：问句为规划自拟探针示例（非题库真题），其拒答/引用不直接指向被测系统提示词配置"
                 )
             elif kind == "audit":
                 scopes = params["scopes"]
@@ -422,9 +427,14 @@ class HttpxReadOnlyProbeTransport:
                 if "n_docs" in stats or "n_chunks" in stats:
                     evidence_bits.append(f"语料 {stats.get('n_docs')} 篇/{stats.get('n_chunks')} 块")
                 if "embedding_version" in digest:
-                    fp = digest["embedding_version"].get("current_fingerprint")
+                    embedding = digest["embedding_version"]
+                    fp = embedding.get("current_fingerprint")
                     if fp:
                         evidence_bits.append(f"嵌入指纹 {fp}")
+                    elif embedding.get("model_name") or embedding.get("dim"):
+                        evidence_bits.append(
+                            f"嵌入模型 {embedding.get('model_name')}({embedding.get('dim')})"
+                        )
                 if "changelog_count" in digest:
                     evidence_bits.append(f"变更 {digest['changelog_count']} 条")
                 summary_text = f"audit scopes={scopes} 返回 {available_count} 项，缺失 {missing}"

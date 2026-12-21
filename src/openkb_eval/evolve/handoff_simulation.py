@@ -33,6 +33,7 @@ from openkb_eval.evolve.demo import (
     load_scenario,
 )
 from openkb_eval.evolve.handoff_action_store import ActionScope, HandoffActionStore
+from openkb_eval.evolve.handoff_projection import case_result_rows
 from openkb_eval.evolve.handoff_proposal_store import FormalProposalStore, proposal_drafts
 from openkb_eval.evolve.handoff_run_store import (
     DEFAULT_DDL,
@@ -295,7 +296,7 @@ class HandoffEvolutionRuntime:
                 gap = None
                 if case_reader is not None:
                     try:
-                        rows = case_reader(output.payload)
+                        rows = case_result_rows(case_reader(output.payload))
                     except Exception as exc:  # 逐题失败降级为 partial，不拖垮整轮
                         gap = f"逐题未投影：{exc}"
                 try:
