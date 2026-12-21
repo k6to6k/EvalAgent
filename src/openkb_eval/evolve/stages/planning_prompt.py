@@ -19,6 +19,7 @@ from typing import Any
 
 from openkb_eval.agent_core.models import Incident, ToolSpec
 from openkb_eval.evolve.context import BudgetLedger
+from openkb_eval.evolve.metric_ids import KNOWN_METRICS, describe
 
 #: 规划者系统提示词。只声明职责与硬约束,不掺入具体事件数据。
 PLANNING_SYSTEM_PROMPT = """你是 OpenKB-Eval 的评测任务规划者(Planner)。
@@ -187,6 +188,9 @@ def build_user_prompt(
         + "\n说明:这些名称(含前缀)一律不得写进 steps[].tool,写了会被确定性校验直接拒绝。",
         "【能力约束】\n" + _json(capability_summary or {}),
         "【可引用数据集】\n" + _json(dataset_options or []),
+        "【指标适用题库】metric.run 只能对下列指标各自绑定的题库执行；"
+        "不得对某指标未绑定的题库跑该指标，否则会被确定性校验拒绝：\n"
+        + _json(metric_scope_view()),
         "【预算约束】\n" + _json(budget_view(budget)) + "\n" + total_steps_hint(budget),
         "【输出要求】只返回一个 EvalRecipe JSON 对象,字段如下:\n" + _json(RECIPE_SCHEMA_GUIDE),
     ]
@@ -209,6 +213,24 @@ def build_user_prompt(
             )
         )
     return "\n\n".join(sections)
+
+
+def metric_scope_view() -> list[dict[str, Any]]:
+    """指标 → 适用题库的约束视图（供规划提示词显式告知模型，避免越界跑指标）。
+
+    只列出 ``datasets`` 非空的指标；``metric.run`` 步骤的 ``dataset_version``
+    必须落在这些适用题库内，否则会被确定性校验拒绝。
+    """
+    rows: list[dict[str, Any]] = []
+    for alias in KNOWN_METRICS.values():
+        if alias.datasets:
+            rows.append(
+                {
+                    "metric_code": alias.code,
+                    "applicable_datasets": list(alias.datasets),
+                }
+            )
+    return rows
 
 
 def correction_context_from(
@@ -239,6 +261,7 @@ __all__ = [
     "correction_context_from",
     "incident_view",
     "is_plan_tool_allowed",
+    "metric_scope_view",
     "tool_view",
     "total_steps_hint",
 ]

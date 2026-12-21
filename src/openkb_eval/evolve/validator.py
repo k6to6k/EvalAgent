@@ -310,9 +310,16 @@ class PlanValidator:
                     and ref.dataset_version.strip().lower() not in ("", "latest", "*")
                 )]
                 if len(refs) != 1:
+                    # 精准反馈：区分「题库不适用」与「版本/引用不唯一」，让模型下次修正能定位。
+                    applicable = ", ".join(metric.datasets) if metric.datasets else "无限制"
                     errors.append(
-                        f"step {step.step_id}: dataset_version 须唯一匹配 dataset_refs 中"
-                        "适用于本指标的确切版本"
+                        f"step {step.step_id}: 指标 {metric.code} 仅适用于题库 [{applicable}]，"
+                        f"dataset_version={requested!r} 无法唯一匹配 dataset_refs 中适用于该指标的确切版本；"
+                        "请移除对该指标不适用的题库，或改用对应题库的规范指标"
+                    )
+                    corrections.append(
+                        f"step {step.step_id}: 将 metric.run 的 dataset_version 改为 "
+                        f"{metric.code} 适用题库（[{applicable}]）中的确切版本"
                     )
 
         # ⑤ Metric 契约（§3.5.1 第 5 行）：引用的指标必须可测，触发级别必须合法。

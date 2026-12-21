@@ -27,6 +27,7 @@ from openkb_eval.agent_core.models import (
 )
 from openkb_eval.evolve.context import RunContext
 from openkb_eval.evolve.llm.base import LLMClient, LLMMessage, LLMRequest
+from openkb_eval.evolve.llm.openai_compat import LLMCallFailed
 from openkb_eval.evolve.llm.mock_client import TASK_ATTRIBUTE_INCIDENT
 from openkb_eval.evolve.stages.attribution_prompt import (
     ATTRIBUTION_SYSTEM_PROMPT,
@@ -192,6 +193,24 @@ class AttributionStage:
 
         try:
             response = self.client.complete(request, ctx.budget)
+        except LLMCallFailed as exc:
+            # 模型服务调用失败（超时/网络/HTTP 4xx/5xx）不再静默冒泡：把错误码与
+            # 脱敏详情写进 note，供前端与日志直接定位（此前只显示「诊断终态 ABORTED」）。
+            ctx.add_note(
+                "attribution",
+                str(exc),
+                error_code=exc.error_code,
+                error_type=type(exc).__name__,
+                detail=exc.detail,
+            )
+            return StageOutcome(
+                stage=self.name,
+                status="FAILED",
+                terminal_state=AgentRunTerminalState.ABORTED,
+                message=f"{exc.message}；归因不完整，已保留行动阶段证据",
+                llm_calls=ctx.budget.llm_calls - calls_before,
+                extra={"error_code": exc.error_code, "detail": exc.detail},
+            )
         except LLMBudgetExceeded as exc:
             # 与规划阶段一致：阶段状态不再借用终态名，终态由主控统一裁决
             ctx.add_note("attribution", str(exc), error_code=exc.error_code)
