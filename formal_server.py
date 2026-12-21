@@ -29,7 +29,7 @@ import uvicorn  # noqa: E402
 
 from openkb_eval import __version__  # noqa: E402
 from openkb_eval.agent_core.agent_settings import Approver  # noqa: E402
-from openkb_eval.agent_core.models import ProposalStatus, change_component  # noqa: E402
+from openkb_eval.agent_core.models import ProposalStatus, RiskLevel, change_component  # noqa: E402
 from openkb_eval.evolve.approval_guard import ApprovalRoster  # noqa: E402
 from openkb_eval.evolve.change_executor_router import build_change_executor_router  # noqa: E402
 from openkb_eval.evolve.handoff_proposal_store import FormalProposalStore  # noqa: E402
@@ -38,6 +38,10 @@ from openkb_eval.evolve.management.service import ManagementService  # noqa: E40
 from openkb_eval.evolve.proposal_lifecycle import (  # noqa: E402
     ApprovalDecision, ImplementationRequest, ProposalLifecycleService,
     ProposalLifecycleError, RollbackRequest, _rollback_events,
+)
+from openkb_eval.evolve.risk_policy import (  # noqa: E402
+    approval_requirement,
+    evaluate as evaluate_risk,
 )
 from openkb_eval.evolve.management.common import ApiError, require_object, success  # noqa: E402
 from openkb_eval.evolve.formal_assembly import inspect_formal_capabilities  # noqa: E402
@@ -204,13 +208,26 @@ class FormalManagementService(ManagementService):
         if row is None:
             raise ProposalLifecycleError("APPROVAL_FACT_INVALID", "已批准原单缺少正式审批主记录")
         stored_status, stored_count, required = row[0], int(row[1]), int(row[2])
+        # Policy upgrades (for example D-1 for retrieval_config) can raise the
+        # current threshold above the value frozen when an old order was
+        # queued.  Never auto-apply or resume an old APPROVED/1/1 order merely
+        # because its historical row said one signature was enough.
+        required = max(
+            required,
+            approval_requirement(
+                record.submission.proposal, snapshot=record.risk_snapshot, floor=1,
+            ),
+        )
         if (
             stored_status != "approved" or required < 1
             or stored_count != len(approvals) or len(actors) < required
             or (required >= 2 and len(roles) < required)
         ):
             raise ProposalLifecycleError(
-                "APPROVAL_FACT_INVALID", "审批人数、角色或正式状态不一致，不能补录或实施",
+                "APPROVAL_FACT_INVALID",
+                f"审批人数、角色或正式状态不一致（需要 {required} 个不同审批人/角色，"
+                f"当前记录 {stored_count} 人、{len(actors)} 个审批人、{len(roles)} 个角色），"
+                "不能补录或实施；策略升级前的在途提案应补足签署或重新发起审批",
             )
 
     def _signature_preflight(self, code: str, record: Any) -> dict[str, Any]:
@@ -429,6 +446,14 @@ class FormalManagementService(ManagementService):
         for row in rows:
             record = self._formal_store.get(row[0])
             if record is not None and record.status is ProposalStatus.APPROVED:
+                try:
+                    self._assert_approved_fact(record.proposal_ref, record)
+                except ProposalLifecycleError:
+                    # Legacy APPROVED order with fewer signatures than the
+                    # current policy requires.  Keep it auditable and blocked;
+                    # get_change_request reports the required re-approval
+                    # instead of silently mutating the target at startup.
+                    continue
                 capability = assess_proposal_capability(
                     self._formal_router, record.submission, validate_change=False,
                 )
@@ -523,6 +548,8 @@ class FormalManagementService(ManagementService):
                         for event in reversed(record.later_events)
                         if event.event_type == "ROLLBACK" and event.detail
                     ), None) or recovery.get("rollback_ref")
+                    self._reopen_event(identifier)
+                    self._connection.commit()
                     return success({
                         "chg_id": identifier, "action": "revoke", "run_code": receipt_ref,
                         "status": record.rollback_status.value, "replayed": True,
@@ -530,6 +557,8 @@ class FormalManagementService(ManagementService):
                         "retest": {"status": "ROLLED_BACK_ARCHIVED", "task_id": recovery.get("task_id"),
                                    "cycle_id": recovery.get("cycle_id"), "archive": recovery, "replayed": True},
                         "retest_error": None,
+                        "retest_error_code": None,
+                        "retest_retryable": False,
                     }, message="撤销已完成（重放，原归档不变）", meta=meta)
             request_id = f"revoke:{identifier}"
             history = _rollback_events(record, request_id)
@@ -582,8 +611,17 @@ class FormalManagementService(ManagementService):
             current = self._formal_store.get(identifier)
             if current is None or current.rollback_status.value not in ("SUCCEEDED", "ROLLED_BACK"):
                 raise ApiError(3001, "撤销未成功，请核验目标后重试", http_status=409)
+            # A previously closed event must return to observation when its
+            # confirmed change is actually rolled back.  The base management
+            # service does this for its revoke paths; the formal service must
+            # keep the same invariant, otherwise a closed event stays closed
+            # with a stale verification_run_id and a replay ack returns 200.
+            self._reopen_event(identifier)
+            self._connection.commit()
             retest_result: dict[str, Any] | None = None
             retest_error: str | None = None
+            retest_error_code: str | None = None
+            retest_retryable = False
             retest_state = "NOT_CONFIGURED"
             if self._retest_coordinator is not None:
                 retest_state = "PENDING"
@@ -592,13 +630,41 @@ class FormalManagementService(ManagementService):
                         identifier, reason=reason,
                     )
                     self._connection.commit()
-                    retest_state = (
-                        "ARCHIVED" if retest_result.get("status") == "ROLLED_BACK_ARCHIVED"
-                        else "PENDING"
-                    )
+                    status = retest_result.get("status")
+                    if status == "ROLLED_BACK_ARCHIVED":
+                        retest_state = "ARCHIVED"
+                    elif status == "RETEST_BLOCKED":
+                        retest_state = "BLOCKED"
+                        issues = retest_result.get("issues") or []
+                        retest_error_code = "RETEST_OBSERVATION_NOT_COMPARABLE"
+                        retest_error = "复测终态不可比（未归档）：" + ", ".join(
+                            str(item) for item in issues
+                        )
+                        try:
+                            self._record_recovery_issue(
+                                identifier, retest_error, "RETEST_BLOCKED",
+                                request_id=f"retest:{identifier}",
+                                state="ROLLBACK_SUCCEEDED_RETEST_BLOCKED",
+                                allowed_actions=[
+                                    "inspect_retest_result",
+                                    "reconfigure_formal_baseline",
+                                    "manual_retest",
+                                ],
+                            )
+                        except Exception:
+                            self._connection.rollback()
+                    else:
+                        retest_state = "PENDING"
                 except Exception as exc:
                     self._connection.rollback()
                     retest_error = f"{type(exc).__name__}: {exc}"
+                    retest_error_code = getattr(exc, "error_code", None) or type(exc).__name__
+                    retest_retryable = isinstance(exc, (TimeoutError, ConnectionError)) or (
+                        retest_error_code in {
+                            "METRIC_BASELINE_UNAVAILABLE", "METRIC_QUERY_UNAVAILABLE",
+                            "METRIC_SUBMISSION_UNAVAILABLE",
+                        }
+                    )
                     retest_state = "ERROR"
                     try:
                         self._record_recovery_issue(
@@ -611,7 +677,9 @@ class FormalManagementService(ManagementService):
             return success({"chg_id": identifier, "action": "revoke",
                             "run_code": receipt_ref, "status": current.rollback_status.value,
                             "replayed": replayed, "retest_state": retest_state,
-                            "retest": retest_result, "retest_error": retest_error},
+                            "retest": retest_result, "retest_error": retest_error,
+                            "retest_error_code": retest_error_code,
+                            "retest_retryable": retest_retryable},
                            message="撤销已完成（重放）" if replayed else "已执行真实撤销并登记回执",
                            meta=meta)
 
@@ -643,10 +711,51 @@ class FormalManagementService(ManagementService):
                 self._connection.commit()
             except ProposalLifecycleError as exc:
                 self._connection.rollback()
-                raise ApiError(3001, f"复测未完成：{exc}", http_status=409) from exc
+                code = getattr(exc, "error_code", None) or "RETEST_FAILED"
+                retryable = code in {
+                    "METRIC_BASELINE_UNAVAILABLE", "METRIC_QUERY_UNAVAILABLE",
+                    "METRIC_SUBMISSION_UNAVAILABLE",
+                }
+                raise ApiError(
+                    3001, f"复测未完成：{exc}",
+                    data={"retest_error_code": code, "retest_retryable": retryable},
+                    http_status=409,
+                ) from exc
             except Exception as exc:
                 self._connection.rollback()
-                raise ApiError(3001, f"复测未完成：{type(exc).__name__}: {exc}") from exc
+                retryable = isinstance(exc, (TimeoutError, ConnectionError))
+                raise ApiError(
+                    3001, f"复测未完成：{type(exc).__name__}: {exc}",
+                    data={
+                        "retest_error_code": type(exc).__name__,
+                        "retest_retryable": retryable,
+                    },
+                ) from exc
+            if result.get("status") == "RETEST_BLOCKED":
+                issues = result.get("issues") or []
+                message = "复测终态不可比，未归档：" + ", ".join(str(item) for item in issues)
+                try:
+                    self._record_recovery_issue(
+                        identifier, message, "RETEST_BLOCKED",
+                        request_id=f"retest:{identifier}",
+                        state="ROLLBACK_SUCCEEDED_RETEST_BLOCKED",
+                        allowed_actions=[
+                            "inspect_retest_result",
+                            "reconfigure_formal_baseline",
+                            "manual_retest",
+                        ],
+                    )
+                except Exception:
+                    self._connection.rollback()
+                raise ApiError(
+                    3001, message,
+                    data={
+                        "retest": result,
+                        "retest_error_code": "RETEST_OBSERVATION_NOT_COMPARABLE",
+                        "retest_retryable": False,
+                    },
+                    http_status=409,
+                )
             return success({
                 "chg_id": identifier, "action": "retest", "run_code": result.get("task_id"),
                 "status": result.get("status"), "retest": result,
@@ -661,6 +770,35 @@ class FormalManagementService(ManagementService):
             data["rollback_recovery"] = self._formal_store.get_rollback_recovery(identifier)
             capability = assess_proposal_capability(self._formal_router, record.submission)
             data["execution_capability"] = capability
+            # Project the *effective* requirement, not only the frozen/DB
+            # column.  A pre-D-1 snapshot may still say medium/1 while the
+            # current policy (and the execution gate) require high/2.
+            required_effective = approval_requirement(
+                record.submission.proposal, snapshot=record.risk_snapshot, floor=1,
+            )
+            current_risk = evaluate_risk(record.submission.proposal).effective
+            snapshot_risk = str((record.risk_snapshot or {}).get("effective") or "").upper()
+            risk_effective = current_risk
+            risk_rank = {RiskLevel.HIGH: 2, RiskLevel.MEDIUM: 1, RiskLevel.LOW: 0}
+            if snapshot_risk in {risk.value for risk in RiskLevel}:
+                stored_risk = RiskLevel(snapshot_risk)
+                if risk_rank[stored_risk] > risk_rank[risk_effective]:
+                    risk_effective = stored_risk
+            data["risk_level"] = risk_effective.value.lower()
+            required_effective = max(
+                required_effective, int(data.get("required_approvals") or 0),
+            )
+            data["required_approvals"] = required_effective
+            review = data.get("review_requirement")
+            if isinstance(review, dict):
+                review["required_count"] = required_effective
+                review["remaining_count"] = max(
+                    required_effective - int(data.get("current_approvals") or 0), 0,
+                )
+                review["description"] = (
+                    "高风险提案需两名不同角色会签"
+                    if required_effective >= 2 else "需一名审批人批准"
+                )
             if record.status is ProposalStatus.PENDING:
                 signing_preflight = self._signature_preflight(identifier, record)
                 data["signing_preflight"] = signing_preflight
@@ -670,7 +808,34 @@ class FormalManagementService(ManagementService):
             approval_role = self._formal_roster.role_of(actor) if actor else None
             approvals = data.get("approvals") or []
             signed = {str(item.get("user")) for item in approvals if item.get("status") == "approved"}
+            has_signed = actor in signed
+            is_proposer = bool(actor and actor == record.submission.proposal.proposer)
+            approved_roles = {
+                str((event.detail or {}).get("role"))
+                for event in record.later_events
+                if event.event_type == "APPROVAL" and event.detail
+                and event.detail.get("decision") == "APPROVE"
+            }
             allowed = [action for action in data.get("allowed_actions", []) if approval_role is not None]
+            if record.status is ProposalStatus.PENDING:
+                if approval_role is None or is_proposer or has_signed:
+                    # The lifecycle rejects self-approval, signed-actor repeat
+                    # decisions (including a different decision) and outsiders.
+                    # Do not advertise actions that can only fail.
+                    allowed = []
+                elif (
+                    "approve" in allowed
+                    and required_effective >= 2
+                    and approval_role in approved_roles
+                ):
+                    # High-risk co-signature requires a different role.
+                    allowed = [action for action in allowed if action != "approve"]
+            approval_fact_invalid: ProposalLifecycleError | None = None
+            if record.status is ProposalStatus.APPROVED:
+                try:
+                    self._assert_approved_fact(identifier, record)
+                except ProposalLifecycleError as exc:
+                    approval_fact_invalid = exc
             if self._retest_coordinator is None:
                 # No real recovery-retest provider configured: restoring the
                 # target is complete, but do not offer a retest action that
@@ -686,19 +851,38 @@ class FormalManagementService(ManagementService):
             if data.get("rollback_recovery") is not None:
                 allowed = []
             if data.get("status") == "approved":
-                allowed = ["resume"] if capability["supported"] else []
-                data["pending_disposition"] = (
-                    "AWAITING_AUTHORIZED_RESUME"
-                    if capability["supported"] else
-                    "APPROVED_UNSUPPORTED_PENDING_DISPOSITION: 保留原签名、原请求与证据；"
-                    "缺少受控目标执行器，禁止重复签署或伪造 APPLIED。需 A/检索侧确认归属并提供受控"
-                    "配置读写、实际消费与回滚接口后另行走变更/续办流程。"
-                )
+                if approval_fact_invalid is not None:
+                    allowed = []
+                    data["approval_fact"] = {
+                        "valid": False,
+                        "error_code": approval_fact_invalid.error_code,
+                        "reason": str(approval_fact_invalid),
+                    }
+                    data["pending_disposition"] = (
+                        "APPROVAL_FACT_INVALID: 策略升级前的会签人数不足，禁止续办/自动实施；"
+                        "保留原签名与证据，需补足签署或重新发起审批。"
+                    )
+                elif capability["supported"]:
+                    allowed = ["resume"]
+                    data["pending_disposition"] = "AWAITING_AUTHORIZED_RESUME"
+                else:
+                    allowed = []
+                    data["pending_disposition"] = (
+                        "APPROVED_UNSUPPORTED_PENDING_DISPOSITION: 保留原签名、原请求与证据；"
+                        "缺少受控目标执行器，禁止重复签署或伪造 APPLIED。需 A/检索侧确认归属并提供受控"
+                        "配置读写、实际消费与回滚接口后另行走变更/续办流程。"
+                    )
             data["allowed_actions"] = allowed
             data["signed_by_viewer"] = actor in signed
             data["viewer"] = {
                 "username": actor, "approval_role": approval_role,
-                "authenticated": bool(actor), "can_sign": approval_role is not None,
+                "authenticated": bool(actor),
+                "can_sign": bool(
+                    approval_role is not None
+                    and record.status is ProposalStatus.PENDING
+                    and not is_proposer and not has_signed
+                    and "approve" in allowed
+                ),
                 "can_execute_governed_actions": approval_role is not None,
                 "role": "approver" if approval_role is not None else "readonly",
             }
@@ -773,6 +957,18 @@ class FormalManagementService(ManagementService):
                         "RETEST_RECOVERY_ERROR", request_id=f"retest:{result.get('proposal_ref')}",
                         state="ROLLBACK_SUCCEEDED_RETEST_PENDING",
                         allowed_actions=["restart_to_resume", "manual_retest"],
+                    )
+                elif result.get("status") == "RETEST_BLOCKED":
+                    issues = result.get("issues") or []
+                    self._record_recovery_issue(
+                        str(result.get("proposal_ref")),
+                        "复测终态不可比（未归档）：" + ", ".join(str(item) for item in issues),
+                        "RETEST_BLOCKED", request_id=f"retest:{result.get('proposal_ref')}",
+                        state="ROLLBACK_SUCCEEDED_RETEST_BLOCKED",
+                        allowed_actions=[
+                            "inspect_retest_result", "reconfigure_formal_baseline",
+                            "manual_retest",
+                        ],
                     )
             return results
 
