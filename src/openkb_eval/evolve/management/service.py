@@ -105,6 +105,11 @@ _STAGE_DEFS: tuple[tuple[int, str, str], ...] = (
 #: 护栏声明（文档 §11.2 示例）。
 _GUARDRAILS = ("指标计算 零 LLM", "历史 不可改", "变更 须人批")
 
+#: StageName → 五阶段序号（实时进度的 stage_observer 只拿得到 StageName）。
+_STAGE_NUMBERS = {
+    "PERCEIVING": 1, "PLANNING": 2, "ACTING": 3, "ATTRIBUTING": 4, "EVOLVING": 5,
+}
+
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
@@ -181,6 +186,7 @@ def run_shared_diagnostics(
     shared_path: Path | str | None = None,
     shared_run: str = "668a0062a83e4ceebeb9e8a48de4e6bc",
     max_rounds: int = 3,
+    on_stage: Any | None = None,
 ) -> Any:
     """真实共享库 runner（T2/T3）：共享库感知输入 + 真实三服务 + 真实 LLM 跑五阶段。
 
@@ -231,6 +237,7 @@ def run_shared_diagnostics(
         incident_db=None,
         input_source="shared",
         max_rounds=max_rounds,
+        on_stage=on_stage,
     )
 
 
@@ -316,6 +323,9 @@ class ManagementService:
             else self.database.with_name(self.database.name + ".evidence")
         )
         self._lock = threading.RLock()
+        # 运行期实时进度（同进程后台线程写、API 线程读）：handoff 整轮一个事务，运行期
+        # evolution_loop 对其它连接不可见，这里用内存字典兜「五阶段实时进度」。
+        self._live_progress: dict[str, dict[str, Any]] = {}
         self._connection = sqlite3.connect(str(self.database), check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
@@ -614,7 +624,13 @@ class ManagementService:
         report_format = body.get("report_format", "markdown")
         if not isinstance(report_format, str) or report_format not in _REPORT_FORMATS:
             raise ApiError(1002, "report_format 只能是 markdown / pdf")
+        shared_run = body.get("shared_run")
+        if shared_run is not None and (not isinstance(shared_run, str) or not shared_run.strip()):
+            raise ApiError(1002, "shared_run 必须是非空字符串")
+        shared_run = shared_run.strip() if isinstance(shared_run, str) and shared_run.strip() else None
         with self._lock:
+            if self._live_progress:
+                raise ApiError(2021, "已有评测正在运行，请等它结束后再发起")
             with self._write_transaction():
                 adapter = self._resolve_adapter(body.get("adapter_id"))
                 datasets = self._resolve_datasets(body.get("dataset_ids"))
@@ -687,15 +703,21 @@ class ManagementService:
                 )
 
             if level in ("T2", "T3"):
+                # 先同步登记内存实时进度，再起后台线程：保证并发守卫（409）在后台
+                # 线程拿到 DB 写锁（handoff 整轮 BEGIN IMMEDIATE）之前就已生效，
+                # 避免第二个 POST /runs 撞上 database locked 而返回 500。
+                self._live_progress[run_code] = {"stages": {}}
                 if self._async_diagnostics:
                     threading.Thread(
                         target=self._run_diagnostics_background,
-                        args=(run_id, run_code, int(adapter["id"]), level),
+                        args=(run_id, run_code, int(adapter["id"]), level, shared_run),
                         daemon=True,
                         name=f"diag-{run_code}",
                     ).start()
                 else:
-                    self._execute_diagnostics(run_id, run_code, int(adapter["id"]), level)
+                    self._execute_diagnostics(
+                        run_id, run_code, int(adapter["id"]), level, shared_run=shared_run,
+                    )
             row = self._find_run(run_code)
             data = {
                 "run_id": run_code,
@@ -732,6 +754,7 @@ class ManagementService:
 
     def _run_diagnostics_background(
         self, run_id: int, run_code: str, adapter_id: int, level: str,
+        shared_run: str | None = None,
     ) -> None:
         """后台线程执行 T2/T3 诊断（POST /runs 立即返回 202 queued）。
 
@@ -744,13 +767,15 @@ class ManagementService:
         try:
             bg.execute("PRAGMA foreign_keys = ON")
             bg.execute("PRAGMA busy_timeout = 30000")
-            self._execute_diagnostics(run_id, run_code, adapter_id, level, conn=bg)
+            self._execute_diagnostics(
+                run_id, run_code, adapter_id, level, conn=bg, shared_run=shared_run,
+            )
         finally:
             bg.close()
 
     def _execute_diagnostics(
         self, run_id: int, run_code: str, adapter_id: int, level: str,
-        *, conn: sqlite3.Connection | None = None,
+        *, conn: sqlite3.Connection | None = None, shared_run: str | None = None,
     ) -> None:
         db = conn if conn is not None else self._connection
         started = self._now()
@@ -769,6 +794,42 @@ class ManagementService:
         terminal_state = ""
         llm_calls = 0
         try:
+            def _on_stage(stage_name: Any, round_no: int, phase: str = "start") -> None:
+                """五阶段实时进度（内存）：开始/结束各回调一次，记录逐阶段耗时。
+
+                ``phase="start"`` 由 loop.py 的 ``stage_observer``（每阶段开始前）触发；
+                ``phase="end"`` 由 handoff 的 ``_ObservedStage``（每阶段结束后）触发。
+                """
+                raw = str(getattr(stage_name, "value", stage_name))
+                number = _STAGE_NUMBERS.get(raw)
+                if number is None:
+                    return
+                now_ts = self._time_clock()
+                now_iso = self._now_iso()
+                with self._lock:
+                    live = self._live_progress.get(run_code)
+                    if live is None:
+                        live = {"stages": {}}
+                        self._live_progress[run_code] = live
+                    if phase == "start":
+                        live.update(stage=number, name=raw, round=int(round_no), updated_at=now_iso)
+                        live["stages"].setdefault(str(number), {})["started_at"] = now_ts
+                    else:
+                        item = live["stages"].setdefault(str(number), {})
+                        started = item.get("started_at", now_ts)
+                        item["ended_at"] = now_ts
+                        item["duration_ms"] = max(0, int((now_ts - started) * 1000))
+
+            import inspect as _inspect
+            runner_kwargs: dict[str, Any] = {}
+            try:
+                params = _inspect.signature(self._runner).parameters
+                if "shared_run" in params and shared_run:
+                    runner_kwargs["shared_run"] = shared_run
+                if "on_stage" in params:
+                    runner_kwargs["on_stage"] = _on_stage
+            except (TypeError, ValueError):
+                pass
             result = self._runner(
                 db,
                 run_code=run_code,
@@ -777,6 +838,7 @@ class ManagementService:
                 level=level,
                 evidence_dir=self._evidence_dir,
                 llm_call_limit=limit,
+                **runner_kwargs,
             )
             terminal_state = result.log.terminal_state.value
             llm_calls = int(result.log.total_cost.llm_calls)
@@ -834,6 +896,9 @@ class ManagementService:
                 message=f"诊断完成 终态={terminal_state}", conn=db,
             )
         db.commit()
+        # 诊断结束（成功/失败均走到这里）：清掉内存实时进度，避免残留。
+        with self._lock:
+            self._live_progress.pop(run_code, None)
 
     def current_runs(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
         limit, offset = parse_pagination(args)
@@ -945,6 +1010,8 @@ class ManagementService:
         with self._lock:
             row = self._find_run(run_id)
             data = self._run_summary(row)
+            live = self._live_progress.get(str(row["run_code"]))
+            data["live_stage"] = dict(live) if live else None
         return success(data, meta=meta)
 
     def get_run_logs(self, run_id: Any, args: Mapping[str, Any], meta: RequestMeta) -> Response:

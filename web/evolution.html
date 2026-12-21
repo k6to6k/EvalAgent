@@ -296,6 +296,8 @@ a{color:inherit;text-decoration:none}
 .run-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
 .run-title{font-size:13px;font-weight:600}
 .run-sub{font-size:12px;color:var(--text-3)}
+.run-note{margin-top:6px;font-size:12px;color:var(--text-3)}
+.run-note.built{color:var(--amber-tx);background:var(--amber-bg);display:inline-block;padding:1px 8px;border-radius:4px}
 .run-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
 .run-field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text-2)}
 .run-field select,.run-field input{border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:12px;font-family:inherit;background:var(--surface);color:var(--text);min-width:110px}
@@ -486,9 +488,17 @@ a{color:inherit;text-decoration:none}
       <div class="run-card" id="run-card">
         <div class="run-head">
           <span class="run-title">发起评测</span>
-          <span class="run-sub">基于共享库锚点 668a0062 的归因诊断发起 · POST /api/v1/runs</span>
+          <span class="run-sub">选一个演示场景（共享库锚点）→ 五阶段诊断 · POST /api/v1/runs。① 为真实评测批次；②③④ 为联调构造批次（非真实评测结果），仅用于演示链路</span>
         </div>
         <div class="run-form">
+          <label class="run-field" for="run-scenario">演示场景
+            <select id="run-scenario">
+              <option value="668a0062a83e4ceebeb9e8a48de4e6bc">① 多跳检索召回劣化（真实批次）</option>
+              <option value="FORMAL-90fb04321f76442a91c459a0a279d1e5">② 同域检索召回略低于阈值（联调构造）</option>
+              <option value="FORMAL-c3a417f03ae7430ab32766a9d5cc730e">③ 跨域检索召回劣化（联调构造）</option>
+              <option value="FORMAL-4140ecad45384b6a967ae3929021d470">④ 多指标对照诊断（联调构造）</option>
+            </select>
+          </label>
           <label class="run-field" for="run-level">级别
             <select id="run-level"><option>T0</option><option>T1</option><option selected>T2</option><option>T3</option></select>
           </label>
@@ -503,6 +513,7 @@ a{color:inherit;text-decoration:none}
           </label>
           <button class="run-go" id="run-go" type="button">发起评测</button>
         </div>
+        <div class="run-note" id="run-scenario-note"></div>
         <div class="run-status" id="run-status" hidden></div>
         <pre class="run-log" id="run-log" hidden></pre>
       </div>
@@ -589,6 +600,7 @@ function HEADERS() {
 let CURRENT = null;   // /evolution/loops/current 的 data
 let CHANGES = [];     // /change-requests 的全部 items（含待审批/已生效/已撤销）
 let ARCHIVE = null;   // /evolution/archive 的 data
+let LIVE_PROGRESS = null;  // 发起评测运行期的实时阶段（{stage,name,round,run_id}），驱动 hero 同一套五环
 let ME = null;        // formal：/auth/me 的 data（username / approval_role）
 let RUNTIME = null;   // formal：{health, capabilities}
 let ACTION_IN_FLIGHT = false;
@@ -808,6 +820,14 @@ function runStatusLine(run) {
   if (run.progress != null) line += ' · 进度 ' + Math.round(Number(run.progress) * 100) + '%';
   if (run.llm_call_count != null) line += ' · LLM ' + run.llm_call_count + '/' + (run.llm_call_limit != null ? run.llm_call_limit : '—');
   if (run.error_message) line += ' · ' + run.error_message;
+  if (run.live_stage) {
+    const ls = run.live_stage;
+    if (ls.stage) {
+      line += ' · 第 ' + (ls.round || 1) + ' 轮 · 第 ' + ls.stage + ' 阶段 ' + (STAGE_NAMES[ls.stage] || ls.name || '');
+    } else {
+      line += ' · 第 ' + (ls.round || 1) + ' 轮 · 准备中';
+    }
+  }
   return line;
 }
 
@@ -817,6 +837,7 @@ async function doStartRun() {
   const adapterId = document.getElementById('run-adapter').value.trim();
   const datasetIds = document.getElementById('run-dataset').value.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
   const reportFormat = document.getElementById('run-format').value;
+  const sharedRun = document.getElementById('run-scenario').value;
   if (!adapterId) { toast('请填写适配器', true); return; }
   if (!datasetIds.length) { toast('请至少选择一个评测题库', true); return; }
   btn.disabled = true;
@@ -831,7 +852,7 @@ async function doStartRun() {
   try {
     const data = await api('/runs', {
       method: 'POST',
-      body: JSON.stringify({ adapter_id: adapterId, dataset_ids: datasetIds, level: level, report_format: reportFormat }),
+      body: JSON.stringify({ adapter_id: adapterId, dataset_ids: datasetIds, level: level, report_format: reportFormat, shared_run: sharedRun }),
     });
     toast('已受理：' + data.run_id);
     pollRun(data.run_id);
@@ -840,6 +861,20 @@ async function doStartRun() {
     statusEl.textContent = '发起失败：' + e.message;
     toast('发起失败：' + e.message, true);
   }
+}
+
+/* 发起评测的实时进度：写进 LIVE_PROGRESS，由 hero 的同一套五环渲染（不在卡片里再画一套）。 */
+function renderLiveStages(live, runId) {
+  // live_stage 在「已受理、第一阶段未开始」时为 {"stages": {}}（无 stage）→ 也进入实时视图（stage=0 准备中），
+  // 否则 hero 会回退显示上一个已完成循环（CURRENT），看起来五环不动。
+  LIVE_PROGRESS = live
+    ? {
+        stage: live.stage || 0, name: live.name || '', round: live.round || 1,
+        stages: live.stages || {},
+        run_id: runId || LIVE_PROGRESS && LIVE_PROGRESS.run_id || '',
+      }
+    : null;
+  renderHero();
 }
 
 async function pollRun(runId) {
@@ -852,6 +887,7 @@ async function pollRun(runId) {
     const logs = await api('/runs/' + encodeURIComponent(runId) + '/logs?after_seq=' + RUN_SEQ);
     statusEl.hidden = false;
     statusEl.textContent = runStatusLine(run);
+    renderLiveStages(run.live_stage || null, run.run_id);
     const items = logs.items || [];
     if (items.length) {
       logEl.hidden = false;
@@ -864,6 +900,7 @@ async function pollRun(runId) {
     if (run.status === 'completed' || run.status === 'failed') {
       btn.disabled = false;
       toast(run.status === 'completed' ? ('评测完成：' + runId) : ('评测失败：' + (run.error_message || runId)), run.status !== 'completed');
+      renderLiveStages(null);
       loadAll();
       return;
     }
@@ -878,6 +915,7 @@ async function pollRun(runId) {
 // ===== 阶段渲染 =====
 const STAGE_NAMES = { 1:'感知', 2:'规划', 3:'行动', 4:'归因', 5:'进化' };
 const STAGE_HINTS = { 1:'立案', 2:'规划', 3:'执行', 4:'归因', 5:'审批' };
+const STAGE_EXECUTORS = { 1:'确定性代码', 2:'LLM', 3:'确定性代码', 4:'LLM', 5:'人工审批' };
 
 function stageCss(status) {
   // 后端 status: done / running / pending_approval / pending / failed
@@ -926,6 +964,35 @@ function renderSteps(stages) {
 // ===== Hero 渲染 =====
 function renderHero() {
   const main = document.getElementById('hero-main');
+  if (LIVE_PROGRESS) {
+    // 发起评测运行期：hero 的同一套五环显示实时进度（不用 CURRENT —— 新 loop 在事务未提交前不可见）
+    const lp = LIVE_PROGRESS;
+    const stageNo = Number(lp.stage) || 0;
+    const lpStages = lp.stages || {};
+    const stages = [];
+    for (let i = 1; i <= 5; i++) {
+      const meta = lpStages[String(i)] || {};
+      stages.push({
+        stage: i,
+        name: STAGE_NAMES[i] || '',
+        executor: STAGE_EXECUTORS[i] || '',
+        duration_ms: meta.duration_ms != null ? meta.duration_ms : null,
+        status: (stageNo > 0 && i < stageNo) ? 'done' : (i === stageNo ? 'running' : 'pending'),
+      });
+    }
+    const liveTitle = stageNo > 0
+      ? ('第 ' + (lp.round || 1) + ' 轮 · 第 ' + stageNo + ' 阶段 ' + (STAGE_NAMES[stageNo] || lp.name || ''))
+      : ('第 ' + (lp.round || 1) + ' 轮 · 准备中（等待第一阶段开始）');
+    main.innerHTML = `
+      <div class="hero-loop">${esc(lp.run_id || '')} · 评测运行中</div>
+      <div style="display:flex;align-items:center;gap:10px;margin-top:2px">
+        <span class="hero-title">${esc(liveTitle)}</span>
+        <span class="hero-badge"><span class="dot"></span>进行中</span>
+      </div>
+      <div class="steps">${renderSteps(stages)}</div>
+      <div class="hero-status"><span>Agent <b>运行中</b></span></div>`;
+    return;
+  }
   if (!CURRENT) {
     main.innerHTML = `<div class="empty-state"><div class="es-ic">📭</div><div class="es-t">暂无进行中的进化循环</div><div class="es-g">当感知到指标劣化时会自动立案</div></div>`;
   } else {
@@ -941,8 +1008,8 @@ function renderHero() {
     });
     const running = cur.agent_stats && cur.agent_stats.running;
     const llm = cur.agent_stats ? cur.agent_stats.llm_calls : '';
-    const guardrails = (cur.guardrails || []).map(function(g, i){
-      return `<span>${esc(g)} <b>${i===0?'零 LLM':(i===1?'不可改':'须人批')}</b></span>`;
+    const guardrails = (cur.guardrails || []).map(function(g){
+      return `<span>${esc(g)}</span>`;
     }).join('<span class="sep">·</span>');
 
     main.innerHTML = `
@@ -1713,6 +1780,41 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // 发起评测（单页跑通）
   document.getElementById('run-go').addEventListener('click', doStartRun);
+
+  // 演示场景 → 自动带出对应数据集（场景变了，数据集跟着变）
+  // ④ ②③ 锚点由 data/wiki_e2e/seed_scenario_batches.py 生成（联调构造数据，非真实评测结果），
+  // 重种后以 data/wiki_e2e/seed_scenario_batches.state.json 的 scenarios 为准。
+  const SCENARIO_DATASETS = {
+    '668a0062a83e4ceebeb9e8a48de4e6bc': 'QA-D3',
+    'FORMAL-90fb04321f76442a91c459a0a279d1e5': 'QA-D1',
+    'FORMAL-c3a417f03ae7430ab32766a9d5cc730e': 'QA-D2',
+    'FORMAL-4140ecad45384b6a967ae3929021d470': 'QA-D1,QA-D2,QA-D3',
+  };
+  const SCENARIO_NOTES = {
+    '668a0062a83e4ceebeb9e8a48de4e6bc': '真实评测批次：2026-12-16 实测，QA-D3 多跳召回 0.0952，22 条逐题证据',
+    'FORMAL-90fb04321f76442a91c459a0a279d1e5': '输入批次为联调构造数据，非真实评测结果（该批次未跑探针、无逐题证据）；流程进入规划、行动阶段后仍会真实调用探针与指标服务',
+    'FORMAL-c3a417f03ae7430ab32766a9d5cc730e': '输入批次为联调构造数据，非真实评测结果（该批次未跑探针、无逐题证据）；流程进入规划、行动阶段后仍会真实调用探针与指标服务',
+    'FORMAL-4140ecad45384b6a967ae3929021d470': '输入批次为联调构造数据，非真实评测结果（该批次未跑探针、无逐题证据）；流程进入规划、行动阶段后仍会真实调用探针与指标服务',
+  };
+  const scenSel = document.getElementById('run-scenario');
+  const scenNote = document.getElementById('run-scenario-note');
+  function syncScenarioNote() {
+    if (!scenNote || !scenSel) return;
+    const text = SCENARIO_NOTES[scenSel.value] || '';
+    scenNote.textContent = text;
+    scenNote.className = 'run-note' + (text.indexOf('联调构造') >= 0 ? ' built' : '');
+  }
+  if (scenSel) {
+    scenSel.addEventListener('change', function() {
+      const ds = SCENARIO_DATASETS[scenSel.value];
+      if (ds) document.getElementById('run-dataset').value = ds;
+      syncScenarioNote();
+    });
+    if (SCENARIO_DATASETS[scenSel.value]) {
+      document.getElementById('run-dataset').value = SCENARIO_DATASETS[scenSel.value];
+    }
+    syncScenarioNote();
+  }
 
   // 正式模式：登录 / 退出 / 刷新事实（本地模式下这些控件隐藏且不参与请求）。
   document.getElementById('login-form').addEventListener('submit', doLogin);

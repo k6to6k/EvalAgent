@@ -1,4 +1,9 @@
-"""向共享库补种「正式批次」，让 4 个演示场景都能触发 incident → 跑通闭环。
+"""向共享库补种「联调构造批次」，让 4 个演示场景都能触发 incident → 跑通闭环。
+
+【数据性质声明】本脚本产出的 ②③④ 三条 FORMAL 批次是**联调构造数据，不是真实评测结果**：
+没有执行探针、没有逐题证据，仅复制真实批次的 caliber 口径模板后改写 status/值/样本量，
+证据引用（evidence_refs / scoring_evidence_refs）一律清空。仅用于演示五阶段链路，
+不得作为真实劣化结论或验收证据；真实评测批次只有 ①（``668a0062…``）。
 
 背景
 ----
@@ -8,17 +13,25 @@
 「样本量不足出灯」被读成 UNCERTAIN，感知阶段直接判不可用 → 不触发。
 
 本脚本复用现有 run_metric 的 caliber scope 模板（真实指纹/口径不变），只改
-关键字段为正式口径，再按场景补种 3 条 formal 批次：
+关键字段为正式口径，再按场景补种 3 条 formal 批次（联调构造）：
 
     ② 同域检索召回略低于阈值  : recall_in_domain  0.9844  green  (QA-D1, 192)
     ③ 跨域检索召回劣化        : recall_cross_domain 0.55    red    (QA-D2, 40)   # 联调造劣化值
     ④ 三指标对照诊断          : multi_hop 0.0952 red + in_domain 0.9844 green + cross 1.0 green
 
-仅用于本地链路联调演示，不是正式劣化结论。
+用法::
+
+    python seed_scenario_batches.py                       # 对共享库执行
+    python seed_scenario_batches.py --db <副本路径>        # 先在副本上试跑
+
+每次执行会按上次生成的锚点（记录在 ``seed_scenario_batches.state.json``，首次为
+早期手工构造的三条 FORMAL 批次）先删除旧构造批次，再重新种入，保证可重复执行。
+库内另有一条早期遗留 FORMAL 批次（run 48）不在本脚本管理范围，不会被删除。
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -26,6 +39,14 @@ from pathlib import Path
 from uuid import uuid4
 
 DB = Path(__file__).with_name("shared_v13.sqlite3")
+STATE = Path(__file__).with_name("seed_scenario_batches.state.json")
+
+# 本脚本首次执行前，共享库中已有的三条手工构造的 FORMAL 批次（待清理）
+LEGACY_SEEDED_RUN_CODES = (
+    "FORMAL-453e901426e844e7bb107e0546fd30ba",  # ② 同域
+    "FORMAL-368863ce244e4f4da1543214be090f28",  # ③ 跨域
+    "FORMAL-d82d967c9fb6418aa5d4d3f09befe94c",  # ④ 三指标
+)
 
 SYSTEM_ID = 1
 ADAPTER_ID = 1
@@ -95,6 +116,15 @@ def _formalize(caliber: dict, *, status: str, value: float, sample: int,
     }
     if "provenance" in scope:
         scope["provenance"]["material_origin"] = "registered_resources"
+    # 联调构造批次没有自身真实证据：清空照抄来的来源批次引用，避免误挂真实证据
+    if "evidence_refs" in scope:
+        scope["evidence_refs"] = []
+    if "scoring_evidence_refs" in scope:
+        scope["scoring_evidence_refs"] = []
+    if "evidence_refs" in caliber:
+        caliber["evidence_refs"] = []
+    if "scoring_evidence_refs" in caliber:
+        caliber["scoring_evidence_refs"] = []
     return caliber, scope
 
 
@@ -187,12 +217,50 @@ def _target_value(conn: sqlite3.Connection, metric_code: str) -> float:
     return _target(conn, metric_code)[1]
 
 
-def main() -> None:
-    conn = sqlite3.connect(DB)
+def _delete_runs(conn: sqlite3.Connection, codes: list[str]) -> list[str]:
+    """删除指定 run_code 的构造批次及其指标/数据集/日志行，返回实际删除的 run_code。"""
+    if not codes:
+        return []
+    placeholders = ",".join("?" * len(codes))
+    rows = conn.execute(
+        f"SELECT id, run_code FROM run WHERE run_code IN ({placeholders})", codes
+    ).fetchall()
+    deleted: list[str] = []
+    for row in rows:
+        run_id = row[0]
+        conn.execute("DELETE FROM run_metric WHERE run_id = ?", (run_id,))
+        conn.execute("DELETE FROM run_dataset WHERE run_id = ?", (run_id,))
+        conn.execute("DELETE FROM run_log WHERE run_id = ?", (run_id,))
+        conn.execute("DELETE FROM run WHERE id = ?", (run_id,))
+        deleted.append(row[1])
+    return deleted
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="补种 ②③④ 联调构造批次（非真实评测结果）")
+    parser.add_argument("--db", default=str(DB), help="共享库路径，默认 data/wiki_e2e/shared_v13.sqlite3")
+    parser.add_argument("--state", default=str(STATE), help="锚点状态文件路径")
+    args = parser.parse_args(argv)
+
+    db_path = Path(args.db)
+    state_path = Path(args.state)
+
+    old_codes = []
+    if state_path.exists():
+        try:
+            old_codes = json.loads(state_path.read_text(encoding="utf-8")).get("run_codes") or []
+        except (ValueError, OSError):
+            old_codes = []
+    codes_to_delete = list(LEGACY_SEEDED_RUN_CODES) + [c for c in old_codes if c not in LEGACY_SEEDED_RUN_CODES]
+
+    conn = sqlite3.connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA busy_timeout=5000")
+        conn.execute("BEGIN")
+
+        removed = _delete_runs(conn, codes_to_delete)
 
         scenario_2 = seed_run(conn, [("recall_in_domain", "green", 0.984375, 192, 0.97, 0.99)])
         scenario_3 = seed_run(conn, [("recall_cross_domain", "red", 0.55, 40, 0.42, 0.68)])
@@ -203,9 +271,28 @@ def main() -> None:
         ])
 
         conn.commit()
+        state_path.write_text(
+            json.dumps(
+                {
+                    "note": "联调构造批次锚点（非真实评测结果），由 seed_scenario_batches.py 生成",
+                    "scenarios": {
+                        "2": scenario_2,
+                        "3": scenario_3,
+                        "4": scenario_4,
+                    },
+                    "run_codes": [scenario_2, scenario_3, scenario_4],
+                },
+                ensure_ascii=False,
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
+        if removed:
+            print("已删除旧构造批次:", ", ".join(removed))
         print("② 同域检索召回略低于阈值:", scenario_2)
         print("③ 跨域检索召回劣化:", scenario_3)
         print("④ 三指标对照诊断:", scenario_4)
+        print("（以上均为联调构造数据，非真实评测结果）")
     finally:
         conn.close()
 
