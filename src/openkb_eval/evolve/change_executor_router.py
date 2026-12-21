@@ -76,6 +76,24 @@ class ChangeExecutorRouter:
     def lookup_rollback(self, request: RollbackRequest) -> RollbackReceipt | None:
         return self._resolve(request.target_component).lookup_rollback(request)
 
+    def current_version(self, request: ImplementationRequest) -> str:
+        """Read the bound target's current state digest for recovery checks."""
+        return self._resolve(request.target_component).current_version()
+
+    def validate_recorded_implementation(
+        self, request: ImplementationRequest, source: ProposalSubmission,
+        receipt: Any,
+    ) -> None:
+        """Verify a historical receipt without writing the target."""
+        executor = self._resolve(request.target_component)
+        validator = getattr(executor, "validate_recorded_implementation", None)
+        if not callable(validator):
+            raise ProposalLifecycleError(
+                "RECOVERY_PAYLOAD_VALIDATOR_MISSING",
+                "该执行器不支持历史参数与原回执的独立核对",
+            )
+        validator(request, source, receipt)
+
 
 def rollback_dispatcher_for(runtime: "EvolutionRuntime") -> Any:
     """把 ``EvolutionRuntime`` 适配为管理端 ``RollbackDispatcher`` 纯函数。
@@ -146,4 +164,3 @@ def build_change_executor_router(
 
 
 __all__ = ["ChangeExecutorRouter", "build_change_executor_router", "rollback_dispatcher_for"]
-

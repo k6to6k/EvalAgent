@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from collections import Counter
@@ -9,8 +10,9 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
+from pathlib import Path
 
-from openkb_eval.agent_core.models import AttributionStatus, ProposalType, RiskLevel, RollbackStatus
+from openkb_eval.agent_core.models import AttributionStatus, ProposalStatus, ProposalType, RiskLevel, RollbackStatus
 from openkb_eval.evolve.context import RunContext, utcnow
 from openkb_eval.evolve.risk_policy import (
     evaluate,
@@ -130,8 +132,18 @@ class FormalProposalStore:
 
     def __init__(
         self, connection: sqlite3.Connection, *, required_signatures: int | None = None,
+        payload_root: str | Path | None = None,
     ) -> None:
         self.connection = connection
+        self._payload_root = Path(payload_root).resolve() if payload_root is not None else None
+        if self._payload_root is None:
+            # Legacy direct callers (closeout/mock fixtures) historically kept
+            # payloads under <database directory>/payloads.  Production hosts
+            # pass payload_root explicitly; an out-of-root copy still fails.
+            db_file = next((row[2] for row in connection.execute("PRAGMA database_list")
+                            if row[1] == "main" and row[2]), "")
+            if db_file:
+                self._payload_root = (Path(db_file).parent / "payloads").resolve()
         if required_signatures is not None:
             self.required_signatures = required_signatures
         for statement in self._SCHEMA:
@@ -188,10 +200,24 @@ class FormalProposalStore:
             for submission in submissions:
                 if attribution is None or attribution[0] != submission.round:
                     raise ProposalPersistenceError("提案正文与归因轮次不一致")
+                self._validate_run_ownership(conn, loop_id=loop_id, submission=submission)
                 codes = (
                     [evidence_codes.get(ref) for ref in submission.proposal.evidence_chain]
                     if evidence_codes is not None else submission.proposal.evidence_chain
                 )
+                if evidence_codes is not None:
+                    self._validate_mapping(submission, codes)
+                # Probe raw evidence lives in handoff_evidence because the formal
+                # evidence table only accepts metric/changelog/timing/compare.
+                # When a proposal cites such a current-round action artifact,
+                # materialize the formal index row from the verified payload so
+                # change_request.evidence_chain_json remains resolvable after restart.
+                if evidence_codes is not None:
+                    for ref, code in zip(submission.proposal.evidence_chain, codes, strict=True):
+                        self._ensure_action_evidence(
+                            conn, loop_id=loop_id, round_no=submission.round, code=code,
+                            local_id=ref,
+                        )
                 if any(conn.execute(
                     "SELECT 1 FROM evidence WHERE evidence_code = ?", (code,),
                 ).fetchone() is None for code in codes):
@@ -213,6 +239,197 @@ class FormalProposalStore:
                 elif tuple(existing) != body:
                     raise ProposalPersistenceError("同一来源键已有不同提案正文、证据或归因")
 
+    @staticmethod
+    def _validate_mapping(submission: ProposalSubmission, codes: Sequence[object]) -> None:
+        """Reject missing/duplicate aliases and codes shared by two local aliases."""
+        chain = list(submission.proposal.evidence_chain)
+        local_ids = {item.evidence_id for item in submission.evidence}
+        if any(not isinstance(code, str) or not code.strip() for code in codes):
+            raise ProposalPersistenceError("提案证据编号映射缺失或无效")
+        if len(codes) != len(chain) or len(set(codes)) != len(codes):
+            raise ProposalPersistenceError("提案证据引用存在重复或缺失映射")
+        if any(ref not in local_ids for ref in chain):
+            raise ProposalPersistenceError("提案证据别名缺少本轮行动证据")
+
+    @staticmethod
+    def _has_action_tables(conn: sqlite3.Connection) -> bool:
+        tables = {
+            row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table' "
+                "AND name IN ('handoff_evidence', 'handoff_step_result', 'eval_recipe')"
+            )
+        }
+        return len(tables) == 3
+
+    def _validate_run_ownership(
+        self, conn: sqlite3.Connection, *, loop_id: int, submission: ProposalSubmission,
+    ) -> None:
+        """A submission's run_id must match the persisted loop/RUN link (no prefix guessing)."""
+        if not self._has_action_tables(conn):
+            return
+        try:
+            row = conn.execute(
+                "SELECT run_id FROM handoff_run_link WHERE loop_id = ?", (loop_id,),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            return
+        if row is None or row[0] != submission.run_id:
+            raise ProposalPersistenceError("提案提交的 run_id 与持久化 RUN/loop 归属不一致")
+
+    def _read_action_evidence(
+        self, conn: sqlite3.Connection, *, loop_id: int, round_no: int, code: object,
+        local_id: object,
+    ) -> dict[str, object]:
+        """Validate ownership, alias, controlled payload and digest of one code."""
+        if not isinstance(code, str) or not code.strip() or not isinstance(local_id, str):
+            raise ProposalPersistenceError("提案引用的行动证据未写入正式表")
+        if not self._has_action_tables(conn):
+            raise ProposalPersistenceError("提案引用的行动证据未写入正式表")
+        row = conn.execute(
+            """SELECT e.payload_ref, e.payload_digest, e.source, e.local_evidence_id,
+                      e.evidence_id, s.related_run_id, s.tool, r.loop_id, r.round
+               FROM handoff_evidence e
+               JOIN handoff_step_result s ON s.id = e.step_result_id
+               JOIN eval_recipe r ON r.id = s.recipe_id
+               WHERE e.evidence_code = ?""",
+            (code,),
+        ).fetchone()
+        if row is None or row[7] != loop_id or row[8] != round_no:
+            raise ProposalPersistenceError("提案引用的行动证据未写入正式表")
+        payload_ref, payload_digest, source, row_local, linked_id, related_run_id, tool = row[:7]
+        if row_local != local_id:
+            raise ProposalPersistenceError("提案证据别名与行动证据归属不一致")
+        try:
+            if self._payload_root is None:
+                raise ValueError("controlled evidence root not configured")
+            resolved = Path(str(payload_ref)).resolve()
+            if not resolved.is_relative_to(self._payload_root):
+                raise ValueError("evidence payload outside controlled root")
+            raw = resolved.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != payload_digest:
+                raise ValueError("evidence payload digest mismatch")
+            archive = json.loads(raw)
+            if not isinstance(archive, dict):
+                raise ValueError("evidence payload is not an object")
+            meta = archive.get("evidence")
+            if not isinstance(meta, dict) or meta.get("evidence_id") != local_id:
+                raise ValueError("evidence payload alias mismatch")
+            source = meta.get("source") or source
+            title = str(meta.get("supports") or meta.get("summary") or tool or row_local)
+            detail = str(meta.get("summary") or meta.get("locator") or row_local or code)
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            raise ProposalPersistenceError("提案引用的行动证据正文缺失或校验失败") from exc
+        return {
+            "payload_ref": payload_ref, "payload_digest": payload_digest,
+            "source": source, "local_id": row_local, "linked_id": linked_id,
+            "related_run_id": related_run_id, "title": title, "detail": detail,
+        }
+
+    def _validate_action_evidence(
+        self, conn: sqlite3.Connection, *, loop_id: int, round_no: int, code: object,
+        local_id: object,
+    ) -> None:
+        action = self._read_action_evidence(
+            conn, loop_id=loop_id, round_no=round_no, code=code, local_id=local_id,
+        )
+        formal = conn.execute(
+            "SELECT id, payload_ref, payload_digest FROM evidence WHERE evidence_code = ?",
+            (code,),
+        ).fetchone()
+        if formal is None:
+            raise ProposalPersistenceError("提案引用的行动证据未写入正式表")
+        if formal[1] != action["payload_ref"] or formal[2] != action["payload_digest"]:
+            raise ProposalPersistenceError("提案证据正式索引与行动正文不一致")
+        if action["linked_id"] is not None and action["linked_id"] != formal[0]:
+            raise ProposalPersistenceError("提案证据正式索引链接不一致")
+
+    def _ensure_action_evidence(
+        self, conn: sqlite3.Connection, *, loop_id: int, round_no: int, code: object,
+        local_id: object = None,
+    ) -> None:
+        """Materialize one cited probe action artifact into the formal evidence index.
+
+        The payload reference/digest is already persisted by HandoffActionStore.
+        Only the same loop/round may be cited; a missing file, digest mismatch or
+        unowned code is rejected before any draft is written.  Formal metric and
+        changelog rows remain untouched; probe.retrieve/query artifacts use the
+        formal ``compare`` type as the v1.3-compatible representation.
+        """
+        if not isinstance(code, str) or not code.strip():
+            raise ProposalPersistenceError("提案引用的行动证据未写入正式表")
+        if not self._has_action_tables(conn):
+            # Standalone legacy FormalProposalStore tests/callers may only have
+            # the formal index; preserve that path without inventing ownership.
+            if conn.execute("SELECT 1 FROM evidence WHERE evidence_code = ?", (code,)).fetchone() is not None:
+                return
+            raise ProposalPersistenceError("提案引用的行动证据未写入正式表")
+        action = self._read_action_evidence(
+            conn, loop_id=loop_id, round_no=round_no, code=code, local_id=local_id,
+        )
+        formal = conn.execute(
+            "SELECT id, payload_ref, payload_digest FROM evidence WHERE evidence_code = ?",
+            (code,),
+        ).fetchone()
+        if formal is not None:
+            if formal[1] != action["payload_ref"] or formal[2] != action["payload_digest"]:
+                raise ProposalPersistenceError("提案证据正式索引与行动正文不一致")
+            if action["linked_id"] is not None and action["linked_id"] != formal[0]:
+                raise ProposalPersistenceError("提案证据正式索引链接不一致")
+            if action["linked_id"] is None:
+                conn.execute("UPDATE handoff_evidence SET evidence_id = ? WHERE evidence_code = ?",
+                             (formal[0], code))
+            return
+        # Existing _evidence_type maps metric/changelog explicitly. Probe query,
+        # retrieve and other raw probe evidence use compare, matching v1.3's four
+        # allowed evidence types and the historical sqlite_loop projection.
+        kind = {"METRIC_RESULT": "metric", "CHANGE_LOG": "changelog"}.get(
+            str(action["source"]), "compare",
+        )
+        cursor = conn.execute(
+            """INSERT INTO evidence
+               (evidence_code, evidence_type, title, detail, payload_ref, payload_digest,
+                related_run_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (code, kind, str(action["title"])[:500] or "action evidence",
+             str(action["detail"])[:2000] or code,
+             action["payload_ref"], action["payload_digest"], action["related_run_id"],
+             utcnow().isoformat()),
+        )
+        conn.execute(
+            "UPDATE handoff_evidence SET evidence_id = ? WHERE evidence_code = ?",
+            (cursor.lastrowid, code),
+        )
+
+    def _validate_draft_evidence(
+        self, conn: sqlite3.Connection, *, loop_id: int, evidence_codes_json: str,
+        submission: ProposalSubmission,
+    ) -> None:
+        """Revalidate persisted draft evidence before queueing or lifecycle changes."""
+        self._validate_run_ownership(conn, loop_id=loop_id, submission=submission)
+        try:
+            codes = json.loads(evidence_codes_json)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ProposalPersistenceError("提案证据映射损坏") from exc
+        if not isinstance(codes, list):
+            raise ProposalPersistenceError("提案证据映射损坏")
+        if self._has_action_tables(conn):
+            self._validate_mapping(submission, codes)
+            for ref, code in zip(submission.proposal.evidence_chain, codes, strict=True):
+                self._validate_action_evidence(
+                    conn, loop_id=loop_id, round_no=submission.round, code=code, local_id=ref,
+                )
+            return
+        # Legacy standalone proposal store without handoff action tables: only
+        # the formal index can be checked; preserve its historical callers.
+        chain = list(submission.proposal.evidence_chain)
+        if (len(codes) != len(chain) or any(not isinstance(c, str) or not c for c in codes)
+                or len(set(codes)) != len(codes)):
+            raise ProposalPersistenceError("提案证据引用存在重复或缺失映射")
+        if any(conn.execute(
+            "SELECT 1 FROM evidence WHERE evidence_code = ?", (code,),
+        ).fetchone() is None for code in codes):
+            raise ProposalPersistenceError("提案引用的行动证据未写入正式表")
+
     def enqueue(self, submissions: Sequence[ProposalSubmission]) -> list[ProposalEnqueueResult]:
         if not submissions:
             return []
@@ -229,6 +446,10 @@ class FormalProposalStore:
                 if draft[2] != payload:
                     results.append(ProposalEnqueueResult(None))
                     continue
+                self._validate_draft_evidence(
+                    self.connection, loop_id=draft[0], evidence_codes_json=draft[3],
+                    submission=submission,
+                )
                 queued = self.get(proposal_ref)
                 if queued is not None:
                     results.append(ProposalEnqueueResult(queued))
@@ -359,6 +580,18 @@ class FormalProposalStore:
             if (record := self.get(ref)) is not None
         )
 
+    def list_all(self) -> tuple[ProposalRecord, ...]:
+        """Read all queued formal proposals in stable queue order."""
+        return tuple(
+            record
+            for (ref,) in self.connection.execute(
+                "SELECT q.proposal_ref FROM handoff_proposal_queue AS q "
+                "JOIN handoff_proposal_draft AS d ON d.proposal_ref = q.proposal_ref "
+                "ORDER BY d.round, q.proposal_id",
+            )
+            if (record := self.get(ref)) is not None
+        )
+
     def get_archive(self, proposal_ref: str) -> EvolutionArchive | None:
         row = self.connection.execute(
             "SELECT a.verdict FROM evolution_archive AS a "
@@ -382,6 +615,84 @@ class FormalProposalStore:
             proposal_ref.replace("proposal:", "evolution-archive:", 1), record, verdict,
         )
 
+    def record_rollback_closeout(
+        self, proposal_ref: str, *, cycle_id: str, rollback_ref: str, batch: dict,
+        source_run_id: str | None = None,
+    ) -> dict:
+        """Record separate rollback-recovery closure; never labelled gain_confirmed.
+
+        Stored in its own table so the existing gain archive CHECK constraint and
+        semantics remain unchanged.  Idempotent by (proposal_ref, cycle_id).
+        """
+        from openkb_eval.evolve.context import utcnow
+        archive_ref = f"rollback-recovery:{proposal_ref}:{cycle_id}"
+        with self._write("撤销恢复归档写入失败"):
+            conn = self.connection
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS rollback_recovery_archive ("
+                "archive_ref TEXT PRIMARY KEY, proposal_ref TEXT NOT NULL, cycle_id TEXT NOT NULL, "
+                "rollback_ref TEXT NOT NULL, source_run_id TEXT, task_id TEXT, batch_json TEXT NOT NULL, "
+                "verdict TEXT NOT NULL CHECK (verdict IN ('recovery_verified','recovery_incomplete')), "
+                "archived_at TEXT NOT NULL, UNIQUE(proposal_ref, cycle_id))"
+            )
+            columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(rollback_recovery_archive)")
+            }
+            if "source_run_id" not in columns:
+                conn.execute(
+                    "ALTER TABLE rollback_recovery_archive ADD COLUMN source_run_id TEXT"
+                )
+            existing = conn.execute(
+                "SELECT archive_ref, proposal_ref, cycle_id, rollback_ref, source_run_id, task_id, "
+                "batch_json, verdict, archived_at "
+                "FROM rollback_recovery_archive WHERE proposal_ref=? AND cycle_id=?",
+                (proposal_ref, cycle_id),
+            ).fetchone()
+            if existing is None:
+                conn.execute(
+                    "INSERT INTO rollback_recovery_archive(archive_ref, proposal_ref, cycle_id, rollback_ref, "
+                    "source_run_id, task_id, batch_json, verdict, archived_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (archive_ref, proposal_ref, cycle_id, rollback_ref, source_run_id,
+                     str(batch.get("task_id") or "") or None,
+                     _json(batch), "recovery_verified", utcnow().isoformat()),
+                )
+                existing = conn.execute(
+                    "SELECT archive_ref, proposal_ref, cycle_id, rollback_ref, source_run_id, task_id, "
+                    "batch_json, verdict, archived_at "
+                    "FROM rollback_recovery_archive WHERE proposal_ref=? AND cycle_id=?",
+                    (proposal_ref, cycle_id),
+                ).fetchone()
+            return {"archive_ref": existing[0], "proposal_ref": existing[1], "cycle_id": existing[2],
+                    "rollback_ref": existing[3], "source_run_id": existing[4], "task_id": existing[5],
+                    "batch": json.loads(existing[6]), "verdict": existing[7],
+                    "archived_at": existing[8], "kind": "rollback_recovery_not_gain"}
+
+    def get_rollback_recovery(
+        self, proposal_ref: str, *, cycle_id: str | None = None,
+    ) -> dict | None:
+        """Read the separate rollback-recovery archive (never a gain verdict)."""
+        table = self.connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rollback_recovery_archive'"
+        ).fetchone()
+        if table is None:
+            return None
+        query = (
+            "SELECT archive_ref, proposal_ref, cycle_id, rollback_ref, source_run_id, task_id, "
+            "batch_json, verdict, archived_at FROM rollback_recovery_archive WHERE proposal_ref = ?"
+        )
+        params: tuple[object, ...] = (proposal_ref,)
+        if cycle_id is not None:
+            query += " AND cycle_id = ?"
+            params += (cycle_id,)
+        query += " ORDER BY archived_at DESC LIMIT 1"
+        row = self.connection.execute(query, params).fetchone()
+        if row is None:
+            return None
+        return {"archive_ref": row[0], "proposal_ref": row[1], "cycle_id": row[2],
+                "rollback_ref": row[3], "source_run_id": row[4], "task_id": row[5],
+                "batch": json.loads(row[6]), "verdict": row[7], "archived_at": row[8],
+                "kind": "rollback_recovery_not_gain"}
+
     def _append_lifecycle_event(
         self,
         proposal_ref: str,
@@ -396,6 +707,54 @@ class FormalProposalStore:
                 return ProposalEventResult(record, event, created=False)
             if event.proposal_ref != proposal_ref or event.prior_status != record.status.value:
                 raise ProposalPersistenceError("追加事件与提案或当前状态不一致")
+            # New approvals and implementations require intact action evidence.
+            # A rollback is a safety recovery: the lifecycle layer still checks
+            # actor authorization, the original implementation receipt, target
+            # version and snapshot before a real receipt can be stored. Do not
+            # let damaged historical action evidence block that recovery path.
+            allow_recovery = (
+                event.event_type == "ROLLBACK"
+                and record.status in (
+                    ProposalStatus.APPLIED, ProposalStatus.VERIFYING,
+                    ProposalStatus.CONFIRMED, ProposalStatus.EXPIRED,
+                )
+            )
+            if not allow_recovery:
+                draft = self.connection.execute(
+                    "SELECT loop_id, evidence_codes_json FROM handoff_proposal_draft "
+                    "WHERE proposal_ref = ?", (proposal_ref,),
+                ).fetchone()
+                if draft is None:
+                    raise ProposalPersistenceError("提案缺少证据映射")
+                self._validate_draft_evidence(
+                    self.connection, loop_id=draft[0], evidence_codes_json=draft[1],
+                    submission=record.submission,
+                )
+            else:
+                draft = self.connection.execute(
+                    "SELECT loop_id, evidence_codes_json FROM handoff_proposal_draft "
+                    "WHERE proposal_ref = ?", (proposal_ref,),
+                ).fetchone()
+                try:
+                    if draft is None:
+                        raise ProposalPersistenceError("提案缺少证据映射")
+                    self._validate_draft_evidence(
+                        self.connection, loop_id=draft[0], evidence_codes_json=draft[1],
+                        submission=record.submission,
+                    )
+                except ProposalPersistenceError as exc:
+                    # Keep recovery possible, but never silently ignore damaged
+                    # historical evidence: persist an auditable anomaly row.
+                    self.connection.execute(
+                        "CREATE TABLE IF NOT EXISTS handoff_recovery_audit ("
+                        "audit_id INTEGER PRIMARY KEY AUTOINCREMENT, proposal_ref TEXT NOT NULL, "
+                        "event_type TEXT NOT NULL, reason TEXT NOT NULL, created_at TEXT NOT NULL)"
+                    )
+                    self.connection.execute(
+                        "INSERT INTO handoff_recovery_audit "
+                        "(proposal_ref, event_type, reason, created_at) VALUES (?, ?, ?, ?)",
+                        (proposal_ref, event.event_type, str(exc)[:1000], utcnow().isoformat()),
+                    )
             self._store_event(record, event)
             current = replace(record, later_events=(*record.later_events, event))
             return ProposalEventResult(current, event, created=True)

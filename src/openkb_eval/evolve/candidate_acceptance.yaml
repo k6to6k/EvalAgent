@@ -1,0 +1,13 @@
+# Local candidate acceptance only. Not a weekly trend or a default deployment rule.
+rules_version: candidate-recall-red-v1
+is_example: false
+rules:
+  - rule_id: S4-D1-LOCAL-TARGET
+    rule_version: "1"
+    source: "Local acceptance: latest recall_in_domain must be below its verified effective target; CI must also confirm the miss. Caller checks S4 batch provenance and target identity."
+    applies_to: {metric_ids: [recall_in_domain]}
+    window: {periods: 1}
+    threshold: {type: below_target}
+    preconditions: {min_sample_size: 200, same_dataset_version: true, require_formal: true, require_reportable: true, require_ci_confirmation: true, require_evidence: true}
+    action: create_incident
+    enabled: true

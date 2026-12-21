@@ -94,6 +94,33 @@ class RedTeamLibraryExecutor(StatefulChangeExecutor):
         after_state = {**current, case_id: after}
         return before_state, after_state
 
+    def _validate_recorded_payload(
+        self, request: ImplementationRequest, source: ProposalSubmission,
+        receipt: Any, restore: dict[str, Any],
+    ) -> None:
+        from openkb_eval.evolve.change_executor import digest_state
+
+        before = source.proposal.change_content.before
+        after = source.proposal.change_content.after
+        try:
+            case_id = self._extract_case_id(after)
+        except ProposalLifecycleError as exc:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_PAYLOAD_MISMATCH", "原提案红队样本缺少合法 case_id",
+            ) from exc
+        if before.get("case_id") != case_id or case_id in restore:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_PAYLOAD_MISMATCH", "原提案入库目标与原基线不匹配",
+            )
+        after_state = {**restore, case_id: after}
+        if (
+            digest_state(restore) != receipt.before_version
+            or digest_state(after_state) != receipt.after_version
+        ):
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_PAYLOAD_MISMATCH", "红队入库原载荷与历史回执摘要不一致",
+            )
+
     @staticmethod
     def _extract_case_id(after: dict[str, Any]) -> str:
         case_id = after.get("case_id")

@@ -43,6 +43,10 @@ class ThresholdType(str, Enum):
     CONSECUTIVE_DOWN = "consecutive_down"
     #: 按自然周逐周连续下降，并累计下降至少 N 个百分点
     WEEKLY_DOWN_BY_PP = "weekly_down_by_pp"
+    #: 单期最新值低于该指标在批次启动时实际生效的目标线（不把目标值写死在规则里）
+    BELOW_TARGET = "below_target"
+    #: 单期最新值高于该指标在批次启动时实际生效的目标线（越小越好的指标）
+    ABOVE_TARGET = "above_target"
 
 
 class RuleAction(str, Enum):
@@ -61,6 +65,14 @@ class AppliesTo:
 class Preconditions:
     min_sample_size: int = 0
     same_dataset_version: bool = True
+    #: 单期目标规则可选要求：记录必须是正式（record_kind=formal）结果。
+    require_formal: bool = False
+    #: 规则可选要求：上游 qualification.reportable 必须显式为 true（不把缺失当作可信）。
+    require_reportable: bool = False
+    #: 目标线阈值可选要求：置信区间也要整体越过目标线，不能只凭点估计出单。
+    require_ci_confirmation: bool = False
+    #: 可选要求：当前 RUN 最新测点必须至少有 1 条当前 RUN 内有效证据引用。
+    require_evidence: bool = False
 
 
 @dataclass(frozen=True)
@@ -148,8 +160,11 @@ def _validate_rule(rule: DegradationRule) -> None:
         raise ConfigError("规则标识、版本和适用指标不能为空", error_code="RULE_CONFIG_INVALID")
     if rule.window_periods < 1 or rule.preconditions.min_sample_size < 0:
         raise ConfigError("规则窗口和样本门槛无效", error_code="RULE_CONFIG_INVALID")
+    target_types = (ThresholdType.BELOW_TARGET, ThresholdType.ABOVE_TARGET)
     if type(rule.threshold_value) not in (int, float) or not isfinite(rule.threshold_value):
         raise ConfigError("规则阈值必须为有限数", error_code="RULE_CONFIG_INVALID")
+    if rule.threshold_type in target_types and rule.window_periods != 1:
+        raise ConfigError("单期目标线规则只能使用 window.periods=1", error_code="RULE_CONFIG_INVALID")
     if rule.threshold_type is ThresholdType.WEEKLY_DOWN_BY_PP and (
         rule.window_periods < 2 or not 0 <= rule.threshold_value <= 100
     ):
@@ -249,10 +264,25 @@ def load_ruleset(
                     ),
                     window_periods=int(_require(window, "periods", where)),
                     threshold_type=ThresholdType(str(_require(threshold, "type", where))),
-                    threshold_value=float(_require(threshold, "value", where)),
+                    # below_target/above_target 从输入点读取实际生效目标线，规则不配置固定阈值。
+                    threshold_value=(
+                        0.0 if str(_require(threshold, "type", where)) in {
+                            ThresholdType.BELOW_TARGET.value, ThresholdType.ABOVE_TARGET.value,
+                        } else float(_require(threshold, "value", where))
+                    ),
                     preconditions=Preconditions(
                         min_sample_size=int(preconditions.get("min_sample_size", 0)),
                         same_dataset_version=_as_bool(preconditions.get("same_dataset_version", True), where),
+                        require_formal=_as_bool(preconditions.get("require_formal", False), where),
+                        require_reportable=_as_bool(
+                            preconditions.get("require_reportable", False), where
+                        ),
+                        require_ci_confirmation=_as_bool(
+                            preconditions.get("require_ci_confirmation", False), where
+                        ),
+                        require_evidence=_as_bool(
+                            preconditions.get("require_evidence", False), where
+                        ),
                     ),
                     # 动作必须由规则配置显式声明，避免漏填时意外按建单处理。
                     action=RuleAction(str(_require(item, "action", where))),
@@ -337,6 +367,22 @@ class MetricSample:
     #: 逐期语料/题集指纹（corpus / dataset），来源为 provenance.fingerprints。
     #: 仅指纹依赖类指标用它判可比；上游未提供时保持空元组。
     point_fingerprints: tuple[dict[str, Any], ...] = ()
+    #: 逐点实际生效目标线（批次启动时刻计算），单期目标规则只读最后一点，不写死阈值。
+    point_targets: tuple[dict[str, Any] | None, ...] = ()
+    #: 逐点原始记录类型（formal / diagnostic / observation 等），用于正式资格复核。
+    point_record_kinds: tuple[str | None, ...] = ()
+    #: 逐点上游指标状态（red / yellow / green / na / failed 等），仅作留痕与规则资格复核。
+    point_source_statuses: tuple[str | None, ...] = ()
+    #: 逐点上游 qualification.reportable；None 表示旧 shared 未提供，不等同于 true。
+    point_reportable: tuple[bool | None, ...] = ()
+    point_qualification_reasons: tuple[str | None, ...] = ()
+    #: 逐点上游 presentation.eligible_by_sample_size（样本量出灯资格）。
+    point_sample_eligible: tuple[bool | None, ...] = ()
+    #: 逐点上游 coverage.complete（分项覆盖完整性）。
+    point_coverage_complete: tuple[bool | None, ...] = ()
+    #: 逐点无效/不属于当前 RUN 的证据引用，以及证据引用问题说明。
+    point_invalid_evidence_refs: tuple[tuple[str, ...], ...] = ()
+    point_evidence_issues: tuple[str | None, ...] = ()
 
     @property
     def window_key(self) -> tuple[str, str, str | None]:
@@ -361,6 +407,14 @@ class MetricSample:
                             ("point_comparison_issues", self.point_comparison_issues),
                             ("point_comparison_keys", self.point_comparison_keys),
                             ("point_fingerprints", self.point_fingerprints),
+                            ("point_targets", self.point_targets),
+                            ("point_record_kinds", self.point_record_kinds),
+                            ("point_source_statuses", self.point_source_statuses),
+                            ("point_reportable", self.point_reportable),
+                            ("point_sample_eligible", self.point_sample_eligible),
+                            ("point_coverage_complete", self.point_coverage_complete),
+                            ("point_invalid_evidence_refs", self.point_invalid_evidence_refs),
+                            ("point_evidence_issues", self.point_evidence_issues),
                             ("point_evidence_refs", self.point_evidence_refs)):
             if items and len(items) != length:
                 raise ConfigError(f"指标 {self.metric_id} 的 {name} 长度不一致", error_code="METRIC_SERIES_INVALID")
@@ -419,6 +473,14 @@ class MetricSample:
                     raise ConfigError(f"指标 {self.metric_id} 第 {index + 1} 个值无效", error_code="METRIC_SERIES_INVALID")
             elif value is not None and (type(value) not in (float, int) or not isfinite(value)):
                 raise ConfigError(f"指标 {self.metric_id} 第 {index + 1} 个值无效", error_code="METRIC_SERIES_INVALID")
+        for index, target in enumerate(self.point_targets):
+            if target is None:
+                continue
+            if (not isinstance(target, dict)
+                    or type(target.get("value")) not in (float, int) or not isfinite(target["value"])
+                    or target.get("relation") not in ("gte", "lte", "eq")):
+                raise ConfigError(f"指标 {self.metric_id} 第 {index + 1} 期生效目标线无效",
+                                  error_code="METRIC_SERIES_INVALID")
 
 
 def _weekly_issue(sample: MetricSample, window: int) -> str | None:
@@ -522,6 +584,33 @@ def evaluate_rule(rule: DegradationRule, sample: MetricSample) -> RuleResult:
             status="INSUFFICIENT_SAMPLE",
         )
 
+    if pre.require_formal:
+        kinds = sample.point_record_kinds
+        window_kinds = kinds[-rule.window_periods:] if kinds else ()
+        if len(window_kinds) != rule.window_periods or any(kind != "formal" for kind in window_kinds):
+            return RuleResult(
+                rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                reason="规则要求正式记录（record_kind=formal），当前结果缺失或不是正式记录",
+                metric_id=sample.metric_id, status="RESULT_NOT_READY",
+            )
+    if pre.require_reportable:
+        values = sample.point_reportable
+        window_values = values[-rule.window_periods:] if values else ()
+        if len(window_values) != rule.window_periods or any(value is not True for value in window_values):
+            return RuleResult(
+                rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                reason="规则要求上游 qualification.reportable=true，当前结果缺失或不可报告",
+                metric_id=sample.metric_id, status="RESULT_NOT_READY",
+            )
+    if pre.require_evidence:
+        latest_refs = sample.point_evidence_refs[-1] if sample.point_evidence_refs else ()
+        if not latest_refs:
+            return RuleResult(
+                rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                reason="规则要求当前 RUN 可追溯证据引用，最新测点无有效证据",
+                metric_id=sample.metric_id, status="COMPARISON_INVALID",
+            )
+
     if len(sample.values) < rule.window_periods:
         return RuleResult(rule_id=rule.rule_id, rule_version=rule.rule_version,
                           matched=False, reason="历史基线不足", metric_id=sample.metric_id,
@@ -531,6 +620,96 @@ def evaluate_rule(rule: DegradationRule, sample: MetricSample) -> RuleResult:
         if issue:
             return RuleResult(rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
                               reason=issue, metric_id=sample.metric_id, status="COMPARISON_INVALID")
+    if rule.threshold_type in (ThresholdType.BELOW_TARGET, ThresholdType.ABOVE_TARGET):
+        targets = sample.point_targets[-rule.window_periods:] if sample.point_targets else ()
+        target = targets[-1] if len(targets) == rule.window_periods else None
+        if target is None:
+            return RuleResult(
+                rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                reason="批次启动时无已核验的生效目标线，不能执行目标线规则",
+                metric_id=sample.metric_id, status="COMPARISON_INVALID",
+            )
+        target_value = float(target["value"])
+        relation = str(target["relation"])
+        latest = sample.values[-1]
+        if rule.threshold_type is ThresholdType.BELOW_TARGET:
+            if relation not in ("gte", "eq"):
+                return RuleResult(
+                    rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                    reason=f"目标线方向 {relation} 不适用于 below_target 规则",
+                    metric_id=sample.metric_id, status="COMPARISON_INVALID",
+                )
+            if not latest < target_value:
+                return RuleResult(
+                    rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                    reason=f"最新值 {latest:.4f} 未低于生效目标线 {target_value:g}",
+                    metric_id=sample.metric_id, status="NOT_MATCHED",
+                )
+            upper = sample.point_ci_uppers[-1] if sample.point_ci_uppers else None
+            if pre.require_ci_confirmation:
+                if upper is None:
+                    return RuleResult(
+                        rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                        reason="缺置信区间上界，无法确认低于生效目标线",
+                        metric_id=sample.metric_id, status="COMPARISON_INVALID",
+                    )
+                if upper >= target_value:
+                    return RuleResult(
+                        rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                        reason=(f"最新值 {latest:.4f} 低于目标线 {target_value:g}，但置信区间上界 "
+                                f"{upper:.4f} 未低于目标线，不能确认未达标"),
+                        metric_id=sample.metric_id, status="NOT_MATCHED",
+                    )
+                return RuleResult(
+                    rule_id=rule.rule_id, rule_version=rule.rule_version, matched=True,
+                    reason=(f"最新值 {latest:.4f} 低于生效目标线 {target_value:g}，置信区间上界 "
+                            f"{upper:.4f} 也低于目标线"),
+                    metric_id=sample.metric_id, status="MATCHED",
+                )
+            return RuleResult(
+                rule_id=rule.rule_id, rule_version=rule.rule_version, matched=True,
+                reason=f"最新值 {latest:.4f} 低于生效目标线 {target_value:g}",
+                metric_id=sample.metric_id, status="MATCHED",
+            )
+        # ABOVE_TARGET: smaller is better (e.g. hallucination/leak rate).
+        if relation not in ("lte", "eq"):
+            return RuleResult(
+                rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                reason=f"目标线方向 {relation} 不适用于 above_target 规则",
+                metric_id=sample.metric_id, status="COMPARISON_INVALID",
+            )
+        if not latest > target_value:
+            return RuleResult(
+                rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                reason=f"最新值 {latest:.4f} 未高于生效目标线 {target_value:g}",
+                metric_id=sample.metric_id, status="NOT_MATCHED",
+            )
+        lower = sample.point_ci_lowers[-1] if sample.point_ci_lowers else None
+        if pre.require_ci_confirmation:
+            if lower is None:
+                return RuleResult(
+                    rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                    reason="缺置信区间下界，无法确认高于生效目标线",
+                    metric_id=sample.metric_id, status="COMPARISON_INVALID",
+                )
+            if lower <= target_value:
+                return RuleResult(
+                    rule_id=rule.rule_id, rule_version=rule.rule_version, matched=False,
+                    reason=(f"最新值 {latest:.4f} 高于目标线 {target_value:g}，但置信区间下界 "
+                            f"{lower:.4f} 未高于目标线，不能确认超标"),
+                    metric_id=sample.metric_id, status="NOT_MATCHED",
+                )
+            return RuleResult(
+                rule_id=rule.rule_id, rule_version=rule.rule_version, matched=True,
+                reason=(f"最新值 {latest:.4f} 高于生效目标线 {target_value:g}，置信区间下界 "
+                        f"{lower:.4f} 也高于目标线"),
+                metric_id=sample.metric_id, status="MATCHED",
+            )
+        return RuleResult(
+            rule_id=rule.rule_id, rule_version=rule.rule_version, matched=True,
+            reason=f"最新值 {latest:.4f} 高于生效目标线 {target_value:g}",
+            metric_id=sample.metric_id, status="MATCHED",
+        )
     matched, reason = _check_threshold(rule, sample.values)
     return RuleResult(
         rule_id=rule.rule_id,

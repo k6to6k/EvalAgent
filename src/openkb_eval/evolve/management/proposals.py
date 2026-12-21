@@ -95,18 +95,22 @@ class ProposalSource:
 
     def item(self, record: ProposalRecord) -> dict[str, Any]:
         proposal = record.submission.proposal
+        snapshot = record.risk_snapshot or {}
         approvals = sum(
             1 for event in record.history
             if event.event_type == "APPROVAL" and (event.detail or {}).get("decision") == "APPROVE"
         )
+        effective = str(snapshot.get("effective") or proposal.risk_level.value).lower()
         required = max(
-            self.required_signatures, 2 if proposal.risk_level is RiskLevel.HIGH else 1
+            self.required_signatures,
+            int(snapshot.get("required_signatures") or 0),
+            2 if proposal.risk_level is RiskLevel.HIGH or effective == "high" else 1,
         )
         status = record.standard_status
         allowed = ["retest"] if record.rollback_status is RollbackStatus.SUCCEEDED else _ACTIONS.get(status, [])
         return {
             "chg_id": record.proposal_ref,
-            "risk_level": _RISK[proposal.risk_level.value],
+            "risk_level": _RISK.get(effective, _RISK[proposal.risk_level.value]),
             "target_type": _TARGET_TYPES[proposal.proposal_type.value],
             "target_name": proposal.target_component,
             "title": proposal.proposal_id,

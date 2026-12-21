@@ -238,6 +238,46 @@ class _LegacyRequest:
     request_id: str
 
 
+def _preflight_proposal_db(database: str | Path, proposal_db: str | Path | None) -> None:
+    """Reject incompatible proposal_db combinations before opening/initializing a DB."""
+    if proposal_db is None:
+        return
+    main_path = Path(database).resolve()
+    proposal_path = Path(proposal_db).resolve()
+    if not proposal_path.exists():
+        return
+    try:
+        conn = sqlite3.connect(proposal_path.as_uri() + "?mode=ro", uri=True)
+    except sqlite3.Error:
+        return
+    try:
+        tables = {
+            row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        handoff = {"handoff_proposal_queue", "handoff_proposal_draft"} <= tables
+        if proposal_path == main_path and handoff:
+            raise ValueError(
+                "配置错误：proposal_db 与 database 指向同一正式交接库；"
+                "该库应通过同库 FormalProposalStore 读取，不能作为独立 SqliteProposalStore 打开"
+            )
+        if "change_proposal" in tables:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(change_proposal)")}
+            if not {"proposal_ref", "payload"} <= columns:
+                raise ValueError(
+                    "配置错误：proposal_db 的 change_proposal 缺少 proposal_ref/payload，"
+                    "不是兼容的正式提案存储"
+                )
+        elif handoff:
+            raise ValueError(
+                "配置错误：proposal_db 指向交接库（handoff 表结构），不是独立 SqliteProposalStore；"
+                "请使用同库 FormalProposalStore 路径"
+            )
+    finally:
+        conn.close()
+
+
 class ManagementService:
     """管理端第一阶段服务；连接与事务由本类串行管理。"""
 
@@ -260,6 +300,7 @@ class ManagementService:
         on_approved: Callable[[str, str], Any] | None = None,
         async_diagnostics: bool = False,
     ) -> None:
+        _preflight_proposal_db(database, proposal_db)
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self._clock = clock or _utcnow
@@ -277,7 +318,9 @@ class ManagementService:
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA busy_timeout = 30000")
         try:
-            self._changes = ChangeRequests(self._connection, approval_roster)
+            self._changes = ChangeRequests(
+                self._connection, approval_roster, payload_root=self._evidence_dir,
+            )
             self._reports = Reports(self._connection)
             self._assistant = Assistant(self._connection)
             self._rollback_dispatcher = rollback_dispatcher
@@ -1353,6 +1396,11 @@ class ManagementService:
     def retest_change_request(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
         """撤销成功后按 change-request 维度复测；未撤销不得复测。"""
         return self._change_action(identifier, payload, meta, action="retest")
+
+    def resume_change_request(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
+        """Continuation is a host-specific capability; generic hosts reject safely."""
+        self._require_actor(meta)
+        raise ApiError(2021, "当前部署未提供已批准原单的受控续办入口", http_status=409)
 
     def _change_action(
         self, identifier: str, payload: Any, meta: RequestMeta, *, action: str,

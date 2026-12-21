@@ -1,0 +1,899 @@
+"""B-side formal management merge contract on isolated SQLite and target JSON.
+
+Exercises the real ``FormalManagementService`` path: a main-database formal
+handoff proposal (high-risk ``retrieval_config`` ``retrieve_top_k`` 5 -> 20),
+two distinct-role approvers, capability-gated signatures, real JSON writes and
+rollback, restart idempotency, effective-risk signature thresholds and the
+anti-forgery fields of ``get_change_request``.  No network/external service.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+_WORKTREE = Path(__file__).resolve().parents[2]
+for _entry in (_WORKTREE / "src", _WORKTREE):
+    if str(_entry) not in sys.path:
+        sys.path.insert(0, str(_entry))
+
+from formal_server import FormalManagementService  # noqa: E402
+from openkb_eval.agent_core.agent_settings import Approver  # noqa: E402
+from openkb_eval.agent_core.models import (  # noqa: E402
+    ChangeContent,
+    ChangeProposal,
+    EvidenceRef,
+    EvidenceSource,
+    ProposalStatus,
+    ProposalType,
+    RiskLevel,
+    RollbackStatus,
+)
+from openkb_eval.evolve.approval_guard import ApprovalRoster  # noqa: E402
+from openkb_eval.evolve.change_executor_router import build_change_executor_router  # noqa: E402
+from openkb_eval.evolve.handoff_proposal_store import FormalProposalStore  # noqa: E402
+from openkb_eval.evolve.management.common import ApiError, RequestMeta  # noqa: E402
+from openkb_eval.evolve.proposal_store import ProposalSubmission  # noqa: E402
+from openkb_eval.evolve.risk_policy import evaluate  # noqa: E402
+
+TARGET_ID = "wiki_zh"
+INITIAL_STATE = {
+    "multi_hop_mode": "single_shot",
+    "per_doc_dedup": False,
+    "query_decomposition": False,
+    "rerank_enabled": False,
+    "retrieve_top_k": 5,
+}
+ROSTER = ApprovalRoster(approvers=(
+    Approver("reviewer_a", "quality"),
+    Approver("reviewer_b", "operations"),
+))
+# Includes the proposer ("EvalAgent") on purpose: even a roster member must not self-approve.
+SELF_ROSTER = ApprovalRoster(approvers=(
+    Approver("reviewer_a", "quality"),
+    Approver("reviewer_b", "operations"),
+    Approver("EvalAgent", "automation"),
+))
+
+
+def _submission(
+    proposal_id: str = "PROP-FORMAL-HIGH",
+    *,
+    risk: RiskLevel = RiskLevel.HIGH,
+    after: int = 20,
+    target_id: str = TARGET_ID,
+    target_component: str | None = None,
+    before_top_k: int = 5,
+) -> ProposalSubmission:
+    return ProposalSubmission(
+        run_id="RUN-FORMAL",
+        round=1,
+        target_id=target_id,
+        recipe_id="RCP-FORMAL",
+        is_mock=False,
+        proposal=ChangeProposal(
+            proposal_id=proposal_id,
+            incident_ref="INC-FORMAL",
+            attribution_ref="ATTR-FORMAL",
+            proposal_type=ProposalType.RETRIEVAL_CONFIG,
+            target_component=target_component or f"{target_id}.retrieval",
+            change_content=ChangeContent(
+                before={"retrieve_top_k": before_top_k},
+                after={"retrieve_top_k": after},
+            ),
+            rationale="formal merge contract: retrieve_top_k change",
+            evidence_chain=["EV-01"],
+            expected_gain="controlled retrieval parameter change",
+            rollback_plan="restore the previous retrieval configuration",
+            risk_level=risk,
+        ),
+        evidence=(
+            EvidenceRef(
+                evidence_id="EV-01",
+                source=EvidenceSource.METRIC_RESULT,
+                locator="report-store://formal-merge-contract",
+                supports="isolated formal contract fixture",
+                produced_by_step=1,
+                is_mock=False,
+            ),
+        ),
+    )
+
+
+def _target(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
+    path = root / "wiki_retrieval_config.json"
+    path.write_text(json.dumps(INITIAL_STATE, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def _open(
+    root: Path,
+    target: Path,
+    *,
+    roster: ApprovalRoster = ROSTER,
+    target_id: str = TARGET_ID,
+    retrieval: bool = True,
+) -> tuple[FormalManagementService, object]:
+    root.mkdir(parents=True, exist_ok=True)
+    if retrieval:
+        router = build_change_executor_router(
+            target_id=target_id, retrieval_config_path=target,
+        )
+    else:
+        router = build_change_executor_router(target_id=target_id)
+    service = FormalManagementService(
+        root / "formal.sqlite", roster=roster, router=router,
+        evidence_dir=root / "evidence",
+    )
+    return service, router
+
+
+def _seed(
+    service: FormalManagementService, evidence_dir: Path,
+    submissions: list[ProposalSubmission],
+) -> list[str]:
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    conn = service.connection
+    with conn:
+        conn.execute(
+            "INSERT INTO event(event_code, metric_code, metric_value, target_value, "
+            "breach_value, breach_desc, level, created_at) VALUES "
+            "('EVENT-FC', 'recall_in_domain', 0.8, 0.9, 0.1, 'contract', 'T2', '2026-12-21')",
+        )
+        event_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO evolution_loop(loop_code, event_id, level, trigger_desc, started_at) "
+            "VALUES ('LOOP-FC', ?, 'T2', 'contract', '2026-12-21')", (event_id,),
+        )
+        loop_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO attribution_record(attribution_code, event_id, loop_id, status, "
+            "root_cause_class, hypothesis, created_at) VALUES "
+            "('ATTR-FC', ?, ?, 'SUFFICIENT_EVIDENCE', 'CONFIG', 'contract', '2026-12-21')",
+            (event_id, loop_id),
+        )
+        attribution_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+        conn.execute(
+            "INSERT INTO evidence(evidence_code, evidence_type, title, detail, created_at) "
+            "VALUES ('FORMAL-r1-EV-01', 'metric', 'contract', 'contract', '2026-12-21')",
+        )
+    store = FormalProposalStore(conn, payload_root=evidence_dir)
+    store.save_drafts(
+        loop_id, attribution_id, submissions,
+        evidence_codes={"EV-01": "FORMAL-r1-EV-01"},
+    )
+    results = store.enqueue(submissions)
+    assert all(result.record is not None for result in results)
+    conn.commit()
+    return [result.record.proposal_ref for result in results if result.record is not None]
+
+
+def _meta(user: str | None, *, role: str = "operator") -> RequestMeta:
+    return RequestMeta(user=user, role=role)
+
+
+def _target_state(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _journal(target: Path) -> list[tuple]:
+    db = Path(str(target) + ".operations.sqlite3")
+    if not db.is_file():
+        return []
+    with closing(sqlite3.connect(db)) as conn:
+        return [tuple(row) for row in conn.execute(
+            "SELECT kind, request, json_extract(receipt, '$.status') "
+            "FROM operation ORDER BY rowid",
+        )]
+
+
+def _db(service: FormalManagementService, ref: str) -> dict:
+    conn = service.connection
+    request_row = tuple(conn.execute(
+        "SELECT status, current_approvals, required_approvals, rollback_status "
+        "FROM change_request WHERE chg_code = ?", (ref,),
+    ).fetchone())
+    approvals = [tuple(row) for row in conn.execute(
+        "SELECT a.approver, a.approval_role, a.decision, a.note FROM change_approval a "
+        "JOIN change_request r ON r.id = a.change_request_id "
+        "WHERE r.chg_code = ? ORDER BY a.id", (ref,),
+    )]
+    events = [tuple(row) for row in conn.execute(
+        "SELECT e.event_type, e.actor, e.prior_status, e.resulting_status "
+        "FROM proposal_lifecycle_event e JOIN change_request r ON r.id = e.proposal_id "
+        "WHERE r.chg_code = ? ORDER BY e.id", (ref,),
+    )]
+    return {"request": request_row, "approvals": approvals, "events": events}
+
+
+def _implementation_payloads(service: FormalManagementService, ref: str) -> list[dict]:
+    rows = service.connection.execute(
+        "SELECT d.detail_json FROM proposal_lifecycle_event e "
+        "JOIN handoff_proposal_event_detail d ON d.event_id = e.id "
+        "JOIN change_request r ON r.id = e.proposal_id "
+        "WHERE r.chg_code = ? AND e.event_type = 'IMPLEMENTATION' ORDER BY e.id",
+        (ref,),
+    ).fetchall()
+    return [json.loads(row[0]) for row in rows]
+
+
+def _instrument(router: object) -> list[dict]:
+    executor = router._executors["retrieval"]
+    original = executor.write_state
+    writes: list[dict] = []
+
+    def counted(state: dict) -> None:
+        writes.append(dict(state))
+        original(state)
+
+    executor.write_state = counted
+    return writes
+
+
+def _flaky(router: object) -> dict:
+    executor = router._executors["retrieval"]
+    original = executor.write_state
+    state = {"fail": True, "writes": []}
+
+    def write(value: dict) -> None:
+        if state["fail"]:
+            raise OSError("simulated target write failure")
+        state["writes"].append(dict(value))
+        original(value)
+
+    executor.write_state = write
+    return state
+
+
+def test_formal_retrieval_two_role_approval_applies_once_with_receipt_history(tmp_path: Path) -> None:
+    root = tmp_path / "apply"
+    target = _target(root)
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        ref = _seed(service, root / "evidence", [_submission()])[0]
+        initial = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert initial["status"] == "pending"
+        assert initial["risk_level"] == "high"
+        assert (initial["current_approvals"], initial["required_approvals"]) == (0, 2)
+        assert initial["allowed_actions"] == ["approve", "reject"]
+        capability = initial["execution_capability"]
+        assert capability["supported"] is True and capability["codes"] == []
+        assert capability["change_component"] == "retrieval"
+        assert initial["signing_preflight"]["supported"] is True
+        assert initial["implementation_result"]["status"] == "NOT_IMPLEMENTED"
+        assert initial["implementation_result"]["receipts"] == []
+        assert initial["signed_by_viewer"] is False
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+
+        first = service.approve_change_request(
+            ref, {"note": "reviewer_a approves"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert first["status"] == "partially_approved"
+        assert (first["current_approvals"], first["required_approvals"]) == (1, 2)
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+        db = _db(service, ref)
+        assert db["request"] == ("partially_approved", 1, 2, "NOT_REQUIRED")
+        assert db["approvals"] == [("reviewer_a", "first", "approved", "reviewer_a approves")]
+        assert [event[0] for event in db["events"]] == ["APPROVAL"]
+
+        partial = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert partial["signed_by_viewer"] is True
+        assert partial["allowed_actions"] == ["reject"]
+        assert partial["implementation_result"]["status"] == "NOT_IMPLEMENTED"
+        assert partial["implementation_result"]["receipts"] == []
+        reviewer_b_view = service.get_change_request(ref, _meta("reviewer_b")).body["data"]
+        assert "approve" in reviewer_b_view["allowed_actions"]
+
+        second = service.approve_change_request(
+            ref, {"note": "reviewer_b co-signs"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert second["status"] == "APPLIED"
+        assert (second["current_approvals"], second["required_approvals"]) == (2, 2)
+        expected = {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert _target_state(target) == expected
+        assert writes == [expected]
+        assert _journal(target) == [("apply", f"auto-apply:{ref}", "APPLIED")]
+
+        db = _db(service, ref)
+        assert db["request"] == ("APPLIED", 2, 2, "NOT_REQUIRED")
+        assert db["approvals"] == [
+            ("reviewer_a", "first", "approved", "reviewer_a approves"),
+            ("reviewer_b", "second", "approved", "reviewer_b co-signs"),
+        ]
+        assert [(event[0], event[2], event[3]) for event in db["events"]] == [
+            ("APPROVAL", "pending", "partially_approved"),
+            ("APPROVAL", "partially_approved", "approved"),
+            ("IMPLEMENTATION", "approved", "approved"),
+            ("IMPLEMENTATION", "approved", "APPLIED"),
+        ]
+        record = service._formal_store.get(ref)
+        assert record is not None and record.status is ProposalStatus.APPLIED
+        assert record.rollback_status is RollbackStatus.NOT_REQUIRED
+        payloads = _implementation_payloads(service, ref)
+        assert [payload["status"] for payload in payloads] == ["WAITING", "APPLIED"]
+        receipt = payloads[-1]["receipt"]
+        assert receipt["status"] == "APPLIED" and receipt["proposal_ref"] == ref
+        assert receipt["request_id"] == f"auto-apply:{ref}"
+        assert receipt["before_version"] != receipt["after_version"]
+        assert receipt["effective_at"]
+
+        detail = service.get_change_request(ref, _meta("reviewer_b")).body["data"]
+        assert detail["status"] == "APPLIED"
+        assert detail["rollback_status"] == "NOT_REQUIRED"
+        assert detail["execution_capability"]["supported"] is True
+        assert detail["allowed_actions"] == ["revoke"]
+        impl = detail["implementation_result"]
+        assert impl["status"] == "APPLIED" and len(impl["receipts"]) == 1
+        assert impl["receipts"][0]["receipt_ref"] == receipt["receipt_ref"]
+        assert impl["receipts"][0]["receipt_status"] == "APPLIED"
+        assert "不等于 APPLIED" in impl["warning"]
+        assert [item["user"] for item in detail["approvals"]] == ["reviewer_a", "reviewer_b"]
+        assert [item["role"] for item in detail["approvals"]] == ["first", "second"]
+        timeline = detail["timeline"]
+        assert [item["event_type"] for item in timeline] == [
+            "APPROVAL", "APPROVAL", "IMPLEMENTATION", "IMPLEMENTATION",
+        ]
+        impl_events = [item for item in timeline if item["event_type"] == "IMPLEMENTATION"]
+        assert [item["outcome"] for item in impl_events] == ["WAITING", "APPLIED"]
+        assert impl_events[-1]["receipt_ref"] == receipt["receipt_ref"]
+        assert sum(1 for item in impl_events if item["receipt_ref"]) == 1
+    finally:
+        service.close()
+
+
+def test_duplicate_and_out_of_order_signatures_never_advance_or_write(tmp_path: Path) -> None:
+    root = tmp_path / "duplicate"
+    target = _target(root)
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        ref = _seed(service, root / "evidence", [_submission("PROP-DUP")])[0]
+        with pytest.raises(ApiError) as exc:
+            service.approve_change_request(
+                ref, {"note": "wrong first slot", "approver_role": "second"},
+                _meta("reviewer_a"),
+            )
+        assert (exc.value.code, exc.value.http_status) == (1042, 409)
+        assert _db(service, ref)["approvals"] == []
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+
+        first = service.approve_change_request(
+            ref, {"note": "first approval"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert first["status"] == "partially_approved"
+        before = _db(service, ref)
+
+        # Different decision/reason from the same signer is rejected.
+        with pytest.raises(ApiError) as exc:
+            service.approve_change_request(
+                ref, {"note": "changed mind"}, _meta("reviewer_a"),
+            )
+        assert (exc.value.code, exc.value.http_status) == (1042, 409)
+        assert _db(service, ref) == before
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+
+        # Same decision and reason is an idempotent replay, never a second signature.
+        replay = service.approve_change_request(
+            ref, {"note": "first approval"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert replay["status"] == "partially_approved"
+        assert (replay["current_approvals"], replay["required_approvals"]) == (1, 2)
+        assert _db(service, ref) == before
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+
+        with pytest.raises(ApiError) as exc:
+            service.approve_change_request(
+                ref, {"note": "wrong second slot", "approver_role": "first"},
+                _meta("reviewer_b"),
+            )
+        assert (exc.value.code, exc.value.http_status) == (1042, 409)
+        assert _db(service, ref) == before
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+
+        second = service.approve_change_request(
+            ref, {"note": "second approval", "approver_role": "second"},
+            _meta("reviewer_b"),
+        ).body["data"]
+        assert second["status"] == "APPLIED"
+        assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert writes == [{**INITIAL_STATE, "retrieve_top_k": 20}]
+        assert _journal(target) == [("apply", f"auto-apply:{ref}", "APPLIED")]
+        assert _db(service, ref)["request"] == ("APPLIED", 2, 2, "NOT_REQUIRED")
+    finally:
+        service.close()
+
+
+def test_self_review_and_low_privilege_identities_are_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "roster"
+    target = _target(root)
+    service, router = _open(root, target, roster=SELF_ROSTER)
+    writes = _instrument(router)
+    try:
+        assert SELF_ROSTER.role_of("EvalAgent") == "automation"
+        ref = _seed(service, root / "evidence", [_submission("PROP-ROSTER")])[0]
+        before = _db(service, ref)
+        attempts = (
+            ("proposer in roster", "EvalAgent", _meta("EvalAgent"), 1004, 403),
+            ("not in roster", "outsider", _meta("outsider"), 1004, 403),
+            ("viewer role", "reviewer_a", _meta("reviewer_a", role="viewer"), 1004, 403),
+            ("missing user", None, RequestMeta(role="operator"), 1003, 401),
+        )
+        for label, actor, meta, code, http in attempts:
+            with pytest.raises(ApiError) as exc:
+                service.approve_change_request(
+                    ref, {"note": f"attempt: {label}"}, meta,
+                )
+            assert (exc.value.code, exc.value.http_status) == (code, http)
+            assert _db(service, ref) == before, label
+            assert _target_state(target) == INITIAL_STATE, label
+            assert writes == [] and _journal(target) == [], label
+
+        first = service.approve_change_request(
+            ref, {"note": "valid first role"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert first["status"] == "partially_approved"
+        second = service.approve_change_request(
+            ref, {"note": "valid second role"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert second["status"] == "APPLIED"
+        assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert len(writes) == 1 and len(_journal(target)) == 1
+    finally:
+        service.close()
+
+
+def test_revoke_restores_real_target_and_replay_never_writes_twice(tmp_path: Path) -> None:
+    root = tmp_path / "revoke"
+    target = _target(root)
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        ref = _seed(service, root / "evidence", [_submission("PROP-REVOKE")])[0]
+        applied_state = {**INITIAL_STATE, "retrieve_top_k": 20}
+        service.approve_change_request(ref, {"note": "first"}, _meta("reviewer_a"))
+        service.approve_change_request(ref, {"note": "second"}, _meta("reviewer_b"))
+        assert _target_state(target) == applied_state
+        assert writes == [applied_state] and len(_journal(target)) == 1
+        before_rollback = _db(service, ref)
+
+        for label, meta in (
+            ("outsider", _meta("outsider")),
+            ("viewer", _meta("reviewer_a", role="viewer")),
+        ):
+            with pytest.raises(ApiError) as exc:
+                service.revoke_change_request(
+                    ref, {"reason": f"unauthorized revoke by {label}"}, meta,
+                )
+            assert (exc.value.code, exc.value.http_status) == (1004, 403), label
+            assert _db(service, ref) == before_rollback, label
+            assert _target_state(target) == applied_state, label
+            assert len(writes) == 1 and len(_journal(target)) == 1, label
+
+        first = service.revoke_change_request(
+            ref, {"reason": "restore previous retrieval configuration"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert first["status"] == "SUCCEEDED" and first["replayed"] is False
+        assert first["retest_state"] == "NOT_CONFIGURED"
+        assert first["retest"] is None and first["retest_error"] is None
+        assert first["run_code"].startswith("config-")
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [applied_state, INITIAL_STATE]
+        rows = _journal(target)
+        assert rows == [
+            ("apply", f"auto-apply:{ref}", "APPLIED"),
+            ("rollback", f"revoke:{ref}", "SUCCEEDED"),
+        ]
+        db = _db(service, ref)
+        assert db["request"] == ("APPLIED", 2, 2, "ROLLED_BACK")
+        assert [event[0] for event in db["events"]] == [
+            "APPROVAL", "APPROVAL", "IMPLEMENTATION", "IMPLEMENTATION",
+            "ROLLBACK", "ROLLBACK",
+        ]
+        record = service._formal_store.get(ref)
+        assert record is not None and record.rollback_status is RollbackStatus.SUCCEEDED
+        detail = service.get_change_request(ref, _meta("reviewer_b")).body["data"]
+        assert detail["rollback_status"] == "ROLLED_BACK"
+        assert detail["rollback_result"]["status"] == "ROLLED_BACK"
+        rollback_receipts = detail["rollback_result"]["receipts"]
+        assert len(rollback_receipts) == 1
+        assert rollback_receipts[0]["receipt_ref"] == first["run_code"]
+        assert rollback_receipts[0]["receipt_status"] == "SUCCEEDED"
+        assert "revoke" not in detail["allowed_actions"]
+
+        events_before_replay = db["events"]
+        replay = service.revoke_change_request(
+            ref, {"reason": "replayed after success"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert replay["status"] == "SUCCEEDED" and replay["replayed"] is True
+        assert replay["run_code"] == first["run_code"]
+        assert replay["retest_state"] == "NOT_CONFIGURED" and replay["retest"] is None
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [applied_state, INITIAL_STATE]
+        assert len(_journal(target)) == 2
+        assert _db(service, ref)["events"] == events_before_replay
+
+        with pytest.raises(ApiError) as exc:
+            service.revoke_change_request(
+                ref, {"reason": "another operator replay"}, _meta("reviewer_a"),
+            )
+        assert (exc.value.code, exc.value.http_status) == (3001, 409)
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [applied_state, INITIAL_STATE]
+        assert len(_journal(target)) == 2
+        assert _db(service, ref)["events"] == events_before_replay
+    finally:
+        service.close()
+
+
+def test_restart_after_apply_replays_approve_and_revoke_without_duplicate_writes(tmp_path: Path) -> None:
+    root = tmp_path / "restart_apply"
+    target = _target(root)
+    applied_state = {**INITIAL_STATE, "retrieve_top_k": 20}
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        ref = _seed(service, root / "evidence", [_submission("PROP-RESTART-A")])[0]
+        service.approve_change_request(ref, {"note": "first"}, _meta("reviewer_a"))
+        service.approve_change_request(ref, {"note": "second"}, _meta("reviewer_b"))
+        assert _target_state(target) == applied_state
+        assert writes == [applied_state] and len(_journal(target)) == 1
+        events = _db(service, ref)["events"]
+    finally:
+        service.close()
+
+    reopened, new_router = _open(root, target)
+    new_writes = _instrument(new_router)
+    try:
+        reopened.recover_approved()
+        assert new_writes == [] and _target_state(target) == applied_state
+        assert _db(reopened, ref)["events"] == events
+
+        approve_replay = reopened.approve_change_request(
+            ref, {"note": "approve replay after restart"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert approve_replay["status"] == "APPLIED"
+        assert _db(reopened, ref)["events"] == events
+        assert _target_state(target) == applied_state
+        assert new_writes == [] and len(_journal(target)) == 1
+        detail = reopened.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert detail["implementation_result"]["status"] == "APPLIED"
+        assert len(detail["implementation_result"]["receipts"]) == 1
+        assert detail["allowed_actions"] == ["revoke"]
+
+        rollback = reopened.revoke_change_request(
+            ref, {"reason": "restore after restart"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert rollback["status"] == "SUCCEEDED" and rollback["replayed"] is False
+        assert _target_state(target) == INITIAL_STATE
+        assert new_writes == [INITIAL_STATE]
+        assert _journal(target) == [
+            ("apply", f"auto-apply:{ref}", "APPLIED"),
+            ("rollback", f"revoke:{ref}", "SUCCEEDED"),
+        ]
+        events_after_revoke = _db(reopened, ref)["events"]
+        assert len(events_after_revoke) == 6
+
+        rollback_replay = reopened.revoke_change_request(
+            ref, {"reason": "revoke replay after restart"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert rollback_replay["status"] == "SUCCEEDED" and rollback_replay["replayed"] is True
+        assert rollback_replay["run_code"] == rollback["run_code"]
+        assert _target_state(target) == INITIAL_STATE
+        assert new_writes == [INITIAL_STATE] and len(_journal(target)) == 2
+        assert _db(reopened, ref)["events"] == events_after_revoke
+    finally:
+        reopened.close()
+
+
+def test_restart_after_revoke_keeps_rollback_closed_and_is_idempotent(tmp_path: Path) -> None:
+    root = tmp_path / "restart_revoked"
+    target = _target(root)
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        ref = _seed(service, root / "evidence", [_submission("PROP-RESTART-B")])[0]
+        service.approve_change_request(ref, {"note": "first"}, _meta("reviewer_a"))
+        service.approve_change_request(ref, {"note": "second"}, _meta("reviewer_b"))
+        revoke = service.revoke_change_request(
+            ref, {"reason": "rollback before restart"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert revoke["status"] == "SUCCEEDED" and revoke["replayed"] is False
+        assert _target_state(target) == INITIAL_STATE
+        assert len(writes) == 2 and len(_journal(target)) == 2
+        events = _db(service, ref)["events"]
+        request_row = _db(service, ref)["request"]
+    finally:
+        service.close()
+
+    reopened, new_router = _open(root, target)
+    new_writes = _instrument(new_router)
+    try:
+        reopened.recover_approved()
+        assert new_writes == [] and _target_state(target) == INITIAL_STATE
+        assert _db(reopened, ref)["events"] == events
+
+        approve_replay = reopened.approve_change_request(
+            ref, {"note": "approve replay after rollback"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert approve_replay["status"] == "APPLIED"
+        assert _db(reopened, ref)["events"] == events
+        assert _db(reopened, ref)["request"] == request_row
+        assert new_writes == [] and len(_journal(target)) == 2
+
+        revoke_replay = reopened.revoke_change_request(
+            ref, {"reason": "revoke replay after restart"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert revoke_replay["status"] == "SUCCEEDED" and revoke_replay["replayed"] is True
+        assert revoke_replay["run_code"] == revoke["run_code"]
+        assert _target_state(target) == INITIAL_STATE
+        assert new_writes == [] and len(_journal(target)) == 2
+        assert _db(reopened, ref)["events"] == events
+        detail = reopened.get_change_request(ref, _meta("reviewer_b")).body["data"]
+        assert detail["rollback_status"] == "ROLLED_BACK"
+        assert detail["rollback_result"]["status"] == "ROLLED_BACK"
+        assert len(detail["rollback_result"]["receipts"]) == 1
+        assert detail["implementation_result"]["status"] == "APPLIED"
+    finally:
+        reopened.close()
+
+
+def test_required_approvals_match_effective_risk_and_gate_high_risk(tmp_path: Path) -> None:
+    # 1) Explicitly HIGH retrieval_config -> effective HIGH -> 2 approvals, first sign never writes.
+    root = tmp_path / "declared_high"
+    target = _target(root)
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        proposal = _submission("PROP-RISK-HIGH")
+        evaluation = evaluate(proposal.proposal)
+        assert evaluation.declared is RiskLevel.HIGH
+        assert evaluation.effective is RiskLevel.HIGH
+        assert evaluation.required_signatures == 2
+        ref = _seed(service, root / "evidence", [proposal])[0]
+        record = service._formal_store.get(ref)
+        assert record is not None and record.risk_snapshot is not None
+        snapshot = record.risk_snapshot
+        assert snapshot["declared"] == "HIGH" and snapshot["effective"] == "HIGH"
+        assert int(snapshot["required_signatures"]) == 2
+        row = service.connection.execute(
+            "SELECT risk_level, required_approvals FROM change_request WHERE chg_code = ?",
+            (ref,),
+        ).fetchone()
+        assert tuple(row) == ("high", 2)
+        detail = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert detail["review_requirement"]["required_count"] == 2
+        assert detail["review_requirement"]["completed_count"] == 0
+        assert "两名不同角色" in detail["review_requirement"]["description"]
+        first = service.approve_change_request(
+            ref, {"note": "first high-risk signature"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert first["status"] == "partially_approved"
+        assert first["current_approvals"] == 1
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+        second = service.approve_change_request(
+            ref, {"note": "second high-risk signature"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert second["status"] == "APPLIED"
+        assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert len(writes) == 1
+    finally:
+        service.close()
+
+    # 2) Declared LOW but a high-risk target component -> effective HIGH -> still 2 signatures.
+    root = tmp_path / "effective_high"
+    target = _target(root)
+    service, router = _open(root, target, target_id="wiki_zh.security")
+    writes = _instrument(router)
+    try:
+        proposal = _submission(
+            "PROP-RISK-EFFECTIVE", risk=RiskLevel.LOW, target_id="wiki_zh.security",
+        )
+        evaluation = evaluate(proposal.proposal)
+        assert evaluation.declared is RiskLevel.LOW
+        assert evaluation.effective is RiskLevel.HIGH
+        assert evaluation.required_signatures == 2
+        ref = _seed(service, root / "evidence", [proposal])[0]
+        row = service.connection.execute(
+            "SELECT risk_level, required_approvals FROM change_request WHERE chg_code = ?",
+            (ref,),
+        ).fetchone()
+        assert tuple(row) == ("high", 2)
+        record = service._formal_store.get(ref)
+        assert record is not None and record.risk_snapshot is not None
+        assert record.risk_snapshot["effective"] == "HIGH"
+        assert int(record.risk_snapshot["required_signatures"]) == 2
+        detail = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert detail["execution_capability"]["supported"] is True
+        first = service.approve_change_request(
+            ref, {"note": "first effective-high signature"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert first["status"] == "partially_approved"
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+        second = service.approve_change_request(
+            ref, {"note": "second effective-high signature"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert second["status"] == "APPLIED"
+        assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert len(writes) == 1
+    finally:
+        service.close()
+
+    # 3) Declared LOW retrieve_top_k is B-classified MEDIUM -> 1 signature is sufficient.
+    root = tmp_path / "effective_medium"
+    target = _target(root)
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        proposal = _submission("PROP-RISK-LOW", risk=RiskLevel.LOW)
+        evaluation = evaluate(proposal.proposal)
+        assert evaluation.declared is RiskLevel.LOW
+        assert evaluation.effective is RiskLevel.MEDIUM
+        assert evaluation.required_signatures == 1
+        ref = _seed(service, root / "evidence", [proposal])[0]
+        row = service.connection.execute(
+            "SELECT risk_level, required_approvals FROM change_request WHERE chg_code = ?",
+            (ref,),
+        ).fetchone()
+        assert tuple(row) == ("medium", 1)
+        record = service._formal_store.get(ref)
+        assert record is not None and record.risk_snapshot is not None
+        assert record.risk_snapshot["effective"] == "MEDIUM"
+        assert int(record.risk_snapshot["required_signatures"]) == 1
+        first = service.approve_change_request(
+            ref, {"note": "single medium-risk signature"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert first["status"] == "APPLIED"
+        assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert len(writes) == 1
+    finally:
+        service.close()
+
+
+def test_get_change_request_capability_actions_and_implementation_are_not_forged(tmp_path: Path) -> None:
+    root = tmp_path / "capability"
+    target = _target(root)
+
+    # A) Labelled retrieval_config but the deployment has no retrieval executor.
+    service, _router = _open(root, target, retrieval=False)
+    try:
+        ref = _seed(service, root / "evidence", [_submission("PROP-CAPABILITY")])[0]
+        detail = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        capability = detail["execution_capability"]
+        assert capability["supported"] is False
+        assert "EXECUTOR_NOT_REGISTERED" in capability["codes"]
+        assert capability["registered_components"] == []
+        assert detail["allowed_actions"] == []
+        assert detail["signing_preflight"]["supported"] is False
+        assert detail["implementation_result"]["status"] == "NOT_IMPLEMENTED"
+        assert detail["implementation_result"]["receipts"] == []
+        assert detail["viewer"]["approval_role"] == "quality"
+
+        with pytest.raises(ApiError) as exc:
+            service.approve_change_request(
+                ref, {"note": "must not sign without executor"}, _meta("reviewer_a"),
+            )
+        assert (exc.value.code, exc.value.http_status) == (3001, 409)
+        assert exc.value.data["execution_capability"]["supported"] is False
+        db = _db(service, ref)
+        assert db["request"] == ("pending", 0, 2, "NOT_REQUIRED")
+        assert db["approvals"] == [] and db["events"] == []
+        assert _target_state(target) == INITIAL_STATE and _journal(target) == []
+        blocked = service.get_change_request(ref, _meta("reviewer_b")).body["data"]
+        assert blocked["allowed_actions"] == []
+        assert blocked["implementation_result"]["status"] == "NOT_IMPLEMENTED"
+        assert [item["event_type"] for item in blocked["recovery_issues"]] == ["PRE_SIGN_BLOCKED"]
+        assert blocked["recovery_issues"][0]["state"] == "UNSIGNED_PREFLIGHT_BLOCKED"
+    finally:
+        service.close()
+
+    # B) Same DB reopened with the controlled retrieval executor: actions follow real capability/roster.
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        detail = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert detail["execution_capability"]["supported"] is True
+        assert detail["allowed_actions"] == ["approve", "reject"]
+        assert detail["signed_by_viewer"] is False
+        assert detail["viewer"]["approval_role"] == "quality"
+        assert detail["viewer"]["can_sign"] is True
+        outsider = service.get_change_request(ref, _meta("outsider")).body["data"]
+        assert outsider["allowed_actions"] == []
+        assert outsider["viewer"]["approval_role"] is None
+        assert outsider["viewer"]["can_sign"] is False
+        assert outsider["viewer"]["role"] == "readonly"
+        viewer_user = service.get_change_request(ref, _meta("viewer_user", role="viewer")).body["data"]
+        assert viewer_user["allowed_actions"] == []
+        assert viewer_user["viewer"]["can_sign"] is False
+        assert detail["implementation_result"]["status"] == "NOT_IMPLEMENTED"
+
+        service.approve_change_request(ref, {"note": "first capability-aware signature"}, _meta("reviewer_a"))
+        partial_a = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert partial_a["allowed_actions"] == ["reject"]
+        assert partial_a["signed_by_viewer"] is True
+        assert partial_a["implementation_result"]["status"] == "NOT_IMPLEMENTED"
+        assert partial_a["implementation_result"]["receipts"] == []
+        partial_b = service.get_change_request(ref, _meta("reviewer_b")).body["data"]
+        assert partial_b["allowed_actions"] == ["approve", "reject"]
+        assert service.get_change_request(ref, _meta("outsider")).body["data"]["allowed_actions"] == []
+        assert _target_state(target) == INITIAL_STATE and writes == [] and _journal(target) == []
+
+        service.approve_change_request(ref, {"note": "second capability-aware signature"}, _meta("reviewer_b"))
+        applied = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert applied["status"] == "APPLIED"
+        assert applied["allowed_actions"] == ["revoke"]
+        assert applied["execution_capability"]["supported"] is True
+        impl = applied["implementation_result"]
+        assert impl["status"] == "APPLIED" and len(impl["receipts"]) == 1
+        assert impl["receipts"][0]["receipt_status"] == "APPLIED"
+        assert service.get_change_request(ref, _meta("outsider")).body["data"]["allowed_actions"] == []
+        assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert writes == [{**INITIAL_STATE, "retrieve_top_k": 20}]
+    finally:
+        service.close()
+
+    # C) approved but the target write fails: never APPLIED until a real receipt exists.
+    root = tmp_path / "failed_apply"
+    target = _target(root)
+    service, router = _open(root, target)
+    flaky = _flaky(router)
+    try:
+        ref = _seed(service, root / "evidence", [_submission("PROP-APPLY-FAIL")])[0]
+        service.approve_change_request(ref, {"note": "first approval"}, _meta("reviewer_a"))
+        with pytest.raises(ApiError) as exc:
+            service.approve_change_request(ref, {"note": "second approval"}, _meta("reviewer_b"))
+        assert (exc.value.code, exc.value.http_status) == (3001, 409)
+        assert exc.value.data["incident"]["state"] == "APPROVED_NOT_CONFIRMED_APPLIED"
+        assert _target_state(target) == INITIAL_STATE and flaky["writes"] == []
+        assert _journal(target) == [("apply", f"auto-apply:{ref}", None)]
+        db = _db(service, ref)
+        assert db["request"] == ("approved", 2, 2, "NOT_REQUIRED")
+        assert [(event[0], event[2], event[3]) for event in db["events"]] == [
+            ("APPROVAL", "pending", "partially_approved"),
+            ("APPROVAL", "partially_approved", "approved"),
+            ("IMPLEMENTATION", "approved", "approved"),
+        ]
+        detail = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert detail["status"] == "approved"
+        assert detail["allowed_actions"] == ["resume"]
+        assert detail["execution_capability"]["supported"] is True
+        impl = detail["implementation_result"]
+        assert impl["status"] == "FAILED_OR_UNCONFIRMED"
+        assert impl["receipts"] == []
+        assert detail["pending_disposition"] == "AWAITING_AUTHORIZED_RESUME"
+        assert detail["recovery_issues"][0]["event_type"] == "IMPLEMENTATION_BLOCKED"
+        assert detail["recovery_issues"][0]["state"] == "APPROVED_NOT_CONFIRMED_APPLIED"
+        assert [
+            (item["event_type"], item["outcome"], item["receipt_status"])
+            for item in detail["timeline"]
+        ] == [
+            ("APPROVAL", "APPROVE", None),
+            ("APPROVAL", "APPROVE", None),
+            ("IMPLEMENTATION", "WAITING", None),
+        ]
+
+        flaky["fail"] = False
+        resumed = service.resume_change_request(ref, {}, _meta("reviewer_a")).body["data"]
+        assert resumed["status"] == "APPLIED"
+        after = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert after["implementation_result"]["status"] == "APPLIED"
+        assert len(after["implementation_result"]["receipts"]) == 1
+        assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert flaky["writes"] == [{**INITIAL_STATE, "retrieve_top_k": 20}]
+        assert _journal(target) == [("apply", f"auto-apply:{ref}", "APPLIED")]
+        assert _db(service, ref)["request"] == ("APPLIED", 2, 2, "NOT_REQUIRED")
+    finally:
+        service.close()

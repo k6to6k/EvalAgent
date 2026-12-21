@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
+<title>OpenKB-Eval · 正式变更治理台</title>
+<style>
+:root{--bg:#f5f7fb;--surface:#fff;--border:#dfe5ee;--text:#172235;--muted:#66758d;--primary:#185adb;--green:#147a4a;--greenbg:#eaf7f0;--amber:#9a5b00;--amberbg:#fff5df;--red:#b42318;--redbg:#fef0ee;--bluebg:#edf4ff;--radius:12px}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--text);background:var(--bg);font-size:14px;line-height:1.55}
+button,input{font-family:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:not-allowed}
+.hidden{display:none!important}
+.login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#10203b,#174d86)}.login-card{width:390px;background:#fff;border-radius:16px;padding:32px;box-shadow:0 24px 65px rgba(0,0,0,.3)}.login-card h1{font-size:22px;margin:0 0 5px}.login-card p{color:var(--muted);margin:0 0 22px}.field{display:block;margin:13px 0}.field span{display:block;margin-bottom:5px;color:#3c4a60;font-size:13px}.field input{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-size:14px;outline:none}.field input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(24,90,219,.12)}.primary{background:var(--primary);color:#fff;border:0;border-radius:8px;padding:9px 17px;font-weight:600}.primary:hover{background:#1448ad}.secondary{background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:7px 13px;color:#334155}.secondary:hover{border-color:var(--primary);color:var(--primary)}.danger{background:#fff;border:1px solid #efc1bb;border-radius:8px;padding:7px 13px;color:var(--red)}.full{width:100%;padding:11px}.login-error{color:var(--red);font-size:13px;margin-top:12px;min-height:20px}
+header{position:sticky;top:0;z-index:10;background:#132238;color:#fff;padding:13px 28px;display:flex;align-items:center;gap:16px;box-shadow:0 2px 12px rgba(15,30,50,.18)}header .brand{font-size:17px;font-weight:700}header .sub{color:#9db0ca;font-size:12px;margin-left:4px}header .who{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:13px}.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:600}.pill.ok{background:var(--greenbg);color:var(--green)}.pill.warn{background:var(--amberbg);color:var(--amber)}.pill.bad{background:var(--redbg);color:var(--red)}.pill.info{background:var(--bluebg);color:#174c9e}.pill.gray{background:#edf1f6;color:#526175}header .pill{background:#263c59;color:#dce8f8}
+main{max-width:1180px;margin:0 auto;padding:22px 20px 55px}h2{font-size:17px;margin:0 0 9px}.muted{color:var(--muted)}.small{font-size:12px}.panel{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;margin-bottom:14px;box-shadow:0 2px 8px rgba(19,34,56,.04)}
+.readiness{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}.ready-box{border:1px solid var(--border);border-radius:9px;padding:10px 12px;background:#fbfcff}.ready-box b{display:block}.missing{margin:8px 0 0;padding-left:20px;color:#805000}.banner{border-radius:10px;padding:11px 14px;margin:12px 0;border:1px solid #cbd9f2;background:#f2f7ff}.banner.warn{border-color:#f0d59b;background:#fff9ed;color:#784900}.banner.bad{border-color:#f1c2bc;background:#fff3f1;color:#8e2218}
+.proposal{border:1px solid var(--border);border-radius:14px;background:#fff;margin:15px 0;overflow:hidden;box-shadow:0 3px 13px rgba(24,40,72,.045)}.p-head{padding:17px 19px;display:flex;gap:11px;align-items:flex-start;flex-wrap:wrap;border-bottom:1px solid #eef2f7}.p-title{font-weight:700;font-size:15px;overflow-wrap:anywhere}.p-ref{color:var(--muted);font-size:12px;overflow-wrap:anywhere}.p-body{padding:15px 19px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.box{border:1px solid #e5eaf2;border-radius:9px;padding:11px 13px;background:#fbfcfe;min-width:0}.box h4{margin:0 0 6px;font-size:12px;color:#5e6f88;letter-spacing:.03em}.kv{display:flex;gap:7px;margin:4px 0}.kv b{min-width:84px;color:#485970}.mono{font-family:Consolas,"SFMono-Regular",monospace;overflow-wrap:anywhere;font-size:12px}.signature{padding:5px 0;border-bottom:1px dashed #e5eaf2}.signature:last-child{border:0}.reason{background:#f8fafc;border-radius:7px;padding:7px 9px;margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere}.reasons{margin:4px 0;padding-left:18px;color:#8e2218}.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:12px}.actions input{flex:1;min-width:230px;border:1px solid #c9d3e1;border-radius:8px;padding:8px 10px;outline:none}.actions input:focus{border-color:var(--primary)}
+.timeline{margin:0;padding:0;list-style:none}.timeline li{padding:7px 0;border-bottom:1px dashed #e5eaf2}.timeline li:last-child{border:0}.tl-head{font-weight:600}.archive{border-color:#a7dac0;background:#f1fbf5}.archive.gain{border-color:#c8d5e8;background:#f5f8fc}
+pre{background:#101b2d;color:#e5edf9;border-radius:8px;padding:10px 12px;overflow:auto;font-size:12px;max-height:230px}details{margin-top:9px}summary{cursor:pointer;color:#2356a5;font-size:13px}
+#toast{position:fixed;right:24px;bottom:24px;max-width:480px;z-index:99;padding:11px 16px;background:#10203a;color:#fff;border-radius:9px;box-shadow:0 8px 25px rgba(0,0,0,.28);display:none}#toast.show{display:block}#toast.err{background:#a52a1e}
+@media(max-width:760px){.grid,.readiness{grid-template-columns:1fr}header{padding:11px 14px}main{padding:14px 10px}.who .hide-sm{display:none}}
+</style>
+</head>
+<body>
+<section id="login-view" class="login-wrap">
+  <form id="login-form" class="login-card" autocomplete="on">
+    <h1>正式变更治理台</h1>
+    <p>请使用服务端配置的账号登录。网页不提供角色切换或演示身份。</p>
+    <label class="field"><span>账号</span><input id="login-username" name="username" autocomplete="username" required></label>
+    <label class="field"><span>密码</span><input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
+    <button id="login-btn" type="submit" class="primary full">登录</button>
+    <div id="login-error" class="login-error" role="alert"></div>
+  </form>
+</section>
+
+<div id="app-view" class="hidden">
+  <header>
+    <div><span class="brand">OpenKB-Eval</span><span class="sub">正式变更治理台 · 真实身份与会话</span></div>
+    <div class="who">
+      <span id="who-user" class="mono"></span><span id="who-role" class="pill"></span>
+      <button id="refresh-btn" class="secondary" type="button">刷新事实</button>
+      <button id="logout-btn" class="secondary" type="button">退出登录</button>
+    </div>
+  </header>
+  <main>
+    <div id="global-error" class="banner bad hidden" role="alert"></div>
+    <div id="global-notice" class="banner hidden" role="status"></div>
+    <section class="panel" aria-labelledby="runtime-title">
+      <h2 id="runtime-title">运行与正式能力</h2>
+      <div class="muted small">进程存活、隔离运行与正式能力分别判断；“存活”不等于“正式就绪”。</div>
+      <div id="readiness" class="readiness"></div>
+      <div id="cap-detail"></div>
+    </section>
+    <section aria-labelledby="proposals-title">
+      <h2 id="proposals-title">变更单 <span id="proposal-count" class="muted small"></span></h2>
+      <div class="muted small">卡片来自后端数据库实时读取。每次提交后无论成功或报错都会重新读取事实，不以 HTTP 200 代替执行成功。</div>
+      <div id="proposal-list"><div class="panel">加载中…</div></div>
+    </section>
+  </main>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+const API = '/api/v1';
+let ME = null;
+let PROPOSALS = [];
+let RUNTIME = null;
+let ACTION_IN_FLIGHT = false;
+
+function esc(value) {
+  if (value === null || value === undefined) return '';
+  return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function fmt(value) { if (!value) return '—'; const d = new Date(value); return isNaN(d.getTime()) ? String(value) : d.toLocaleString('zh-CN', {hour12:false}); }
+function pretty(value) { try { return JSON.stringify(value, null, 2); } catch (_) { return String(value); } }
+function toast(message, isError) { const t = document.getElementById('toast'); t.textContent = message; t.className = 'show' + (isError ? ' err' : ''); clearTimeout(t._timer); t._timer = setTimeout(() => { t.className = ''; }, 4800); }
+function showLogin(message) {
+  ME = null; PROPOSALS = [];
+  document.getElementById('app-view').classList.add('hidden');
+  document.getElementById('login-view').classList.remove('hidden');
+  document.getElementById('login-password').value = '';
+  document.getElementById('login-error').textContent = message || '';
+}
+function showGlobalError(message) { const el = document.getElementById('global-error'); el.textContent = message; el.classList.remove('hidden'); }
+function clearGlobalError() { document.getElementById('global-error').classList.add('hidden'); }
+
+class ApiFailure extends Error {
+  constructor(message, status, code, data) { super(message); this.status = status; this.code = code; this.data = data; }
+}
+async function request(path, options) {
+  options = options || {};
+  const headers = {'Content-Type': 'application/json'};
+  let res;
+  try {
+    res = await fetch(API + path, Object.assign({credentials: 'same-origin', cache: 'no-store'}, options, {headers}));
+  } catch (e) {
+    throw new ApiFailure('网络异常或服务不可达：' + e.message, 0, -1, null);
+  }
+  let body;
+  try { body = await res.json(); } catch (_) { body = null; }
+  if (res.status === 401) {
+    showLogin('会话不存在、已过期或已退出，请重新登录。');
+    throw new ApiFailure((body && body.message) || '未登录', 401, body && body.code, body && body.data);
+  }
+  if (!res.ok || !body || body.code !== 0) {
+    throw new ApiFailure((body && body.message) || ('接口失败 HTTP ' + res.status), res.status, body && body.code, body && body.data);
+  }
+  return body.data;
+}
+
+function badge(label, cls) { return `<span class="pill ${esc(cls || 'gray')}">${esc(label)}</span>`; }
+const STATUS_LABEL = {pending:'待审批', partially_approved:'待第二签', approved:'已批准（尚未确认生效）', APPLIED:'已生效（执行回执确认）', VERIFYING:'生效并验证中', CONFIRMED:'最终验证已确认', EXPIRED:'已失效', rejected:'已驳回', REJECTED:'已驳回', deferred:'已延后'};
+function renderReadiness() {
+  const box = document.getElementById('readiness');
+  const cap = document.getElementById('cap-detail');
+  if (!RUNTIME || !RUNTIME.health) { box.innerHTML = '<div class="ready-box"><b>状态未知</b><span class="muted small">无法取得健康信息</span></div>'; return; }
+  const h = RUNTIME.health, c = RUNTIME.capabilities || {};
+  const profile = h.profile || 'unknown';
+  const alive = h.status === 'ok';
+  box.innerHTML = `
+    <div class="ready-box"><b>${alive ? badge('服务存活', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">GET /api/v1/health · version ${esc(h.version || '—')}</span></div>
+    <div class="ready-box"><b>${profile === 'formal' ? badge('正式模式', 'ok') : badge('隔离运行 · isolated', 'warn')}</b><span class="small muted">profile=${esc(profile)}。隔离模式仅用于受控验收，不代表生产正式就绪。</span></div>
+    <div class="ready-box"><b>${h.live_ready ? badge('正式能力就绪', 'ok') : badge('正式能力未就绪', 'bad')}</b><span class="small muted">live_ready=${esc(String(h.live_ready))} · 缺失 ${(h.missing_capabilities || []).length} 项</span></div>`;
+  const missing = h.missing_capabilities || [];
+  const items = (c.capabilities || []).map(item => `<li>${item.available ? '✓' : '✗'} <b>${esc(item.capability)}</b>：${esc(item.reason || '')}</li>`).join('');
+  cap.innerHTML = (missing.length ? `<div class="banner warn"><b>缺项：</b>${esc(missing.join('、'))}。相关正式操作会被拒绝并显示原因，不会静默降级到 mock、夹具或 isolated。</div>` : '<div class="banner">已配置的所需能力均报告可用。</div>') +
+    `<details><summary>展开逐项能力与读取位置（只读诊断）</summary><ul class="small">${items || '<li>后端未返回能力明细</li>'}</ul><p class="small muted">就绪只说明装配与访问条件；实际变更仍须经过提案能力预检、双签、真实执行回执与恢复复测。</p></details>`;
+}
+
+function statusBadge(status) {
+  const cls = ['APPLIED','CONFIRMED'].includes(status) ? 'ok' : (['pending','partially_approved','approved','VERIFYING'].includes(status) ? 'warn' : 'gray');
+  return badge(STATUS_LABEL[status] || status || '未知', cls);
+}
+function renderApprovals(d) {
+  const rows = (d.approvals || []).map(a => `<div class="signature"><b>${esc(a.user)}</b> <span class="muted">${esc(a.role || '')} · ${a.status === 'approved' ? '已签署' : '已驳回'} · ${esc(fmt(a.decided_at))}</span>${a.note ? `<div class="muted small">${esc(a.note)}</div>` : ''}</div>`).join('');
+  return `${rows || '<div class="muted">尚无签署记录</div>'}<div class="small muted" style="margin-top:7px">签署人数 ${esc(d.current_approvals)}/${esc(d.required_approvals)}${d.signed_by_viewer ? ' · 当前身份已签署，不可重复计签' : ''}</div>`;
+}
+function renderTimeline(d) {
+  const rows = (d.timeline || []).map(e => `<li><div class="tl-head">${esc(e.event_type)}${e.phase ? ' · ' + esc(e.phase) : ''} ${badge(e.outcome || e.receipt_status || e.resulting_status || '', 'gray')}</div><div class="small muted">${esc(fmt(e.occurred_at))} · actor ${esc(e.actor || '—')}${e.cycle_id ? ' · cycle ' + esc(e.cycle_id) : ''}${e.reason ? ' · ' + esc(e.reason) : ''}</div><div class="mono small">${esc(e.event_ref || '')}</div></li>`).join('');
+  return rows ? `<ul class="timeline">${rows}</ul>` : '<div class="muted">尚无生命周期事件</div>';
+}
+function renderIssues(d) {
+  const issues = d.recovery_issues || [];
+  if (!issues.length) return '';
+  const rows = issues.map(i => `<div class="banner bad"><b>异常 #${esc(i.incident_id)} · ${esc(i.event_type)}</b> ${badge(i.state || 'BLOCKED', 'bad')}<div>请求号：<span class="mono">${esc(i.request_id || '—')}</span> · ${esc(fmt(i.created_at))}</div><div>原因：${esc(i.reason)}</div><div>允许的处置入口：${esc((i.allowed_actions || []).join('、') || '—')}</div><div class="small">${esc(i.resolution_entry || '')}</div></div>`).join('');
+  return `<div class="box"><h4>异常与受控处置审计（最新在前）</h4>${rows}</div>`;
+}
+function renderVerification(d) {
+  const v = d.verification_progress || {}, a = v.archive, events = v.events || [];
+  let html = '<div class="box"><h4>撤销与复测进度（分别判定）</h4>';
+  html += `<div>撤销状态：${badge(d.rollback_status || 'NOT_REQUIRED', d.rollback_status === 'ROLLED_BACK' ? 'ok' : 'gray')} <span class="small muted">撤销回执只证明目标已恢复，不证明复测完成或收益成立。</span></div>`;
+  if (events.length) html += `<div class="small" style="margin-top:6px">复测事件：${events.map(e => `<span class="mono">${esc(e.phase || e.resulting_status || e.event_type)} ${esc(e.outcome || '')}</span>`).join(' → ')}</div>`;
+  if (a) {
+    html += `<div class="archive box" style="margin-top:9px"><h4>恢复归档 · rollback_recovery_archive</h4><div class="kv"><b>归档编号</b><span class="mono">${esc(a.archive_ref)}</span></div><div class="kv"><b>判定</b><span>${esc(a.verdict)} · ${esc(a.kind || '')}</span></div><div class="kv"><b>新 RUN / 批次</b><span class="mono">${esc(a.source_run_id || '—')} / ${esc((a.batch || {}).batch_id || a.batch_id || '—')}</span></div><div class="kv"><b>复测任务</b><span class="mono">${esc(a.task_id || '—')}</span></div><div class="small muted">这是撤销后的恢复验证归档，不是 evolution_archive 收益归档，也不会自动产生收益结论。</div></div>`;
+  } else {
+    html += `<div class="small muted" style="margin-top:6px">尚无恢复归档。${d.rollback_status === 'ROLLED_BACK' ? '撤销已成功；如复测未完成或中断，状态不等于已经恢复验证。' : ''}</div>`;
+  }
+  return html + '</div>';
+}
+function capabilityBox(d) {
+  const cap = d.execution_capability || {};
+  const signing = d.signing_preflight;
+  const signingWarning = signing && !signing.supported ? `<div class="banner bad"><b>当前新签前置校验未通过 · 禁止新增签署（已有签署原样保留）</b><ul class="reasons">${(signing.reasons || ['未返回原因']).map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="small">目标恢复、参数合法且证据可核验后，才可按原门槛继续合法签署；不得改库或重复签。</div></div>` : '';
+  if (cap.supported) return `<div class="banner"><b>执行能力预检通过</b> · 组件 ${esc(cap.change_component)} · 目标 ${esc(cap.target_component)} · 已注册 ${esc((cap.registered_components || []).join(', ') || '—')}<div class="small">${esc(cap.checked_scope || '')}</div></div>${signingWarning}`;
+  return `<div class="banner bad"><b>执行能力预检未通过 · 禁止新签或实施</b><ul class="reasons">${(cap.reasons || ['未返回原因']).map(x => `<li>${esc(x)}</li>`).join('')}</ul><div class="small">已注册组件：${esc((cap.registered_components || []).join(', ') || '无')}。${esc(cap.checked_scope || '')}</div></div>`;
+}
+function actionButtons(d) {
+  const allowed = d.allowed_actions || [], id = d.chg_id;
+  const defs = {approve:['签署批准','primary'], reject:['驳回','secondary'], revoke:['撤销变更','danger'], retest:['按原基线复测','primary'], resume:['续办实施','primary']};
+  return allowed.filter(a => defs[a]).map(a => `<button type="button" class="${defs[a][1]}" data-action="${esc(a)}" data-id="${esc(id)}" ${ACTION_IN_FLIGHT ? 'disabled' : ''}>${esc(defs[a][0])}</button>`).join('');
+}
+function renderProposal(d) {
+  const status = d.status || '';
+  let notice = '';
+  if (status === 'approved') notice = `<div class="banner warn"><b>已批准 ≠ 已生效。</b>两名审批人已签署；目前没有可确认的 APPLIED 回执。${d.pending_disposition ? '<div class="small">' + esc(d.pending_disposition) + '</div>' : ''}</div>`;
+  else if (['APPLIED','VERIFYING','CONFIRMED','EXPIRED'].includes(status)) notice = `<div class="banner"><b>执行回执已确认生效（APPLIED）。</b>${d.implementation_result && d.implementation_result.receipts && d.implementation_result.receipts.length ? ' 回执：' + esc(d.implementation_result.receipts.map(x => x.receipt_ref || x.outcome).join(', ')) : ''} ${(d.verification_progress && d.verification_progress.archive) ? '后续恢复复测已归档。' : ''}</div>`;
+  else if (status === 'partially_approved') notice = '<div class="notice small muted">已有一名审批人签署。首签不得写目标；同人重复签不计为第二签。</div>';
+  const allowed = d.allowed_actions || [];
+  let input = '';
+  if (allowed.some(a => ['reject','revoke','retest','resume','approve'].includes(a))) {
+    const placeholder = allowed.includes('revoke') ? '填写撤销原因（必填，进入审计）' : allowed.includes('retest') ? '填写复测原因（必填）' : allowed.includes('reject') ? '填写驳回理由（必填）' : '备注（批准可选；撤销/复测必须填写原因）';
+    input = `<input id="action-note-${esc(d.chg_id)}" maxlength="1900" placeholder="${placeholder}" aria-label="操作备注或原因">`;
+  }
+  const viewer = d.viewer || {};
+  return `<article class="proposal" data-ref="${esc(d.chg_id)}">
+    <div class="p-head"><div style="flex:1;min-width:260px"><div class="p-title">${esc(d.title || '未命名提案')}</div><div class="p-ref mono">${esc(d.chg_id)}</div></div>${statusBadge(status)}<span class="pill gray">风险 ${esc(d.risk_level || '—')}</span></div>
+    <div class="p-body">
+      <div class="muted">${esc(d.summary || d.rationale || '')}</div>
+      <div class="grid" style="margin-top:12px">
+        <div class="box"><h4>当前身份与允许动作</h4><div><b class="mono">${esc(viewer.username || '未认证')}</b> ${badge(viewer.approval_role || '无审批角色', viewer.approval_role ? 'info' : 'warn')}</div><div class="small muted">身份由服务端会话判定，客户端自报角色无效。${viewer.can_sign ? '当前账号是已登记审批人。' : '只读账号：可查看，不可签署、实施、撤销或复测。'}</div><div class="small" style="margin-top:5px">后端允许动作：<span class="mono">${esc(allowed.join(', ') || '无')}</span></div></div>
+        <div class="box"><h4>提案目标与参数</h4><div class="kv"><b>目标组件</b><span class="mono">${esc(d.target_name || d.execution_capability && d.execution_capability.target_component || '—')}</span></div><div class="kv"><b>提案类型</b><span class="mono">${esc(d.execution_capability && d.execution_capability.proposal_type || d.target_type || '—')}</span></div><div class="kv"><b>创建时间</b><span>${esc(fmt(d.created_at))}</span></div></div>
+      </div>
+      ${capabilityBox(d)}${notice}
+      <div class="grid">
+        <div class="box"><h4>签署 · ${esc(d.current_approvals)}/${esc(d.required_approvals)}</h4>${renderApprovals(d)}</div>
+        <div class="box"><h4>实际实施结果</h4><div>${statusBadge(status)}</div><div class="small muted" style="margin-top:5px">${esc(d.implementation_result && d.implementation_result.warning || '仅以真实执行回执确认生效。')}</div><div style="margin-top:7px">${esc(d.rollback_plan || '')}</div></div>
+      </div>
+      ${renderIssues(d)}
+      <div style="margin-top:12px">${renderVerification(d)}</div>
+      <div class="box" style="margin-top:12px"><h4>五阶段追踪</h4><div class="small muted">运行/循环引用：${esc(d.cycle_id || '—')}；证据别名：${esc((d.evidence_links || []).join(', ') || '（无）')}</div><details><summary>查看时间线、回执、撤销原因、复测事件</summary>${renderTimeline(d)}</details></div>
+      <details><summary>查看提案原始载荷（after / before）</summary><pre>${esc(pretty(d.change || {}))}</pre></details>
+      <div class="actions">${input}${actionButtons(d)}</div>
+    </div>
+  </article>`;
+}
+function renderProposals() {
+  const el = document.getElementById('proposal-list');
+  document.getElementById('proposal-count').textContent = '(' + PROPOSALS.length + ')';
+  el.innerHTML = PROPOSALS.length ? PROPOSALS.map(renderProposal).join('') : '<div class="panel muted">当前业务库没有变更提案。</div>';
+  el.querySelectorAll('button[data-action]').forEach(btn => btn.addEventListener('click', () => submitAction(btn.dataset.id, btn.dataset.action)));
+}
+async function submitAction(id, action) {
+  if (ACTION_IN_FLIGHT) return;
+  const noteEl = document.getElementById('action-note-' + id);
+  const note = noteEl ? noteEl.value.trim() : '';
+  if (['reject','revoke','retest'].includes(action) && !note) { toast('该操作必须填写原因或理由', true); if (noteEl) noteEl.focus(); return; }
+  const body = action === 'approve' ? {note: note || '网页签署批准'} : action === 'reject' ? {reason: note} : action === 'resume' ? {note: note || '网页续办'} : {reason: note};
+  ACTION_IN_FLIGHT = true;
+  document.querySelectorAll('button[data-action]').forEach(b => { b.disabled = true; });
+  const path = `/change-requests/${encodeURIComponent(id)}/${action}`;
+  let failure = null;
+  try {
+    const result = await request(path, {method:'POST', body: JSON.stringify(body)});
+    if (action === 'approve') {
+      if (result.status === 'APPLIED') toast('签署成功，后端已确认真实实施生效并重新读取事实。');
+      else if (result.status === 'approved') toast('请求已处理；当前仍为已批准但未确认生效（重复请求未计为新增签署）。');
+      else if (result.status === 'partially_approved') toast('本次签署已记录（如为新签）；尚需其他角色签署，目标尚未写入。');
+      else toast('已回读后端实际状态：' + (result.status || '未知') + '；未据此宣称已生效。');
+    }
+    else if (action === 'revoke') toast(result.status === 'SUCCEEDED' ? '撤销回执成功' + (result.retest_state === 'ARCHIVED' ? '，恢复复测已归档。' : '；复测状态：' + result.retest_state) : '撤销返回状态：' + (result.status || '未知'));
+    else if (action === 'retest') toast('复测回读状态：' + (result.status || result.retest_state || '未知'));
+    else if (action === 'resume') toast(result.status === 'APPLIED' ? '续办成功，执行回执已确认生效。' : '续办请求已处理；回读状态为 ' + (result.status || '未知') + '，未据此宣称已生效。');
+    else toast('请求已处理；以后端重新读取的状态为准。');
+  } catch (e) {
+    failure = e;
+    toast((action === 'approve' || action === 'resume' ? '签署/续办' : action === 'revoke' ? '撤销' : '操作') + '未成功：' + e.message, true);
+  } finally {
+    ACTION_IN_FLIGHT = false;
+    await loadFacts();
+  }
+  if (failure && failure.data && failure.data.execution_capability) {
+    const cap = failure.data.execution_capability;
+    showGlobalError('后端能力预检拒绝了请求：' + (cap.reasons || [failure.message]).join('；'));
+  }
+}
+async function loadFacts() {
+  clearGlobalError();
+  try {
+    const [me, health, caps] = await Promise.all([request('/auth/me'), fetch(API + '/health', {cache:'no-store'}).then(r => r.json()).catch(() => null), fetch(API + '/capabilities', {cache:'no-store'}).then(r => r.json()).catch(() => null)]);
+    ME = me;
+    RUNTIME = {health: health && health.status ? health : null, capabilities: caps && caps.data ? caps.data : null};
+    if (!ME) { showLogin('未取得有效身份。'); return; }
+    document.getElementById('who-user').textContent = ME.username;
+    const role = ME.approval_role;
+    document.getElementById('who-role').textContent = role ? '审批角色 · ' + role : '只读账号';
+    document.getElementById('who-role').className = 'pill ' + (role ? 'ok' : 'warn');
+    const list = await request('/change-requests?limit=200');
+    const items = list.items || [];
+    const detailed = await Promise.all(items.map(item => request('/change-requests/' + encodeURIComponent(item.chg_id)).catch(e => { if (e.status === 401) throw e; return item; })));
+    PROPOSALS = detailed;
+    renderReadiness();
+    renderProposals();
+  } catch (e) {
+    if (e.status === 401) return;
+    showGlobalError('读取后端事实失败：' + e.message);
+    toast('读取失败：' + e.message, true);
+  }
+}
+document.getElementById('login-form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const err = document.getElementById('login-error'); err.textContent = '';
+  const username = document.getElementById('login-username').value.trim();
+  const password = document.getElementById('login-password').value;
+  const btn = document.getElementById('login-btn'); btn.disabled = true;
+  try {
+    await request('/auth/login', {method:'POST', body: JSON.stringify({username, password})});
+    document.getElementById('login-view').classList.add('hidden');
+    document.getElementById('app-view').classList.remove('hidden');
+    document.getElementById('login-password').value = '';
+    await loadFacts();
+  } catch (e) {
+    err.textContent = e.status === 401 ? '用户名或密码错误。' : ('登录失败：' + e.message);
+  } finally { btn.disabled = false; }
+});
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  try { await request('/auth/logout', {method:'POST', body:'{}'}); } catch (_) { /* clear local view regardless */ }
+  showLogin('已退出登录，会话已从服务端撤销。');
+});
+document.getElementById('refresh-btn').addEventListener('click', loadFacts);
+window.addEventListener('focus', () => { if (ME && !ACTION_IN_FLIGHT) loadFacts(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ME && !ACTION_IN_FLIGHT) loadFacts(); });
+(async function boot() {
+  try { const me = await request('/auth/me'); if (!me) { showLogin(''); return; } document.getElementById('login-view').classList.add('hidden'); document.getElementById('app-view').classList.remove('hidden'); await loadFacts(); }
+  catch (e) { if (e.status !== 401) showLogin('无法读取会话：' + e.message); }
+})();
+</script>
+</body>
+</html>

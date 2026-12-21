@@ -191,5 +191,44 @@ class MetricTargetExecutor(StatefulChangeExecutor):
         }
         return current, after_state
 
+    def _validate_recorded_payload(
+        self, request: ImplementationRequest, source: ProposalSubmission,
+        receipt: Any, restore: dict[str, Any],
+    ) -> None:
+        """Check historical target-line declaration against actual before/after states.
+
+        The append-only target row stores a generated effective_from timestamp,
+        so the after digest is verified against current_version by the base
+        method rather than recomputed.  Declared metric/direction/value must
+        still match the original active row and the applied active row.
+        """
+        before = source.proposal.change_content.before
+        after = source.proposal.change_content.after
+        try:
+            metric_code = self._locate(before, after)
+            active_before = self._current_active(restore, metric_code)
+            active_after = self._current_active(self.read_state(), metric_code)
+        except ProposalLifecycleError as exc:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_PAYLOAD_MISMATCH", "原基线或当前目标线与提案指标不匹配",
+            ) from exc
+        relation_before = before.get("target_relation")
+        value_before = before.get("target_value")
+        relation_after = after.get("target_relation", relation_before)
+        value_after = after.get("target_value")
+        if (
+            relation_before != active_before["target_relation"]
+            or value_before is None
+            or float(value_before) != float(active_before["target_value"])
+            or relation_after not in _RELATIONS
+            or not isinstance(value_after, (int, float)) or isinstance(value_after, bool)
+            or relation_after != active_after["target_relation"]
+            or float(value_after) != float(active_after["target_value"])
+            or relation_after == relation_before and float(value_after) == float(value_before)
+        ):
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_PAYLOAD_MISMATCH", "指标目标线原提案与历史回执实际前后状态不一致",
+            )
+
 
 __all__ = ["MetricTargetExecutor"]

@@ -68,6 +68,11 @@ class ChangeExecutor(Protocol):
 
     def lookup_rollback(self, request: RollbackRequest) -> RollbackReceipt | None: ...
 
+    def validate_recorded_implementation(
+        self, request: ImplementationRequest, source: ProposalSubmission,
+        receipt: ImplementationReceipt,
+    ) -> None: ...
+
 
 class StatefulChangeExecutor(ABC):
     """有状态变更执行器的公共基类。
@@ -160,7 +165,28 @@ class StatefulChangeExecutor(ABC):
         expected_version: str | None = None,
     ) -> None:
         self._check(request)
-        before_state, after_state = self.validate_change(request, source)
+        try:
+            before_state, after_state = self.validate_change(request, source)
+        except ProposalLifecycleError:
+            # G4-C recovery: the old operation is still pending (no receipt),
+            # the process died after writing the desired state but before the
+            # journal receipt committed.  Complete only the exact bound
+            # operation when the current target already equals its desired
+            # state; never treat an arbitrary drifted file as success.
+            with closing(self._journal()) as db:
+                row = db.execute(
+                    "SELECT binding, after_version, receipt FROM operation "
+                    "WHERE kind='apply' AND proposal=? AND request=?",
+                    (request.proposal_ref, request.request_id),
+                ).fetchone()
+            binding = _digest(asdict(request))
+            if not (
+                row is not None and row[0] == binding and row[2] is None
+                and row[1] is not None and self.current_version() == row[1]
+            ):
+                raise
+            self._execute(request, None, {}, expected_version=None)
+            return
         if before_state == after_state:
             raise ProposalLifecycleError("CONFIG_CHANGE_INVALID", "变更前后状态相同")
         self._execute(request, before_state, after_state, expected_version=expected_version)
@@ -168,6 +194,92 @@ class StatefulChangeExecutor(ABC):
     def lookup_implementation(self, request: ImplementationRequest) -> ImplementationReceipt | None:
         receipt = self._receipt("apply", request)
         return ImplementationReceipt.model_validate_json(receipt) if receipt else None
+
+    def validate_recorded_implementation(
+        self, request: ImplementationRequest, source: ProposalSubmission,
+        receipt: ImplementationReceipt,
+    ) -> None:
+        """Validate a historical APPLIED receipt without mutating target or journal.
+
+        Receipt existence alone is insufficient: the stable request binding,
+        stored executor row, before snapshot digest and declared proposal
+        payload must all describe the same operation.  This read-only check is
+        used before an old main-database gap is backfilled; it never awards a
+        new implementation or hides a drifted target.
+        """
+        self._check(request)
+        try:
+            if not isinstance(receipt, ImplementationReceipt):
+                raise ValueError("expected ImplementationReceipt")
+            receipt = ImplementationReceipt.model_validate(receipt)
+        except (TypeError, ValueError) as exc:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_INVALID", "历史执行回执结构无效",
+            ) from exc
+        for field in (
+            "proposal_ref", "request_id", "executor_id", "target_id",
+            "target_component", "is_mock",
+        ):
+            if getattr(receipt, field) != getattr(request, field):
+                raise ProposalLifecycleError(
+                    "RECOVERY_RECEIPT_BINDING_MISMATCH",
+                    f"历史回执的 {field} 与原请求不一致",
+                )
+        if receipt.status != "APPLIED":
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_NOT_APPLIED", "原请求只有非成功回执，不能补录为 APPLIED",
+            )
+        if (
+            receipt.before_version is None or receipt.after_version is None
+            or receipt.before_version == receipt.after_version
+            or receipt.effective_at is None
+        ):
+            raise ProposalLifecycleError("RECOVERY_RECEIPT_INVALID", "历史成功回执缺少完整前后版本")
+        binding = _digest(asdict(request))
+        with closing(self._journal()) as db:
+            row = db.execute(
+                "SELECT binding,before_version,after_version,restore_json,receipt "
+                "FROM operation WHERE kind='apply' AND proposal=? AND request=?",
+                (request.proposal_ref, request.request_id),
+            ).fetchone()
+        if row is None or row[0] != binding or row[4] is None:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_BINDING_MISMATCH", "执行器账本中没有该原请求的已绑定成功回执",
+            )
+        if row[1] != receipt.before_version or row[2] != receipt.after_version:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_VERSION_MISMATCH", "执行器账本前后版本与历史回执不一致",
+            )
+        try:
+            stored = json.loads(row[4])
+            validated = ImplementationReceipt.model_validate(stored)
+            restore = json.loads(row[3])
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_INVALID", "执行器账本的回执或原基线快照无法核验",
+            ) from exc
+        if validated != receipt:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_MISMATCH", "执行器回执查询结果与账本原件不一致",
+            )
+        if not isinstance(restore, dict) or _digest(restore) != receipt.before_version:
+            raise ProposalLifecycleError(
+                "RECOVERY_BASELINE_DIGEST_MISMATCH", "原基线快照摘要与历史回执 before_version 不一致",
+            )
+        if self.current_version() != receipt.after_version:
+            raise ProposalLifecycleError(
+                "RECOVERY_TARGET_DRIFT", "历史成功回执 after_version 与当前受控目标不一致",
+            )
+        self._validate_recorded_payload(request, source, receipt, restore)
+
+    def _validate_recorded_payload(
+        self, request: ImplementationRequest, source: ProposalSubmission,
+        receipt: ImplementationReceipt, restore: dict[str, Any],
+    ) -> None:
+        """Subclass hook: compare the original proposal payload with trusted versions."""
+        raise ProposalLifecycleError(
+            "RECOVERY_PAYLOAD_VALIDATOR_MISSING", "该执行器不支持历史参数与原回执的独立核对",
+        )
 
     # -- 撤销 -------------------------------------------------------------
 
@@ -181,7 +293,36 @@ class StatefulChangeExecutor(ABC):
             ).fetchone()
         if row is None:
             raise ProposalLifecycleError("CONFIG_SNAPSHOT_MISSING", "找不到该提案的已生效版本和恢复快照")
-        before_state = json.loads(row[0])
+        try:
+            before_state = json.loads(row[0])
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ProposalLifecycleError("CONFIG_SNAPSHOT_INVALID", "恢复快照损坏或无法解析") from exc
+        # Validate the full snapshot before the first target write.  A
+        # syntactically valid but modified snapshot (same schema, wrong
+        # content/digest) must never be written over the target.
+        if not isinstance(before_state, dict) or _digest(before_state) != request.restore_version:
+            raise ProposalLifecycleError("CONFIG_SNAPSHOT_INVALID", "恢复快照摘要与原实施基线不一致")
+        # A rollback can crash after writing the restored target (and journal
+        # operation row) but before persisting the rollback receipt.  Complete
+        # that exact bound pending operation when the target already equals
+        # the verified restore snapshot; do not rewrite or reject as drift.
+        binding = _digest(asdict(request))
+        with closing(self._journal()) as db:
+            pending = db.execute(
+                "SELECT binding, receipt FROM operation WHERE kind='rollback' AND proposal=? AND request=?",
+                (request.proposal_ref, request.request_id),
+            ).fetchone()
+        if (
+            pending is not None and pending[0] == binding and pending[1] is None
+            and self.current_version() == _digest(before_state)
+        ):
+            self._execute(request, None, before_state)
+            receipt = self.lookup_rollback(request)
+            if receipt is None:
+                raise ProposalLifecycleError("CONFIG_RECEIPT_MISSING", "配置操作尚无回执")
+            return receipt
+        if self.current_version() != request.before_version:
+            raise ProposalLifecycleError("CONFIG_ROLLBACK_DRIFT", "目标当前版本已漂移，不能执行恢复")
         self._execute(request, None, before_state)
         receipt = self.lookup_rollback(request)
         if receipt is None:

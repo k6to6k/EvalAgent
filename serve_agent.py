@@ -1,31 +1,35 @@
-"""OpenKB-Eval EvalAgent —— Web 管理端正式部署入口。
+"""OpenKB-Eval EvalAgent —— Web 管理端统一装配入口（A 基线 + B 正式治理栈）。
 
-一条命令拉起「前端页面 + 后端服务」：
+默认使用 ``data/wiki_e2e/agent.wiki.yaml``（target=wiki_zh，与
+``run_shared_diagnostics``、start_services.ps1 的 8120/8782/8790 同源），
+通过已迁入的 B ``FormalManagementService`` 在同一管理库中完成：
 
-    PYTHONPATH=src python serve.py
-    # 浏览器打开 http://127.0.0.1:8001/
+    网页发起诊断 → 五阶段 → 主库 formal 提案 → 受权审批 → 真实执行器生效
+    → 真实撤销 → （显式配置 retest-config 时）恢复复测/归档
 
-承载内容
---------
-- 后端：``management/api.py`` 的 27 个 ``/api/v1/*`` 接口（FastAPI）
-- 前端：``web/evolution.html``（进化中心：变更单审批 / 撤销 / 复测 / 进化档案）
-- 审批名单：读 ``config/agent.yaml`` 的 ``evolution.approval.approvers``（双人会签）
-- 撤销执行端：``JudgeCalibrationExecutor``（真实读写 calibration.json，撤销真实恢复）
-- 复测执行端：离线回放提交器（不连真实指标服务时也能受理并返回任务号；接入真实
-  指标服务后替换 ``_offline_retest_submit`` 即可）
+统一提案来源
+------------
+只使用当前管理库的正式 handoff 生命周期；不再支持把 ``--proposal-db`` 指向
+另一独立 ``SqliteProposalStore`` 后与主库混用。独立库/主库混用曾导致列表遮蔽、
+同号错签、回调失效和撤销冲突，已由审核报告要求废止。若传入已废弃参数，程序
+明确拒绝启动，而不是降级为假成功。
 
-身份说明
---------
-本入口提供的是「预设账号」身份（读 ``X-Demo-User`` 请求头切换审批人，缺省取名单
-第一人），仅用于本地部署验收。**生产环境必须由宿主可信认证中间件替换**，不能依赖
-客户端自报身份（防冒充审批人）。
+身份与部署边界
+--------------
+本入口默认仍是本地验收的 ``X-Demo-User`` 预设审批人，仅允许绑定环回地址本地
+验收。需要正式登录/会话/只读/能力诊断的部署使用同仓 ``formal_server.py``
+（由 B S1 迁入，使用服务端 accounts、HttpOnly cookie、持久化状态和实际
+config 校验）；生产环境必须由宿主可信认证替代演示身份。不得把本入口直接暴露
+到非受信网络。
 
-用法
-----
-    python serve.py [--host 127.0.0.1] [--port 8001] [--db results/mgmt.sqlite]
-                    [--proposal-db results/proposals.sqlite]
+真实恢复复测
+------------
+默认不伪造自动复测。只有显式提供 ``--retest-config`` 时才装配 B 迁入的
+``RollbackRetestCoordinator`` + 真实指标提供器；基线版本由配置中的不可变
+``baseline_system_version`` 给出，不能由“当前配置摘要”冒充。未配置时撤销只
+恢复目标并如实返回 ``retest_state=NOT_CONFIGURED``。支持 review/重复启动/
+撤销重放；配置缺失或目标漂移必须阻断并审计，不得伪造 APPLIED。
 """
-
 from __future__ import annotations
 
 import argparse
@@ -42,59 +46,19 @@ if str(SRC) not in sys.path:
 from openkb_eval.agent_core.agent_settings import load_agent_settings  # noqa: E402
 from openkb_eval.evolve.approval_guard import ApprovalRoster  # noqa: E402
 from openkb_eval.evolve.management.api_app import create_management_app  # noqa: E402
-from openkb_eval.evolve.management.service import (  # noqa: E402
-    ManagementService,
-    run_shared_diagnostics,
-)
+from openkb_eval.evolve.management.service import run_shared_diagnostics  # noqa: E402
 from openkb_eval.version import VERSION  # noqa: E402
 
 WEB = ROOT / "web"
-CONFIG = ROOT / "config" / "agent.yaml"
+WIKI_CONFIG = ROOT / "data" / "wiki_e2e" / "agent.wiki.yaml"
+DEFAULT_CONFIG = WIKI_CONFIG if WIKI_CONFIG.is_file() else ROOT / "config" / "agent.yaml"
+CONFIG = DEFAULT_CONFIG
 CALIBRATION = ROOT / "results" / "_serve_calibration.json"
 RETRIEVAL_CONFIG = ROOT / "results" / "wiki_retrieval_config.json"
-#: 被测系统标识（system_code）从 config.services.target 读取，不硬编码。
-#: 用于 change_executor_router 的 target_id。
-
-
-class _OperatorAuthorization:
-    """管理端演示授权：审批角色来自名单；执行/验证/判定/撤销授予操作员。
-
-    生产环境须由宿主可信认证中间件替换（见本文件身份说明），此处只满足本地验收
-    「双人审批 + 确定性生效/撤销」的闭环演示。
-    """
-
-    def __init__(self, roster: ApprovalRoster) -> None:
-        self._roster = roster
-
-    def approval_role(self, actor_id: str, source: Any) -> str | None:
-        return self._roster.role_of(actor_id)
-
-    def authorize_executor(self, actor_id: str, source: Any) -> bool:
-        return True
-
-    def authorize_verification(self, actor_id: str, source: Any) -> bool:
-        return True
-
-    def authorize_judgment(self, actor_id: str, source: Any) -> bool:
-        return True
-
-    def authorize_rollback(self, actor_id: str, source: Any, receipt: Any) -> bool:
-        return True
-
-
-def _offline_retest_submit(request) -> str:
-    """离线复测派发：不连真实指标服务，返回可回查的任务号。
-
-    签名对齐 ``ManagementService(retest_submitter=...)`` 期望的
-    ``Callable[[VerificationRequest], str | None]``。真实指标服务接入后，
-    替换为 ``HttpVerificationMetric.submit_retest`` 即可（见
-    ``evolve/tools/verification_http.py``）。
-    """
-    return f"task:retest:{request.binding.request_id}"
 
 
 def _ensure_calibration() -> None:
-    """初始化裁判校准文件（幂等）。"""
+    """Initialize the judge calibration state file (idempotent)."""
     import json
 
     if CALIBRATION.is_file():
@@ -104,11 +68,13 @@ def _ensure_calibration() -> None:
         "judge_version": "v1", "prompt_version": "p1",
         "canary_band": {"lower": 0.80, "upper": 1.0}, "iaa_kappa": 0.65,
     }
-    CALIBRATION.write_text(json.dumps(initial, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    CALIBRATION.write_text(
+        json.dumps(initial, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+    )
 
 
 def _ensure_retrieval_config() -> None:
-    """初始化检索配置状态文件（幂等）—— ``RetrievalConfigExecutor`` 的真实对象。"""
+    """Initialize the retrieval-config target read by openkb_llama/store.py."""
     import json
 
     if RETRIEVAL_CONFIG.is_file():
@@ -126,110 +92,75 @@ def _ensure_retrieval_config() -> None:
     )
 
 
-def _build_verification_metric(settings: Any, current_version: Any) -> Any:
-    """构建真实复测入口：``HttpVerificationMetric`` → 指标服务 8782。
+def configure_retest(service: Any, retest_config: Path | str | None) -> Any:
+    """Attach the B retest coordinator only when explicitly configured."""
+    if retest_config is None:
+        return service
+    from openkb_eval.evolve.rollback_retest import build_retest_coordinator
 
-    复测指标 = ``recall_in_domain``（QA-D1 / wiki-v1，192 题，formal 可报）；规则
-    ``WIKI-ID-RECALL-OK``（阈值 0.99，0.984 命中）已把它设为立案指标。system_version
-    用检索配置状态摘要（``RetrievalConfigExecutor.current_version``），复测前后一致即视为同版本。
+    service._retest_coordinator = build_retest_coordinator(
+        service._formal_store, Path(retest_config),
+    )
+    return service
+
+
+def recover_on_startup(service: Any) -> list[dict[str, Any]]:
+    """Idempotent startup continuation under the same mutation gate as backups."""
+    from openkb_eval.evolve.runtime_gate import mutation_gate
+
+    database = Path(service.database)
+    with mutation_gate(database.parent):
+        service.recover_approved()
+        return service.recover_rollback_retests()
+
+
+def build_service(
+    db: Path,
+    proposal_db: Path | None = None,
+    *,
+    config_path: Path | str | None = None,
+    retest_config: Path | str | None = None,
+):
+    """Build the unified same-database formal management service.
+
+    ``proposal_db`` is accepted only so old callers receive a concrete, early
+    migration error.  Mixed proposal stores are intentionally unsupported.
     """
-    import httpx
-
-    from openkb_eval.agent_core.models import DatasetRef, TriggerLevel
-    from openkb_eval.evolve.tools.metric_http import VerificationTransport
-    from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
-    from openkb_eval.evolve.verification_metric import VerificationScope
-
-    m = settings.services.metric
-    token = os.environ.get(m.token_env, "") if m.token_env else ""
-    client = httpx.Client(
-        base_url=m.base_url, follow_redirects=False, trust_env=False,
-        headers={"Authorization": f"Bearer {token}"} if token else {},
-    )
-    transport = VerificationTransport(client=client, timeout_s=m.timeout_s or 30)
-    scope = VerificationScope(
-        target_id=settings.services.target,
-        adapter_id=settings.services.adapter_id,
-        track=settings.services.track,
-        datasets=(DatasetRef(dataset_id="QA-D1", dataset_version="wiki-v1"),),
-        sampling_ref="all",
-    )
-    return HttpVerificationMetric(
-        transport, scope=scope, metric_ids=["recall_in_domain"], level=TriggerLevel.T2,
-        baseline_version=lambda _task_id, _batch_id: current_version(),
-        current_version=current_version,
-    )
-
-
-def build_service(db: Path, proposal_db: Path | None) -> ManagementService:
-    """装配管理服务：审批名单 + 生效/撤销执行端 + 复测执行端。"""
-    from openkb_eval.evolve.change_executor_router import (
-        build_change_executor_router,
-        rollback_dispatcher_for,
-    )
-    from openkb_eval.evolve.evolution_runtime import EvolutionRuntime
-
-    settings = load_agent_settings(str(CONFIG))
-    roster = ApprovalRoster.from_settings(settings)
-
-    rollback_dispatcher = None
-    on_approved = None
-    retest_submitter = _offline_retest_submit
-    retest_lookup = None
-    retest_baseline = None
     if proposal_db is not None:
-        _ensure_calibration()
-        _ensure_retrieval_config()
-        router = build_change_executor_router(
-            target_id=settings.services.target or "",
-            calibration_path=CALIBRATION,
-            retrieval_config_path=RETRIEVAL_CONFIG,
+        raise ValueError(
+            "已废止 --proposal-db 独立提案库模式：请在统一管理库中经 FormalProposalStore "
+            "处理主库原单（本入口使用 FormalManagementService）；不要再混接第二提案库。"
         )
-        runtime = EvolutionRuntime(
-            proposal_db,
-            config_executor=router,
-            authorization=_OperatorAuthorization(roster),
-            authorize_rollback_request=lambda _request, _submission: True,
-            required_signatures=2,
-            rollback_retest_actor="scheduler",
-        )
-        # 撤销：经 runtime.request_rollback 走真实执行器（apply 的 config_executor 已绑定撤销）。
-        rollback_dispatcher = rollback_dispatcher_for(runtime)
+    from openkb_eval.evolve.change_executor_router import build_change_executor_router
+    from formal_server import FormalManagementService
 
-        def _apply(proposal_ref: str, actor: str) -> None:
-            # 会签达门槛 → APPROVED 后立即真实生效（register_implementation + apply + refresh）。
-            runtime.apply_config(proposal_ref, actor_id=actor, request_id=f"apply:{proposal_ref}")
-
-        on_approved = _apply
-
-        # 真实复测入口（recall_in_domain，可报指标）→ 复测→归档。
-        from openkb_eval.evolve.retrieval_config_executor import RetrievalConfigExecutor
-
-        retrieval_executor = RetrievalConfigExecutor(
-            RETRIEVAL_CONFIG, target_id=settings.services.target or "", component="retrieval",
-        )
-        metric = _build_verification_metric(settings, retrieval_executor.current_version)
-        retest_submitter = metric.submit_retest
-        retest_lookup = metric.lookup_retest
-        retest_baseline = metric.read_baseline
-
-    return ManagementService(
+    config = Path(config_path) if config_path is not None else DEFAULT_CONFIG
+    settings = load_agent_settings(str(config))
+    roster = ApprovalRoster.from_settings(settings)
+    _ensure_calibration()
+    _ensure_retrieval_config()
+    router = build_change_executor_router(
+        target_id=settings.services.target or "",
+        calibration_path=CALIBRATION,
+        retrieval_config_path=RETRIEVAL_CONFIG,
+    )
+    service = FormalManagementService(
         str(db),
-        approval_roster=roster,
-        proposal_db=str(proposal_db) if proposal_db is not None else None,
-        rollback_dispatcher=rollback_dispatcher,
-        retest_submitter=retest_submitter,
-        retest_lookup=retest_lookup,
-        retest_baseline=retest_baseline,
-        on_approved=on_approved,
-        runner=run_shared_diagnostics,
+        roster=roster,
+        router=router,
         evidence_dir=ROOT / "results" / "evidence",
+        runner=run_shared_diagnostics,
         async_diagnostics=True,
     )
+    return configure_retest(service, retest_config)
 
 
 def identity(request=None) -> tuple[str, str]:
-    """预设账号身份：读 X-Demo-User 头切换审批人（缺省取名单第一人）。"""
+    """Local-acceptance identity: X-Demo-User header, first approver by default.
+
+    Use formal_server.py for server-side account sessions. Never expose this
+    demo identity to an untrusted network.
+    """
     settings = load_agent_settings(str(CONFIG))
     roster = ApprovalRoster.from_settings(settings)
     name = request.headers.get("X-Demo-User") if request is not None else None
@@ -239,23 +170,44 @@ def identity(request=None) -> tuple[str, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="OpenKB-Eval Web 管理端（前端 + 后端）")
+    global CONFIG
+    parser = argparse.ArgumentParser(description="OpenKB-Eval Web 管理端（A 基线 + B 正式治理栈）")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--db", default=str(ROOT / "results" / "mgmt.sqlite"))
-    parser.add_argument("--proposal-db", default=None, help="真实运行提案库路径（撤销/复测执行端依赖）")
+    parser.add_argument("--config", default=None, help="目标 profile 配置（默认 data/wiki_e2e/agent.wiki.yaml）")
+    parser.add_argument("--proposal-db", default=None, help="已废弃：独立提案库不再支持，传入将拒绝启动")
+    parser.add_argument("--retest-config", default=None, help="真实恢复复测提供器配置（不配置则撤销不自动复测）")
     args = parser.parse_args()
 
-    service = build_service(Path(args.db), Path(args.proposal_db) if args.proposal_db else None)
+    if args.host not in {"127.0.0.1", "localhost", "::1"}:
+        print("[serve] 拒绝启动：演示身份只允许绑定环回地址；正式部署请使用 formal_server.py --accounts ...", file=sys.stderr)
+        return 2
+    if args.proposal_db:
+        print(
+            "[serve] 已废止 --proposal-db：统一使用管理库内 FormalProposalStore，"
+            "不能再混接独立提案库；请移除该参数后重启。",
+            file=sys.stderr,
+        )
+        return 2
+    selected_config = Path(args.config) if args.config else DEFAULT_CONFIG
+    CONFIG = selected_config
+    service = build_service(
+        Path(args.db), None, config_path=selected_config, retest_config=args.retest_config,
+    )
+    recovered = recover_on_startup(service)
+    if recovered:
+        print("[serve] 启动恢复结果：" + str(recovered))
     app = create_management_app(service, web_dir=str(WEB), identity=identity)
 
     import uvicorn
 
     print(f"[serve] OpenKB-Eval Web 管理端 v{VERSION}")
     print(f"[serve] 前端 + 后端：http://{args.host}:{args.port}/")
-    print(f"[serve] 管理库：{args.db}")
-    print(f"[serve] 提案库：{args.proposal_db or '(未配置，撤销/复测返回 503)'}")
-    print("[serve] 审批身份为预设账号（X-Demo-User 头切换）；生产须换可信认证中间件。")
+    print(f"[serve] 管理库（唯一提案来源）：{args.db}")
+    print(f"[serve] 目标配置：{args.config or DEFAULT_CONFIG}")
+    print(f"[serve] 恢复复测：{args.retest_config or '(未配置：撤销后不自动复测，如实返回 NOT_CONFIGURED)'}")
+    print("[serve] 本地验收身份 X-Demo-User；正式认证/只读部署请用 formal_server.py。")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

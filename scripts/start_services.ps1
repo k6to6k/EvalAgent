@@ -46,6 +46,19 @@ $metricDir = Join-Path $root 'feat__metrics-probes'
 if (-not (Test-Path $metricDir)) {
     throw "缺少指标服务子包：$metricDir（本轮已 vendor 自 0-before）"
 }
+$requiredAssets = @(
+    (Join-Path $root 'kb\wiki_zh\chunks.jsonl'),
+    (Join-Path $root 'kb\wiki_zh\vectors.npy'),
+    (Join-Path $root 'models\bge-base-zh-v1.5\pytorch_model.bin'),
+    (Join-Path $root 'data\replay\adapter-20261208\eval\datasets\QA-D3\cases.jsonl')
+)
+foreach ($asset in $requiredAssets) {
+    if (-not (Test-Path -LiteralPath $asset)) {
+        throw "缺少运行资产：$asset 。请先按 docs/智能体组交付文档/B侧整合实施说明_20261221.md 运行 scripts/integration/install_b_assets.py 并核对清单。"
+    }
+}
+# 探针与 Web 执行器读写同一份检索配置；显式固定绝对路径，避免 site-packages/cwd 分叉。
+$env:OPENKB_RETRIEVAL_CONFIG = Join-Path $root 'results\wiki_retrieval_config.json'
 
 Write-Host "[start_services] ① 探针 $ProbePort ..."
 $env:PYTHONPATH = $root

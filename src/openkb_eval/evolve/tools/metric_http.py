@@ -805,3 +805,51 @@ class HttpDiagnosticMetricRunTool:
             ctx, step, {**step.params, "metric_id": scope.metric_id},
             continuation=MetricTaskContinuation(receipt, batch_id, retry_count),
         )
+
+
+def build_http_retest_coordinator(store: Any, config_path: Any, *,
+                                  actor_id: str = "executor") -> Any:
+    """Build the HTTP verification coordinator (kept in the declared transport module)."""
+    from datetime import timedelta
+    from pathlib import Path
+    import os
+
+    from openkb_eval.evolve.rollback_retest import HttpRollbackRetestProvider, RollbackRetestCoordinator
+    from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
+    from openkb_eval.evolve.verification_metric import VerificationScope
+
+    cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
+    token = os.environ.get(str(cfg.get("token_env") or ""), "").strip()
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    client = httpx.Client(
+        base_url=str(cfg["base_url"]).rstrip("/") + "/",
+        timeout=float(cfg.get("timeout_s", 10)), headers=headers,
+        follow_redirects=False, trust_env=False,
+    )
+    transport = VerificationTransport(client=client, timeout_s=float(cfg.get("timeout_s", 10)))
+    scope = VerificationScope(
+        target_id=cfg["target_id"], adapter_id=cfg["adapter_id"], track=cfg["track"],
+        datasets=(DatasetRef(
+            dataset_id=cfg["dataset_id"], dataset_version=cfg["dataset_version"],
+        ),),
+        sampling_ref=str(cfg.get("sampling_ref", "all")),
+    )
+    metric_ids = tuple(cfg["metric_ids"])
+    baseline_version = str(cfg.get("baseline_version", "v1"))
+    current_version = str(cfg.get("current_version", "v2"))
+    metric = HttpVerificationMetric(
+        transport, scope=scope, metric_ids=metric_ids,
+        level=TriggerLevel(str(cfg.get("level", "T2"))),
+        baseline_version=lambda _task, _batch: baseline_version,
+        current_version=lambda: current_version,
+        offline_replay=bool(cfg.get("offline_replay", False)),
+    )
+    provider = HttpRollbackRetestProvider(
+        metric, baseline_task_id=cfg["baseline_task_id"],
+        baseline_batch_id=cfg["baseline_batch_id"],
+    )
+    return RollbackRetestCoordinator(
+        store, provider, actor_id=actor_id,
+        window=timedelta(seconds=float(cfg.get("window_s", 3600))),
+        metric_ids=metric_ids, max_polls=int(cfg.get("max_polls", 10)),
+    )
