@@ -163,7 +163,7 @@ def build_live_runner(binding: Mapping[str, Any]) -> Callable[..., Any]:
 
     settings_path = str(binding["settings_path"])
     shared_path = str(binding["shared_path"])
-    shared_run = str(binding["shared_run"])
+    shared_run_bound = str(binding["shared_run"])
     rules_path = str(binding["rules_path"])
     max_rounds = int(binding["max_rounds"])
 
@@ -176,10 +176,36 @@ def build_live_runner(binding: Mapping[str, Any]) -> Callable[..., Any]:
         level: str,
         evidence_dir: Path,
         llm_call_limit: int,
+        shared_run: str | None = None,
+        on_stage: Any | None = None,
     ) -> Any:
+        """Execute the bound live diagnostics.
+
+        ``shared_run`` may override the startup anchor only when the requested
+        batch passes the server-side evidence-chain qualification.  A client
+        choosing one of the A-side demo scenarios therefore cannot smuggle a
+        constructed/evidence-less batch into formal execution.  ``on_stage``
+        receives ``(stage, round, "start"|"end")`` callbacks for live progress.
+        """
         evidence_root = Path(evidence_dir)
         evidence_root.mkdir(parents=True, exist_ok=True)
         incident_db = evidence_root / f"live-{run_code}-incidents.sqlite"
+        requested = str(shared_run).strip() if isinstance(shared_run, str) else ""
+        effective_shared_run = requested or shared_run_bound
+        from openkb_eval.evolve.anchor_qualification import assess_formal_anchor
+
+        assessment = assess_formal_anchor(
+            shared_path, effective_shared_run,
+            target_id=str(binding["target_id"]),
+            adapter_code=str(binding["adapter_id"]),
+            rules_path=rules_path,
+        )
+        if not assessment.eligible:
+            detail = "；".join(assessment.reasons[:4]) or "未通过证据链核验"
+            raise ConfigError(
+                f"锚点批次 {effective_shared_run} 不具备正式执行资格（{assessment.kind}）：{detail}",
+                error_code="LIVE_ANCHOR_INELIGIBLE",
+            )
         return run_shared_diagnostics(
             connection,
             run_code=run_code,
@@ -191,9 +217,10 @@ def build_live_runner(binding: Mapping[str, Any]) -> Callable[..., Any]:
             settings_path=settings_path,
             rules_path=rules_path,
             shared_path=shared_path,
-            shared_run=shared_run,
+            shared_run=effective_shared_run,
             max_rounds=max_rounds,
             incident_db=incident_db,
+            on_stage=on_stage,
         )
 
     bound_run_shared_diagnostics.__name__ = "bound_run_shared_diagnostics"
@@ -204,7 +231,7 @@ def build_live_runner(binding: Mapping[str, Any]) -> Callable[..., Any]:
         "settings_path": settings_path,
         "rules_path": rules_path,
         "shared_path": shared_path,
-        "shared_run": shared_run,
+        "shared_run": shared_run_bound,
         "max_rounds": max_rounds,
         "evidence_root": None,  # filled from the actual call argument at runtime
     }
@@ -342,9 +369,24 @@ def _shared_input_capability(binding: Mapping[str, Any]) -> dict[str, Any]:
     if not shared.is_file():
         return _cap("real_data", False, "共享输入库不存在", database_path=str(shared), run_code=anchor)
     try:
+        from openkb_eval.evolve.anchor_qualification import assess_formal_anchor
         from openkb_eval.evolve.rules import FileRuleRepository
         from openkb_eval.evolve.shared_input import load_shared_batch
 
+        assessment = assess_formal_anchor(
+            shared, anchor,
+            target_id=str(binding["target_id"]),
+            adapter_code=binding.get("adapter_id"),
+            rules_path=binding["rules_path"],
+        )
+        if not assessment.eligible:
+            return _cap(
+                "real_data", False,
+                "锚点批次未通过正式证据链核验（" + "；".join(assessment.reasons[:4]) + "）",
+                database_path=str(shared), run_code=anchor,
+                anchor_kind=assessment.kind, anchor_reasons=assessment.reasons[:12],
+                datasets=assessment.datasets, evidence_refs=assessment.evidence_refs,
+            )
         ruleset = FileRuleRepository(str(binding["rules_path"]), default_window=1).load_active()
         if ruleset.is_example:
             return _cap("real_data", False, "规则文件仍为示例规则", path=str(binding["rules_path"]))
@@ -371,6 +413,13 @@ def _shared_input_capability(binding: Mapping[str, Any]) -> dict[str, Any]:
         return _cap(
             "real_data", True, "真实共享输入库与锚点可读且产生可测指标",
             database_path=str(shared), run_code=anchor, points=len(batch.points),
+            anchor_kind=assessment.kind, datasets=assessment.datasets,
+            evidence_refs=assessment.evidence_refs,
+            recomputed_metrics=[
+                {key: metric.get(key) for key in
+                 ("metric", "stored_value", "recomputed_value", "recomputed_hits", "recomputed_cases")}
+                for metric in assessment.metrics
+            ],
             measurable_metrics=[sample.metric_id for sample in measurable],
             sources=[sample.result_statuses[-1] for sample in measurable],
             is_mock=batch.perception_input.is_mock,

@@ -325,7 +325,8 @@ class HandoffEvolutionRuntime:
                 planning_input=planning_input, planning_factory=planning_factory,
                 perception_input=perception_input, authorized_targets=authorized_targets,
                 changelog_summary=changelog_summary, settings=settings,
-                incident_store=incident_store, sources=sources, on_stage=on_stage,
+                incident_store=incident_store, sources=sources,
+                on_stage=on_stage,
             )
             self.connection.execute("COMMIT")
         except BaseException:
@@ -358,9 +359,9 @@ class HandoffEvolutionRuntime:
         authorized_targets: Any | None = None,
         changelog_summary: str | None = None,
         settings: Any | None = None,
-        on_stage: Any | None = None,
         incident_store: Any | None = None,
         sources: Any | None = None,
+        on_stage: Any | None = None,
     ) -> AgentRunResult:
         write_errors: list[Exception] = []
 
@@ -388,20 +389,28 @@ class HandoffEvolutionRuntime:
             if isinstance(stage, PerceptionStage):
                 if incident_store is not None:
                     stage.incident_store = incident_store
-                return _ObservedStage(
+                wrapped: Stage = _ObservedStage(
                     stage, lambda ctx, _: persist(lambda: run_store.capture_event(ctx, stage.ruleset)),
                 )
-            if stage.name is StageName.ACTING:
+            elif stage.name is StageName.ACTING:
                 # 保留装配阶段算出的授权集合与重试策略，只补观测回调。
-                return ActionStage(
+                wrapped = ActionStage(
                     registry, policy=policy or stage.policy, step_observer=action_store,
                     operation_authorized_tools=stage.operation_authorized_tools,
                 )
-            if stage.name is StageName.ATTRIBUTING:
-                return _ObservedStage(
+            elif stage.name is StageName.ATTRIBUTING:
+                wrapped = _ObservedStage(
                     stage, lambda ctx, outcome: persist(lambda: capture_attribution(ctx, outcome)),
                 )
-            return stage
+            else:
+                wrapped = stage
+            if on_stage is not None:
+                # 阶段结束后的回调（只在开始回调之外再报一次结束 → 逐阶段耗时）。
+                _name = stage.name
+                wrapped = _ObservedStage(
+                    wrapped, lambda ctx, _outcome: on_stage(_name, ctx.round, "end"),
+                )
+            return wrapped
 
         runner, _ = build_runner(
             scenario, run_id=run_store.run_id, rules_path=rules_path,
@@ -409,16 +418,18 @@ class HandoffEvolutionRuntime:
             proposal_store=self.proposal_store, run_log_store=run_store,
             catalog_snapshot=snapshot, registry=registry,
             recipe_observer=observe_recipe,
-            stage_transform=(
-                (lambda stage: _ObservedStage(observe_stage(stage), on_stage))
-                if on_stage is not None else observe_stage
-            ),
+            stage_transform=observe_stage,
             is_mock=run_store.is_mock, llm_client=llm_client,
             replay_input=perception_input, authorized_targets=authorized_targets,
             changelog_summary=changelog_summary, settings=settings, sources=sources,
             planning_input=planning_input, planning_factory=planning_factory,
             # 交接运行时总是跑完整五阶段：回放输入只是感知来源，不停在感知。
             perception_only=False,
+            # 每阶段开始前回调（loop.py `_execute_stage`）→ 实时进度（run_shared_diagnostics.on_stage）。
+            stage_observer=(
+                (lambda stage_name, round_no: on_stage(stage_name, round_no, "start"))
+                if on_stage is not None else None
+            ),
         )
         result = runner.run(
             run_id=run_store.run_id, target_id=target_id, trigger_level=run_store.level,
