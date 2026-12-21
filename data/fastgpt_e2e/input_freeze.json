@@ -1,0 +1,82 @@
+{
+  "schema": "openkb-eval-fastgpt-input-freeze-v1",
+  "frozen_at": "2026-12-21T20:55:00+08:00",
+  "target": "fastgpt",
+  "adapter": "fg_whitebox",
+  "dataset": "LOCAL-2026-EXPANDED",
+  "qa": {
+    "path": "eval/datasets/LOCAL-2026-EXPANDED/qa.jsonl",
+    "sha256": "ed723a175597a21ab13f096ea42f698fef074010d456963a1fccaa9c7201a0f0",
+    "sha256_prefix": "ed723a175597a21a",
+    "bytes": 485560,
+    "lines": 751,
+    "crlf_lines": 751,
+    "lf_only_lines": 0,
+    "bom": false,
+    "encoding": "utf-8",
+    "line_endings": "CRLF",
+    "source": "B 侧实体题卷（CRLF）；Provider 按原始字节 SHA256 前 16 位识别版本"
+  },
+  "lf_reference": {
+    "sha256": "1058bd78a3c3872c3b5cdaba384ac819eddd4c74f280b0f449f852424796128c",
+    "sha256_prefix": "1058bd78a3c3872c",
+    "bytes": 484809,
+    "lines": 751,
+    "source": "归档 adapters 与 A main 318815d 的 LF 题卷（与 B 实体仅换行不同）"
+  },
+  "rules": {
+    "path": "data/fastgpt_e2e/fastgpt_recall_rules.yaml",
+    "sha256": "e233c48786851c2b2fc0b41be76848cbbc09ec2d738a24ff82c43a3b20930c04",
+    "source": "adapters 归档 1fc59810 的 data/fastgpt_e2e/fastgpt_recall_rules.yaml"
+  },
+  "anchor_t0": "aa319cc17e4d473a8caf24d9777b98bf",
+  "anchor_t2": "889b679fd0974f61b5f8901f70686910",
+  "snapshot": {
+    "corpus": "c6390efdbf7851de",
+    "n_docs": 1613,
+    "n_chunks": 7198,
+    "unique_doc_keys": 1597,
+    "gold_docs": 16,
+    "gold_chunks": 16
+  },
+  "counts": {
+    "qa_rows": 751,
+    "recall_cases": 660,
+    "seed_cases": 16,
+    "rewritten_cases": 644,
+    "unique_gold_docs": 16,
+    "unique_gold_chunks": 16
+  },
+  "periods": [
+    {
+      "period": 1,
+      "corpus_version": "22a2ed1f4b586d0b",
+      "doc_count": 500,
+      "chunk_count": 2355,
+      "unique_doc_keys": 496
+    },
+    {
+      "period": 2,
+      "corpus_version": "71719c3d576fc85f",
+      "doc_count": 900,
+      "chunk_count": 4216,
+      "unique_doc_keys": 894
+    },
+    {
+      "period": 3,
+      "corpus_version": "8f7632fd4e9369ac",
+      "doc_count": 1300,
+      "chunk_count": 5865,
+      "unique_doc_keys": 1288
+    },
+    {
+      "period": 4,
+      "corpus_version": "c6390efdbf7851de",
+      "doc_count": 1613,
+      "chunk_count": 7198,
+      "unique_doc_keys": 1597
+    }
+  ],
+  "periods_source": "adapters 归档 eval/agent_input/simulation_manifest.json（四期为受控增长模拟，日期合成）",
+  "manifest_sha256": "2b835bf45f841f30fc2972b8382142de6d78ef0fed6b8377b3684cdf708616d4"
+}

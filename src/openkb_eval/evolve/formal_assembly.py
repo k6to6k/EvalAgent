@@ -26,6 +26,7 @@ from typing import Any, Callable, Mapping
 from openkb_eval import version as version_module
 from openkb_eval.agent_core.agent_settings import AgentSettings, load_agent_settings
 from openkb_eval.agent_core.errors import ConfigError
+from openkb_eval.evolve.anchor_qualification import expected_snapshot_for
 from openkb_eval.evolve.entry_config import build_llm_config
 from openkb_eval.evolve.live_services import validate_services
 from openkb_eval.judge.calibration import calibration_to_dict, load_calibration
@@ -248,7 +249,12 @@ def build_formal_router(
     from openkb_eval.evolve.change_executor_router import build_change_executor_router
 
     retrieval = binding.get("retrieval_config_path")
-    if retrieval is not None and not Path(retrieval).is_file():
+    if not controlled_retrieval_supported(str(binding.get("target_id") or "")):
+        # FastGPT exposes no controlled retrieval-config read/write/rollback
+        # protocol.  Do not register the local-JSON executor: a local file
+        # write is not a remote effect and must not pass approval preflight.
+        retrieval = None
+    elif retrieval is not None and not Path(retrieval).is_file():
         retrieval = None
     return build_change_executor_router(
         target_id=str(binding["target_id"]),
@@ -256,6 +262,24 @@ def build_formal_router(
         redteam_dir=redteam_dir,
         retrieval_config_path=retrieval,
     )
+
+
+#: Explicit allowlist of targets for which a controlled local retrieval-config
+#: consumer has been verified.  Everything else (FastGPT, aliases, new targets)
+#: is denied by default: a local JSON write is not proof of a remote effect.
+CONTROLLED_RETRIEVAL_TARGETS = frozenset({"wiki_zh"})
+
+
+def controlled_retrieval_supported(target_id: str) -> bool:
+    """Whether the target exposes a controlled retrieval-config change protocol.
+
+    Only the locally verified Wiki consumer is allowlisted.  FastGPT
+    (2026-12-21) exposes read-only query/retrieve/audit; there is no controlled
+    config read/write/rollback or remote-consumption readback.  Default-deny
+    avoids an alias such as ``fastgpt-eval`` silently re-enabling the local
+    JSON executor.
+    """
+    return str(target_id or "").strip().lower() in CONTROLLED_RETRIEVAL_TARGETS
 
 
 def _http_json(
@@ -289,23 +313,135 @@ def _probe_capability(settings: AgentSettings, target_id: str) -> dict[str, Any]
     token = _service_token(settings, settings.services.probe.token_env)
     if not base or not token:
         return _cap(name, False, "探针地址或令牌环境变量未配置", base_url=base or None)
+    kb = str(getattr(settings.services.probe, "kb", "") or "").strip()
+    headers = {"Authorization": f"Bearer {token}"}
+    if kb:
+        # kb is optional and independent from the target identity.  FastGPT
+        # (fg_whitebox) uses the default dataset; do not send target_id as kb.
+        headers["X-OpenKB-KB"] = kb
     url = base + "/probe/v1/capability"
     status, data, error = _http_json(
-        url, headers={"Authorization": f"Bearer {token}", "X-OpenKB-KB": target_id},
+        url, headers=headers,
+        timeout=max(1.0, min(float(settings.services.probe.timeout_s or 30.0), 30.0)),
     )
     if status != 200 or not isinstance(data, dict):
+        if status in (401, 403):
+            return _cap(name, False, f"探针鉴权失败：HTTP {status}", url=url)
         return _cap(name, False, f"探针不可用：{error or status}", url=url)
-    if data.get("ok") is not True or not isinstance(data.get("data"), dict):
-        return _cap(name, False, "探针返回失败或格式无效", url=url)
-    body = data["data"]
+    if data.get("ok") is False:
+        detail = data.get("error") or data.get("message") or "unknown"
+        return _cap(name, False, f"探针返回失败：{str(detail)[:120]}", url=url)
+    body = data["data"] if data.get("ok") is True and isinstance(data.get("data"), dict) else data
+    if not isinstance(body, dict):
+        return _cap(name, False, "探针返回格式无效", url=url)
     kbs = [str(item) for item in (body.get("kbs") or [])]
     backend = str(body.get("backend") or "")
-    if kbs and target_id not in kbs:
-        return _cap(name, False, f"探针未绑定目标 {target_id}", kbs=kbs, backend=backend, url=url)
-    return _cap(
-        name, True, "探针可达且返回目标能力", url=url, backend=backend,
-        kbs=kbs, probe_version=body.get("probe_version") or data.get("probe_version"),
+    extra = body.get("extra") if isinstance(body.get("extra"), Mapping) else {}
+    explicit_target = (
+        body.get("target") or body.get("target_id") or body.get("sut")
+        or extra.get("target") or extra.get("target_id") or extra.get("sut")
     )
+    if isinstance(explicit_target, dict):
+        explicit_target = explicit_target.get("name")
+    adapter_name = (
+        body.get("name") or body.get("adapter_id")
+        or extra.get("name") or extra.get("adapter_id")
+    )
+    expected_adapter = str(settings.services.adapter_id or "")
+    if explicit_target and str(explicit_target) != target_id:
+        return _cap(
+            name, False, f"探针自述目标 {explicit_target} 与正式配置 {target_id} 不一致",
+            target=str(explicit_target), kbs=kbs, backend=backend, url=url,
+        )
+    if adapter_name and expected_adapter and str(adapter_name) != expected_adapter:
+        return _cap(
+            name, False,
+            f"探针自述适配器 {adapter_name} 与正式配置 {expected_adapter} 不一致",
+            adapter=str(adapter_name), kbs=kbs, backend=backend, url=url,
+        )
+    if kb and kbs and kb not in kbs:
+        return _cap(name, False, f"探针未绑定显式 kb {kb}", kbs=kbs, backend=backend, url=url)
+    # Target identity must be verifiable from at least one explicit signal.
+    # Do not infer it from a batch prefix or from "the service answered 200".
+    identity_evidence: list[str] = []
+    if explicit_target and str(explicit_target) == target_id:
+        identity_evidence.append("target")
+    if adapter_name and expected_adapter and str(adapter_name) == expected_adapter:
+        identity_evidence.append("adapter")
+    if target_id in kbs:
+        identity_evidence.append("kbs.target")
+    if kb and kb in kbs:
+        identity_evidence.append("kbs.kb")
+    default_kb = str(body.get("default_kb") or "")
+    if target_id != "fastgpt" and default_kb and default_kb == target_id:
+        # Legacy Wiki probe echoes its single bound kb as default_kb.
+        identity_evidence.append("default_kb")
+    if not identity_evidence:
+        return _cap(
+            name, False,
+            "探针 capability 未回显可核验的目标/适配器标识（target、name/adapter_id、kbs 均未命中）；"
+            "不得据其判定正式就绪，需评测侧在 8110 capability 回显 fg_whitebox 或 fastgpt",
+            kbs=kbs, default_kb=default_kb or None, backend=backend, url=url,
+        )
+    return _cap(
+        name, True, "探针可达且返回目标能力", url=url, backend=backend, kind="probe_service",
+        kbs=kbs, kb=kb or None,
+        adapter_name=str(adapter_name) if adapter_name else None,
+        identity_evidence=identity_evidence,
+        probe_version=body.get("probe_version") or data.get("probe_version"),
+    )
+
+
+def _service_root(base: str) -> str:
+    """Return the service origin for a base URL that may end in ``/api/v1``."""
+    cleaned = base.rstrip("/")
+    return cleaned[:-7] if cleaned.endswith("/api/v1") else cleaned
+
+
+def _llm_origin(base: str) -> str:
+    """Origin of an OpenAI-compatible base URL (``.../v1`` or ``.../api/v1``)."""
+    cleaned = base.rstrip("/")
+    if cleaned.endswith("/api/v1"):
+        return cleaned[:-7]
+    if cleaned.endswith("/v1"):
+        return cleaned[:-3]
+    return cleaned
+
+
+def _provider_health(
+    settings: AgentSettings, base: str, *, timeout: float = 3.0,
+) -> tuple[dict[str, Any] | None, tuple[int, Any, str | None]]:
+    """Detect the generic Eval Provider and verify its identity when present.
+
+    Returns ``(health, raw)`` where ``health`` is non-None only when
+    ``/healthz`` identifies a generic Provider and its target/adapter/track and
+    dataset version match this formal configuration.  A provider does **not**
+    promise ``/tasks/list`` or ``/v1/models``; probe by provider type instead.
+    """
+    root = _service_root(base)
+    token = _service_token(settings, settings.services.metric.token_env)
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    status, data, error = _http_json(root + "/healthz", headers=headers, timeout=timeout)
+    raw = (status, data, error)
+    if status != 200 or not isinstance(data, dict):
+        return None, raw
+    if data.get("provider") != "openkb-eval-generic":
+        return None, raw
+    problems: list[str] = []
+    if data.get("target_id") != (settings.services.target or ""):
+        problems.append(f"target_id={data.get('target_id')} 与配置 {settings.services.target} 不一致")
+    if settings.services.adapter_id and data.get("adapter_id") != settings.services.adapter_id:
+        problems.append(f"adapter_id={data.get('adapter_id')} 与配置 {settings.services.adapter_id} 不一致")
+    if settings.services.track and data.get("track") != settings.services.track:
+        problems.append(f"track={data.get('track')} 与配置 {settings.services.track} 不一致")
+    expected = expected_snapshot_for(settings.services.target)
+    if expected.get("dataset_version") and data.get("dataset_version") != expected["dataset_version"]:
+        problems.append(
+            f"dataset_version={data.get('dataset_version')} 与冻结版本 {expected['dataset_version']} 不一致"
+        )
+    if problems:
+        return {"_problems": problems, "raw": data}, raw
+    return dict(data), raw
 
 
 def _dataset_capability(settings: AgentSettings) -> dict[str, Any]:
@@ -317,25 +453,109 @@ def _dataset_capability(settings: AgentSettings) -> dict[str, Any]:
     token = _service_token(settings, settings.services.dataset.token_env)
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    timeout = max(1.0, min(float(settings.services.dataset.timeout_s or 5.0), 15.0))
+    provider, raw = _provider_health(settings, base, timeout=timeout)
+    if provider is not None and "_problems" in provider:
+        return _cap(
+            name, False, "Eval Provider 身份/版本不匹配：" + "；".join(provider["_problems"]),
+            provider="openkb-eval-generic", url=_service_root(base) + "/healthz",
+        )
+    if provider is not None:
+        root = _service_root(base)
+        catalog_url = root + "/api/v1/datasets/catalog"
+        status2, data2, error2 = _http_json(catalog_url, headers=headers, timeout=timeout)
+        if status2 != 200 or not isinstance(data2, dict) or data2.get("code") != 0:
+            return _cap(
+                name, False, f"Eval Provider catalog 不可达：{error2 or status2}",
+                kind="provider", url=catalog_url,
+            )
+        items = (data2.get("data") or {}).get("items") or []
+        by_id = {str(item.get("dataset_id")): item for item in items if isinstance(item, dict)}
+        expected = expected_snapshot_for(settings.services.target)
+        for code in expected.get("datasets") or ():
+            item = by_id.get(code)
+            if item is None:
+                return _cap(name, False, f"Eval Provider catalog 缺少数据集 {code}", kind="provider")
+            if expected.get("dataset_version") and item.get("version") != expected["dataset_version"]:
+                return _cap(
+                    name, False,
+                    f"Eval Provider 数据集 {code} 版本 {item.get('version')} 与冻结版本不一致",
+                    kind="provider",
+                )
+        return _cap(
+            name, True, "Eval Provider 健康且目录/版本匹配（通用 Provider，按历史结果读取）",
+            kind="provider", provider="openkb-eval-generic", url=catalog_url,
+            target_id=provider.get("target_id"), adapter_id=provider.get("adapter_id"),
+            track=provider.get("track"), dataset_version=provider.get("dataset_version"),
+            catalog_items=len(items),
+        )
     status, data, error = _http_json(base + "/healthz", headers=headers)
     if status == 200 and isinstance(data, dict) and data.get("code") == 0:
-        return _cap(name, True, "Dataset 服务健康", url=base + "/healthz")
+        return _cap(name, True, "Dataset 服务健康", url=base + "/healthz", kind="generic")
     status2, data2, error2 = _http_json(base + "/api/v1/datasets/catalog", headers=headers)
     if status2 == 200 and isinstance(data2, dict) and data2.get("code") == 0:
-        return _cap(name, True, "Dataset 目录接口可达", url=base + "/api/v1/datasets/catalog")
+        return _cap(name, True, "Dataset 目录接口可达", url=base + "/api/v1/datasets/catalog", kind="generic")
     return _cap(name, False, f"Dataset 服务不可用：{error or error2 or status}", url=base)
 
 
 def _metric_capability(settings: AgentSettings) -> dict[str, Any]:
     name = "metric"
     base = (settings.services.metric.base_url or "").strip().rstrip("/")
-    token = _service_token(settings, settings.services.metric.token_env)
-    if not base or not token:
-        return _cap(name, False, "Metric 地址或令牌环境变量未配置", base_url=base or None)
+    if not base:
+        return _cap(name, False, "Metric 地址未配置", base_url=None)
+    token_env = settings.services.metric.token_env
+    token = _service_token(settings, token_env)
+    if token_env and not token:
+        return _cap(
+            name, False, f"Metric 令牌环境变量未配置：{token_env}", base_url=base,
+        )
+    timeout = max(1.0, min(float(settings.services.metric.timeout_s or 10.0), 15.0))
+    provider, raw = _provider_health(settings, base, timeout=timeout)
+    if provider is not None and "_problems" in provider:
+        return _cap(
+            name, False, "Eval Provider 身份/版本不匹配：" + "；".join(provider["_problems"]),
+            kind="provider", url=_service_root(base) + "/healthz",
+        )
+    if provider is not None:
+        root = _service_root(base)
+        # Probe an actual provider read endpoint.  ``/tasks/list`` is not part
+        # of the provider contract and a 404 there must not be treated as a
+        # healthy metric service.  An empty cases list is allowed only as a
+        # provider capability fact, never as evidence of a fresh measurement.
+        cases_url = root + "/api/v1/metrics/recall_in_domain/cases/list"
+        status, data, error = _http_json(
+            cases_url,
+            headers={"Authorization": f"Bearer {token}"} if token else {},
+            timeout=timeout,
+        )
+        if status != 200 or not isinstance(data, dict):
+            return _cap(
+                name, False, f"Eval Provider 指标读取端点不可用：{error or status}",
+                kind="provider", url=cases_url,
+            )
+        items = data.get("items")
+        if not isinstance(items, list):
+            return _cap(name, False, "Eval Provider 指标读取返回格式无效", kind="provider", url=cases_url)
+        return _cap(
+            name, True,
+            "Eval Provider 健康且指标端点可达（仅历史/已存结果，不构成新复测）",
+            kind="provider", provider="openkb-eval-generic", url=cases_url,
+            target_id=provider.get("target_id"), adapter_id=provider.get("adapter_id"),
+            dataset_version=provider.get("dataset_version"),
+            tasks_list_supported=False, cases_count=len(items),
+            fresh_measurement=False,
+            note="通用 Provider 按 profile/任务等级/题卷版本读取已存结果，不重算；不能据此签署新复测",
+        )
     url = base + "/tasks/list?limit=1"
     status, data, error = _http_json(url, headers={"Authorization": f"Bearer {token}"})
     if status == 200 and isinstance(data, dict):
-        return _cap(name, True, "Metric 服务可达且令牌被接受", url=url)
+        return _cap(name, True, "Metric 服务可达且令牌被接受", url=url, kind="metric_service")
+    if status == 404:
+        return _cap(
+            name, False,
+            "Metric 服务未提供 tasks/list（404）；若是通用 Eval Provider，请核对 profile/目标后按 Provider 探活",
+            url=url,
+        )
     return _cap(name, False, f"Metric 服务不可用或鉴权失败：{error or status}", url=url)
 
 
@@ -358,6 +578,29 @@ def _llm_capability(settings: AgentSettings) -> dict[str, Any]:
         )
     if status in (401, 403):
         return _cap(name, False, f"模型端点鉴权失败：HTTP {status}", endpoint=base, model=llm.model)
+    # 8090 gateway is OpenAI-compatible for /v1 but does not promise
+    # /v1/models.  A 404/405 there is not by itself an outage: verify its
+    # documented /health endpoint instead, while never claiming model
+    # enumeration was available.
+    if status in (404, 405):
+        health_url = _llm_origin(base) + "/health"
+        status_h, data_h, _error_h = _http_json(
+            health_url, headers={"Authorization": f"Bearer {llm.api_key}"}, timeout=8.0,
+        )
+        healthy = status_h == 200 and isinstance(data_h, dict) and (
+            data_h.get("status") in ("ok", "healthy") or data_h.get("ok") is True
+        )
+        if healthy:
+            return _cap(
+                name, True, "模型网关 /health 可达；/v1/models 未承诺（未做模型枚举）",
+                endpoint=base, model=llm.model, health_url=health_url,
+                models_endpoint_available=False,
+            )
+        return _cap(
+            name, False,
+            f"模型网关 /v1/models 不可用（{status}），/health 也不可达（{status_h}）",
+            endpoint=base, model=llm.model, health_url=health_url,
+        )
     return _cap(
         name, False, f"模型端点不可用：{error or status}", endpoint=base, model=llm.model,
     )
@@ -387,6 +630,24 @@ def _shared_input_capability(binding: Mapping[str, Any]) -> dict[str, Any]:
                 anchor_kind=assessment.kind, anchor_reasons=assessment.reasons[:12],
                 datasets=assessment.datasets, evidence_refs=assessment.evidence_refs,
             )
+        comparability: dict[str, Any] | None = None
+        if str(binding["target_id"]) == "fastgpt":
+            from openkb_eval.evolve.fastgpt_comparability import assess_fastgpt_run
+
+            comp = assess_fastgpt_run(shared, anchor, root=PROJECT_ROOT)
+            comparability = {
+                "classification": comp.classification,
+                "formal_scoring_eligible": comp.formal_scoring_eligible,
+                "reasons": comp.reasons[:12],
+            }
+            if not comp.formal_scoring_eligible:
+                return _cap(
+                    "real_data", False,
+                    f"FastGPT 输入不满足正式可比性（{comp.classification}）："
+                    + "；".join(comp.reasons[:4]),
+                    database_path=str(shared), run_code=anchor,
+                    anchor_kind=assessment.kind, comparability=comparability,
+                )
         ruleset = FileRuleRepository(str(binding["rules_path"]), default_window=1).load_active()
         if ruleset.is_example:
             return _cap("real_data", False, "规则文件仍为示例规则", path=str(binding["rules_path"]))
@@ -415,6 +676,7 @@ def _shared_input_capability(binding: Mapping[str, Any]) -> dict[str, Any]:
             database_path=str(shared), run_code=anchor, points=len(batch.points),
             anchor_kind=assessment.kind, datasets=assessment.datasets,
             evidence_refs=assessment.evidence_refs,
+            comparability=comparability,
             recomputed_metrics=[
                 {key: metric.get(key) for key in
                  ("metric", "stored_value", "recomputed_value", "recomputed_hits", "recomputed_cases")}
@@ -435,6 +697,19 @@ def _retrieval_capability(binding: Mapping[str, Any], executor_names: tuple[str,
     capabilities: list[dict[str, Any]] = []
     path = binding.get("retrieval_config_path")
     target = str(binding["target_id"])
+    if not controlled_retrieval_supported(target):
+        return [
+            _cap(
+                "retrieval_config", False,
+                "FastGPT 无受控检索配置读取/写入/撤销接口；本地 JSON 写入不代表远端生效",
+                target=target, path=str(path) if path else None,
+            ),
+            _cap(
+                "retrieval_executor", False,
+                "FastGPT 无受控变更执行器；不得以本地 JSON 写入或 inject/rollback 冒充检索配置变更",
+                target=target, registered_components=list(executor_names or ()),
+            ),
+        ]
     if path is None:
         capabilities.append(_cap("retrieval_config", False, "未解析到检索配置目标"))
     else:
@@ -568,7 +843,7 @@ def inspect_formal_capabilities(
         capabilities.append(_cap("agent_config", False, "正式 agent 配置未提供或不存在"))
         for name in ("live_runner", "probe", "dataset", "metric", "llm", "real_data", "rules",
                      "retrieval_config", "retrieval_executor", "diagnostic_runner",
-                     "async_diagnostics", "retest_config", "baseline"):
+                     "async_diagnostics", "fresh_measurement", "retest_config", "baseline"):
             capabilities.append(_cap(name, False, "缺正式 agent 配置"))
         return _summary(capabilities)
 
@@ -637,15 +912,25 @@ def inspect_formal_capabilities(
 
     # Reachability checks: config presence is not readiness.
     if live_service_check:
-        capabilities.extend([
-            _probe_capability(settings, str(binding.get("target_id") or settings.services.target)),
-            _dataset_capability(settings),
-            _metric_capability(settings),
-            _llm_capability(settings),
-        ])
+        probe_cap = _probe_capability(
+            settings, str(binding.get("target_id") or settings.services.target),
+        )
+        dataset_cap = _dataset_capability(settings)
+        metric_cap = _metric_capability(settings)
+        llm_cap = _llm_capability(settings)
+        capabilities.extend([probe_cap, dataset_cap, metric_cap, llm_cap])
+        fresh = bool(metric_cap.get("available") and metric_cap.get("fresh_measurement", True))
+        capabilities.append(_cap(
+            "fresh_measurement", fresh,
+            "指标来源可产生新测量" if fresh else
+            "指标来源仅回放已存结果（通用 Eval Provider 按 profile/版本读取历史），不能作为新复测或收益证据",
+            metric_kind=metric_cap.get("kind"),
+            fresh_measurement=metric_cap.get("fresh_measurement"),
+        ))
     else:
         for name in ("probe", "dataset", "metric", "llm"):
             capabilities.append(_cap(name, False, "跳过实时可用性探测"))
+        capabilities.append(_cap("fresh_measurement", False, "跳过实时可用性探测"))
 
     # Retest configuration and baseline qualification.  A formal profile needs
     # a real, qualified baseline before implementation; the default shipped
@@ -689,7 +974,7 @@ def _summary(capabilities: list[dict[str, Any]]) -> dict[str, Any]:
     required = (
         "handoff_db", "server_identity", "agent_config", "live_binding", "rules",
         "real_data", "probe", "dataset", "metric", "llm", "live_runner",
-        "diagnostic_runner", "async_diagnostics", "retrieval_config",
+        "diagnostic_runner", "async_diagnostics", "fresh_measurement", "retrieval_config",
         "retrieval_executor", "retest_config", "baseline", "judge_consumer",
         "judge_calibration_target", "judge_calibration_state",
     )
@@ -751,7 +1036,7 @@ def ensure_runtime_catalog(
             "negotiation_status, operator, created_at, updated_at, status) "
             "VALUES (?, ?, ?, ?, '1.0.0', 'runtime-catalog', ?, 0, ?, ?, ?, 'done', 'operator', ?, ?, 'active')",
             (
-                adapter_code, system_id, "OpenKB Probe (wiki_zh)", mode,
+                adapter_code, system_id, f"{adapter_code} ({target})", mode,
                 settings.services.probe.base_url or "http://127.0.0.1:8120",
                 json.dumps(["query", "retrieve", "audit"], ensure_ascii=False),
                 json.dumps({"probes": ["query", "retrieve", "audit"], "modes": ["greybox"]}, ensure_ascii=False),
@@ -761,11 +1046,35 @@ def ensure_runtime_catalog(
         )
         inserted["adapter"] += 1
 
-    dataset_files = {
-        "QA-D1": root_path / "data" / "wiki_e2e" / "QA-D1.cases.jsonl",
-        "QA-D2": root_path / "data" / "wiki_e2e" / "QA-D2.cases.jsonl",
-        "QA-D3": root_path / "data" / "wiki_e2e" / "QA-D3.cases.jsonl",
-    }
+    fastgpt = target.lower() == "fastgpt"
+    if fastgpt:
+        qa_file = root_path / "eval" / "datasets" / "LOCAL-2026-EXPANDED" / "qa.jsonl"
+        counts: dict[str, int] = {}
+        if qa_file.is_file():
+            for line in qa_file.read_text(encoding="utf-8").splitlines():
+                if line.strip():
+                    try:
+                        item = json.loads(line)
+                    except ValueError:
+                        continue
+                    code = str(item.get("dataset_id") or "")
+                    counts[code] = counts.get(code, 0) + 1
+        dataset_files = {
+            code: qa_file for code in ("QA-D1", "QA-D2", "QA-D3") if counts.get(code)
+        }
+        dataset_version = hashlib.sha256(qa_file.read_bytes()).hexdigest()[:16] if qa_file.is_file() else "ed723a175597a21a"
+        dataset_track = settings.services.track or "PUBLIC"
+        batch_label = "LOCAL-2026-EXPANDED"
+    else:
+        dataset_files = {
+            "QA-D1": root_path / "data" / "wiki_e2e" / "QA-D1.cases.jsonl",
+            "QA-D2": root_path / "data" / "wiki_e2e" / "QA-D2.cases.jsonl",
+            "QA-D3": root_path / "data" / "wiki_e2e" / "QA-D3.cases.jsonl",
+        }
+        counts = {}
+        dataset_version = "wiki-v1"
+        dataset_track = "PRIVATE"
+        batch_label = "runtime-catalog"
     for code, path in dataset_files.items():
         if not path.is_file():
             continue
@@ -774,18 +1083,22 @@ def ensure_runtime_catalog(
         ).fetchone()
         if row is not None:
             continue
-        count = sum(1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip())
+        count = counts.get(code) if fastgpt else sum(
+            1 for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
+        )
         connection.execute(
             "INSERT INTO dataset(dataset_code, version, name, dimension, track, group_name, "
             "total_cases, annotated_cases, pending_cases, deleted_cases, batch_label, "
             "version_locked, is_current, created_at, updated_at) "
-            "VALUES (?, 'wiki-v1', ?, 'quality', 'PRIVATE', 'retrieval_qa', ?, ?, 0, 0, "
-            "'runtime-catalog', 1, 1, ?, ?)",
-            (code, f"wiki {code}", count, count, now, now),
+            "VALUES (?, ?, ?, 'quality', ?, 'retrieval_qa', ?, ?, 0, 0, ?, 1, 1, ?, ?)",
+            (code, dataset_version, f"{target} {code}", dataset_track, count, count, batch_label, now, now),
         )
         inserted["dataset"] += 1
 
-    registry_path = root_path / "data" / "wiki_e2e" / "metric_registry.json"
+    registry_path = (
+        root_path / "config" / "metric_registry.json"
+        if fastgpt else root_path / "data" / "wiki_e2e" / "metric_registry.json"
+    )
     definitions_path = root_path / "config" / "metric_definitions.json"
     registry: dict[str, dict[str, Any]] = {}
     definitions: list[dict[str, Any]] = []

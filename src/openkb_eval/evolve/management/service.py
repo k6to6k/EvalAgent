@@ -231,6 +231,16 @@ def run_shared_diagnostics(
     )
     batch = load_shared_batch(shared, shared_run, ruleset)
     replay_input = batch.perception_input
+    if replay_input.target_id == "fastgpt":
+        from openkb_eval.evolve.fastgpt_comparability import assess_fastgpt_run
+
+        comp = assess_fastgpt_run(shared, shared_run, root=DEFAULT_PROJECT_ROOT)
+        if not comp.formal_scoring_eligible:
+            raise ConfigError(
+                "FastGPT 输入不满足正式可比性（" + comp.classification + "）："
+                + "；".join(comp.reasons[:4]),
+                error_code="FASTGPT_INPUT_NOT_COMPARABLE",
+            )
 
     runtime = HandoffEvolutionRuntime(connection, Path(evidence_dir))
     return _run_handoff_live(
@@ -693,6 +703,25 @@ class ManagementService:
                                 "anchor_reasons": assessment.reasons[:12],
                             },
                         )
+                    if str(formal_binding.get("target_id") or "") == "fastgpt":
+                        from openkb_eval.agent_core.agent_settings import DEFAULT_PROJECT_ROOT
+                        from openkb_eval.evolve.fastgpt_comparability import assess_fastgpt_run
+
+                        comp = assess_fastgpt_run(
+                            formal_binding["shared_path"], requested_anchor,
+                            root=DEFAULT_PROJECT_ROOT,
+                        )
+                        if not comp.formal_scoring_eligible:
+                            raise ApiError(
+                                2021,
+                                "所选 FastGPT 批次不满足正式可比性（" + comp.classification + "）："
+                                + "；".join(comp.reasons[:3]),
+                                data={
+                                    "shared_run": requested_anchor,
+                                    "classification": comp.classification,
+                                    "reasons": comp.reasons[:12],
+                                },
+                            )
                     if adapter["adapter_code"] != str(formal_binding.get("adapter_id") or ""):
                         raise ApiError(
                             1002,

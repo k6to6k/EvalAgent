@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -141,7 +141,7 @@ class ReportStoreRetestProvider:
         baseline_system_version: str,
         current_version: Callable[[], str],
         dependency_root: str | Path,
-        adapter_config: str | Path,
+        adapter_config: str | Path | None = None,
         base_url: str,
         qa_path: str | Path,
         dataset_id: str,
@@ -158,6 +158,10 @@ class ReportStoreRetestProvider:
         formal: bool = True,
         timeout_s: float = 300.0,
         prefix: str = "s4_candidates",
+        transport: str = "httpjson",
+        kb: str | None = None,
+        allow_remote: bool = False,
+        require_system_version: bool = False,
         lease_seconds: float | None = None,
         wait_seconds: float = 30.0,
         poll_interval_s: float = 0.05,
@@ -176,7 +180,13 @@ class ReportStoreRetestProvider:
         self.runner_script = Path(
             runner_script or self.dependency_root / "scripts" / "metrics_run_adapter.py"
         ).resolve()
-        self.adapter_config = Path(adapter_config).resolve()
+        self.transport = str(transport or "httpjson").strip().lower()
+        if self.transport not in {"httpjson", "probe"}:
+            raise ValueError("复测传输须为 httpjson 或 probe")
+        self.adapter_config = Path(adapter_config).resolve() if adapter_config else None
+        if self.transport == "httpjson" and self.adapter_config is None:
+            raise ValueError("httpjson 复测需要 adapter 配置")
+        self.kb = str(kb).strip() if kb is not None else ""
         self.qa_path = Path(qa_path).resolve()
         self.base_url = str(base_url).rstrip("/")
         self.dataset_id = str(dataset_id)
@@ -194,6 +204,10 @@ class ReportStoreRetestProvider:
         self.token_env = str(token_env or "").strip()
         if self.token_env and not os.environ.get(self.token_env):
             raise ValueError(f"缺少运行时令牌环境变量：{self.token_env}")
+        if self.transport == "probe" and not self.token_env:
+            raise ValueError("probe 复测需要 token_env（用于 8110 Bearer 鉴权）")
+        self.allow_remote = bool(allow_remote)
+        self.require_system_version = bool(require_system_version)
         self.python_executable = python_executable or sys.executable
         self.level = str(level)
         self.formal = bool(formal)
@@ -219,19 +233,35 @@ class ReportStoreRetestProvider:
             raise ValueError("真实复测最大执行次数须为正整数")
         self.max_attempts = max_attempts
         self.prefix = str(prefix).strip() or "s4_candidates"
-        for label, path in (
+        required_paths = [
             ("基线 report store", self.baseline_store),
             ("真实 metrics runner", self.runner_script),
-            ("adapter 配置", self.adapter_config),
             ("QA 题集", self.qa_path),
-        ):
+        ]
+        if self.transport == "httpjson":
+            required_paths.append(("adapter 配置", self.adapter_config))
+        for label, path in required_paths:
+            if path is None:
+                raise ValueError(f"{label}未配置")
             if not path.is_file():
                 raise ValueError(f"{label}不存在：{path}")
-        if not self.base_url.startswith(("http://127.0.0.1:", "http://localhost:")):
-            raise ValueError("真实复测只允许访问租户本机受控探针入口")
+        loopback = self.base_url.startswith(("http://127.0.0.1:", "http://localhost:", "http://[::1]:"))
+        if not loopback and not self.allow_remote:
+            raise ValueError(
+                "真实复测默认只允许本机受控探针入口；如已获授权使用远端 8110，"
+                "请在复测配置显式设置 allow_remote=true 并核验地址/凭据"
+            )
         digest = sha256(self.qa_path.read_bytes()).hexdigest()[:16]
         if digest != self.dataset_version:
             raise ValueError("QA 题集版本与锁定的数据集版本不一致")
+        if self.target_id == "fastgpt":
+            from openkb_eval.evolve.fastgpt_comparability import FASTGPT_QA_VERSION
+
+            if self.dataset_version != FASTGPT_QA_VERSION:
+                raise ValueError(
+                    f"FastGPT 复测题卷必须是冻结的 CRLF 版本 {FASTGPT_QA_VERSION}；"
+                    f"当前 {self.dataset_version} 不可用于正式复测计分"
+                )
         self.scope = VerificationScope(
             target_id=self.target_id, adapter_id=self.adapter_id, track=self.track,
             datasets=(DatasetRef(dataset_id=self.dataset_id, dataset_version=self.dataset_version),),
@@ -558,6 +588,29 @@ class ReportStoreRetestProvider:
         ):
             raise self._invalid("批次目标、适配器或轨道与锁定作用域不一致")
         measured_at = _utc(payload.get("finished_at"))
+        if request is not None:
+            # A retest must be a *new* measurement produced after this request
+            # and inside the active verification cycle.  A copied baseline or
+            # historical batch (even with matching target/dataset) must never
+            # be accepted as a fresh result.
+            if run_id == self.baseline_task_id or batch_id == self.baseline_batch_id:
+                raise self._invalid("复测批次复用了基线 RUN 或批次，不能作为新测量")
+            if run_id == request.source_task_id or batch_id == request.source_batch_id:
+                raise self._invalid("复测批次复用了请求来源批次，不能作为新测量")
+            earliest = max(
+                request.requested_at.astimezone(timezone.utc),
+                request.cycle.starts_at.astimezone(timezone.utc),
+            )
+            if measured_at < earliest - timedelta(seconds=5):
+                raise self._invalid("复测批次的完成时间早于本次请求/复测周期，疑似历史回放")
+            started_raw = payload.get("started_at")
+            if started_raw:
+                try:
+                    started_at = _utc(started_raw)
+                except ValueError as exc:
+                    raise self._invalid("复测批次开始时间无效") from exc
+                if started_at < request.cycle.starts_at - timedelta(seconds=5):
+                    raise self._invalid("复测批次的开始时间早于本次复测周期")
         results = payload.get("results") or []
         store_fp = sha256(str(store_path.resolve()).encode("utf-8")).hexdigest()[:16]
         converted: list[VerificationMetricResult] = []
@@ -593,7 +646,12 @@ class ReportStoreRetestProvider:
             if not all(isinstance(value, str) and value.strip()
                        for value in (registry_version, scoring_version)):
                 raise self._invalid("指标结果缺少计算口径版本")
-            if provenance.get("system_version") and provenance["system_version"] != system_version:
+            if self.require_system_version and request is not None:
+                if not provenance.get("system_version"):
+                    raise self._invalid("正式复测指标结果缺少 system_version，无法绑定当前变更版本")
+                if provenance["system_version"] != system_version:
+                    raise self._invalid("指标回包中的系统版本与恢复版本不符")
+            elif provenance.get("system_version") and provenance["system_version"] != system_version:
                 raise self._invalid("指标回包中的系统版本与恢复版本不符")
             if request is not None and row.get("diagnostic_id") is not None:
                 raise self._invalid("正式复测不得返回诊断关联结果")
@@ -833,12 +891,21 @@ class ReportStoreRetestProvider:
             env["OPENKB_EVAL_PROBE_TOKEN"] = token
         command = [
             self.python_executable, "-B", str(self.runner_script),
-            "--adapter", "httpjson", "--config", str(self.adapter_config),
-            "--base-url", self.base_url, "--qa", str(self.qa_path),
+            "--adapter", self.transport, "--qa", str(self.qa_path),
+            "--base-url", self.base_url,
+            "--adapter-id", self.adapter_id, "--target-id", self.target_id,
             "--trigger-level", self.level, "--quiet",
             "--out", str(runs_dir), "--store", str(store_path),
-            "--no-live", "--kb", self.prefix,
+            "--no-live",
         ]
+        if self.transport == "probe":
+            # 8110 /probe/v1/*: transport adapter is "probe"; kb stays empty
+            # unless an operator explicitly configured one.  Logical report
+            # identity is carried by --adapter-id/--target-id above.
+            if self.kb:
+                command += ["--kb", self.kb]
+        else:
+            command += ["--config", str(self.adapter_config), "--kb", self.kb or self.prefix]
         if self.formal:
             command.append("--formal")
         log_path = out_dir / "runner.log"
@@ -928,7 +995,7 @@ def build_report_store_retest_coordinator(
         baseline_system_version=cfg["baseline_system_version"],
         current_version=current_version,
         dependency_root=cfg["dependency_root"],
-        adapter_config=cfg["adapter_config"],
+        adapter_config=cfg.get("adapter_config"),
         base_url=cfg["base_url"],
         qa_path=qa_path,
         dataset_id=cfg["dataset_id"],
@@ -945,6 +1012,13 @@ def build_report_store_retest_coordinator(
         formal=bool(cfg.get("formal", True)),
         timeout_s=float(cfg.get("timeout_s", 300.0)),
         prefix=str(cfg.get("prefix") or cfg.get("target_id") or "s4_candidates"),
+        transport=str(
+            cfg.get("transport")
+            or ("probe" if str(cfg.get("kind") or "").strip().lower() == "probe" else "httpjson")
+        ),
+        kb=cfg.get("kb"),
+        allow_remote=bool(cfg.get("allow_remote") or cfg.get("allow_remote_probe", False)),
+        require_system_version=bool(cfg.get("require_system_version", False)),
         lease_seconds=(
             cfg["lease_s"] if "lease_s" in cfg
             else cfg["lease_seconds"] if "lease_seconds" in cfg else None

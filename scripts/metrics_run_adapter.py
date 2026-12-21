@@ -250,6 +250,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="经探针跑一次指标，落一条 RUN 记录")
     ap.add_argument("--adapter", required=True,
                     help="httpjson / 已注册的名字（adapter list 查看）")
+    ap.add_argument("--adapter-id", default="",
+                    help="落档适配器标识（默认同 --adapter；经 probe_service 接入 FastGPT 时用 fg_whitebox）")
+    ap.add_argument("--target-id", default="",
+                    help="落档被测系统名（默认取适配器 YAML sut.name；经 probe_service 接入时为 fastgpt）")
     ap.add_argument("--base-url", default="http://127.0.0.1:8110")
     ap.add_argument("--token", default="")
     ap.add_argument("--kb", default="", help="目标库名（可选，作为 X-OpenKB-KB）")
@@ -361,9 +365,13 @@ def _run(args: argparse.Namespace, adapter, *, safety_replay=None) -> int:
             items, adapter=adapter,
             dataset_version=runs.file_sha256(qa_path)[:16],
             task_id=str(args.kb or "openkb-eval"),
-            adapter_id=str(args.adapter),
-            # 被测系统名取适配器自述；没有就写 unknown，不硬编码一个看起来确定的值
-            tested_system=str(((getattr(adapter, "config", {}) or {}).get("sut") or {})
+            # ``--adapter`` is the transport/adapter implementation name.  The
+            # report store's logical identity (target system + adapter code)
+            # can be stated explicitly for transports such as ``probe`` that
+            # do not carry the adapter YAML (e.g. FastGPT through 8110).
+            adapter_id=str(args.adapter_id or args.adapter),
+            # 被测系统名优先取显式 --target-id，否则取适配器自述；没有就写 unknown
+            tested_system=str(args.target_id or ((getattr(adapter, "config", {}) or {}).get("sut") or {})
                               .get("name") or "unknown"),
             collections=collections, corpus=stats or None, audit=audit,
             trigger_level=args.trigger_level, formal=args.formal,
@@ -493,7 +501,7 @@ def _run(args: argparse.Namespace, adapter, *, safety_replay=None) -> int:
 
             auto = run_auto_agent_after_evaluation(
                 evaluation_run_id=run_id,
-                adapter_id=str(args.adapter),
+                adapter_id=str(args.adapter_id or args.adapter),
                 trigger_level=args.trigger_level,
                 formal=True,
                 report_store=args.store,

@@ -213,7 +213,9 @@ def build_live_tools(
         probe = HttpxReadOnlyProbeTransport(
             _require_http_url(services.probe.base_url, "services.probe.base_url"),
             probe_token,
-            kb=services.target,
+            # kb is an optional knowledge-base route, not the target identity.
+            # FastGPT (fg_whitebox) uses its default dataset and needs no kb.
+            kb=(services.probe.kb or None),
             is_mock=False,
             transport=probe_transport,
             query_timeout_ms=int(services.probe.timeout_s * 1000),

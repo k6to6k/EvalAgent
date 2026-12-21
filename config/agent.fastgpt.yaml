@@ -57,16 +57,18 @@ services:
   adapter_id: fg_whitebox
   workspace_id: '1'
   track: PUBLIC
-  adapter_mode: blackbox
+  adapter_mode: whitebox
   probe_evidence_dir: results/evidence/live
   sampling:
-    strategy: first
-    count: 20
-    seed: 0
+    strategy: all
   probe:
-    base_url: http://127.0.0.1:8106
-    token_env: OPENKB_EVALAGENT_PROBE_TOKEN
+    # 8110 统一探针协议服务（/probe/v1/*）。评测侧 tailnet 地址由现场配置覆盖，
+    # 不写入本仓库；本地隔离验收使用同协议的 127.0.0.1 等效端口。
+    base_url: http://127.0.0.1:8110
+    token_env: OPENKB_EVAL_PROBE_SERVICE_TOKEN
     timeout_s: 30
+    # fg_whitebox 使用默认 FastGPT 数据集，kb 可空；target 单独核验，不当作 kb。
+    kb: ''
   dataset:
     base_url: http://127.0.0.1:8002
     token_env: ''
@@ -83,10 +85,11 @@ services:
     registry_path: config/metric_registry.json
     definitions_path: config/metric_definitions.json
   history:
-    database_path: ''
-    run_code: ''
+    # 外置只读资产：由 02_运行资产与部署 导入（不入 Git / 交接包）。
+    database_path: eval/agent_input/shared_v13.sqlite3
+    run_code: aa319cc17e4d473a8caf24d9777b98bf
   authorized_targets:
   - proposal_type: retrieval_config
-    target_component: hnu_grad.retrieval
+    target_component: fastgpt.retrieval
   - proposal_type: target_data
-    target_component: hnu_grad.corpus
+    target_component: fastgpt.corpus
