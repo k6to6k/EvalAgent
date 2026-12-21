@@ -1,0 +1,25 @@
+{
+  "kind": "http",
+  "base_url": "http://127.0.0.1:8782/api/v1",
+  "token_env": "OPENKB_EVALAGENT_METRIC_TOKEN",
+  "timeout_s": 30,
+  "target_id": "wiki_zh",
+  "adapter_id": "openkb-probe",
+  "track": "PRIVATE",
+  "dataset_id": "QA-D3",
+  "dataset_version": "wiki-v1",
+  "sampling_ref": "all",
+  "metric_ids": ["recall_multi_hop"],
+  "level": "T2",
+  "baseline_task_id": "task_522374089eba4844a5d4c59cb83b9495",
+  "baseline_batch_id": "43c1f5dd774c4f76a8bcbc6a24541b15",
+  "baseline_version": "sha256:66fd36f8cb6523ee4e44f49127eb4710e36a3d7b3f460934dc0d1520ba424304",
+  "current_version": {
+    "kind": "retrieval_config",
+    "path": "results/wiki_retrieval_config.json",
+    "target_id": "wiki_zh"
+  },
+  "offline_replay": false,
+  "window_s": 3600,
+  "max_polls": 10
+}

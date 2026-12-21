@@ -1,4 +1,4 @@
-"""测试支撑：起停 Mock / 真实 OpenKB / 黑盒三种目标，进程内复用以省掉模型加载。"""
+"""Test-only process harnesses and shared A target fixtures; never imported by production."""
 from __future__ import annotations
 
 import atexit
@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+# This module is a package under tests/support/, so repo root is two levels up.
+ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -54,6 +55,8 @@ from openkb_eval.testing.mocks.legacy_server import (  # noqa: E402
 
 _STARTED: list[Target] = []
 _SERVERS: list[ServerThread] = []
+
+
 def closed_cleanly() -> None:
     for server in _SERVERS:
         server.stop()
@@ -75,7 +78,7 @@ def mock_target() -> Target:
 
 def mock_adapter(target: Target, *, retries: int = 0, timeouts: TimeoutMatrix | None = None,
                  inject_token: str | None = None) -> OpenKBAdapter:
-    """默认 0 重试：故障类用例要求"立即失败"，不然每条都要真睡 1+2+4 秒。"""
+    """默认 0 重试：故障类用例要求立即失败，不然每条都要真睡 1+2+4 秒。"""
     return OpenKBAdapter(
         target.base_url, token=target.token,
         inject_token=inject_token if inject_token is not None else target.inject_token,

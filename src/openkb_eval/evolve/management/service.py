@@ -22,9 +22,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from openkb_eval.agent_core.models import ProposalStatus, TriggerLevel
 from openkb_eval.evolve.approval_guard import ApprovalRoster
+from openkb_eval.evolve.handoff_proposal_store import FormalProposalStore
 from openkb_eval.evolve.handoff_run_store import DEFAULT_DDL, initialize_v12
 from openkb_eval.evolve.management.assistant import Assistant
 from openkb_eval.evolve.management.changes import ChangeRequests, RollbackDispatcher
@@ -46,6 +48,7 @@ from openkb_eval.evolve.management.common import (
 from openkb_eval.evolve.management.reports import EvidenceReader, Reports
 from openkb_eval.evolve.metric_ids import to_code
 from openkb_eval.evolve.proposal_lifecycle import ApprovalDecision
+from openkb_eval.evolve.proposal_store import ProposalPersistenceError, ProposalRecord
 
 _TERMINAL_RUN_STATUS = frozenset({"completed", "failed", "partial"})
 _DELETABLE_RUN_STATUS = frozenset({"queued", "paused", "failed"})
@@ -238,6 +241,46 @@ class _LegacyRequest:
     request_id: str
 
 
+def _preflight_proposal_db(database: str | Path, proposal_db: str | Path | None) -> None:
+    """Reject incompatible proposal_db combinations before opening/initializing a DB."""
+    if proposal_db is None:
+        return
+    main_path = Path(database).resolve()
+    proposal_path = Path(proposal_db).resolve()
+    if not proposal_path.exists():
+        return
+    try:
+        conn = sqlite3.connect(proposal_path.as_uri() + "?mode=ro", uri=True)
+    except sqlite3.Error:
+        return
+    try:
+        tables = {
+            row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            )
+        }
+        handoff = {"handoff_proposal_queue", "handoff_proposal_draft"} <= tables
+        if proposal_path == main_path and handoff:
+            raise ValueError(
+                "配置错误：proposal_db 与 database 指向同一正式交接库；"
+                "该库应通过同库 FormalProposalStore 读取，不能作为独立 SqliteProposalStore 打开"
+            )
+        if "change_proposal" in tables:
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(change_proposal)")}
+            if not {"proposal_ref", "payload"} <= columns:
+                raise ValueError(
+                    "配置错误：proposal_db 的 change_proposal 缺少 proposal_ref/payload，"
+                    "不是兼容的正式提案存储"
+                )
+        elif handoff:
+            raise ValueError(
+                "配置错误：proposal_db 指向交接库（handoff 表结构），不是独立 SqliteProposalStore；"
+                "请使用同库 FormalProposalStore 路径"
+            )
+    finally:
+        conn.close()
+
+
 class ManagementService:
     """管理端第一阶段服务；连接与事务由本类串行管理。"""
 
@@ -260,6 +303,7 @@ class ManagementService:
         on_approved: Callable[[str, str], Any] | None = None,
         async_diagnostics: bool = False,
     ) -> None:
+        _preflight_proposal_db(database, proposal_db)
         self.database = Path(database)
         self.database.parent.mkdir(parents=True, exist_ok=True)
         self._clock = clock or _utcnow
@@ -277,7 +321,9 @@ class ManagementService:
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.execute("PRAGMA busy_timeout = 30000")
         try:
-            self._changes = ChangeRequests(self._connection, approval_roster)
+            self._changes = ChangeRequests(
+                self._connection, approval_roster, payload_root=self._evidence_dir,
+            )
             self._reports = Reports(self._connection)
             self._assistant = Assistant(self._connection)
             self._rollback_dispatcher = rollback_dispatcher
@@ -1053,25 +1099,262 @@ class ManagementService:
             items = [self._event_item(row, names) for row in rows]
         return success(page(items, total=total, limit=limit, offset=offset), meta=meta)
 
-    def _reopen_event(self, chg_code: str) -> None:
-        """撤销受理后把关联事件恢复为观察中，清空旧复测与关闭时刻。
+    def _table_exists(self, name: str) -> bool:
+        return self._connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+        ).fetchone() is not None
 
-        复测成功后重新建立关单链，避免报告继续引用撤销前的结论文本。
+    def _formal_store_wired(self) -> FormalProposalStore | None:
+        """Return the same-database FormalProposalStore explicitly wired by the host.
+
+        ``FormalManagementService`` (formal_server / serve_agent) wires this store on
+        the management connection.  A plain legacy ``ManagementService`` without it
+        keeps the old A-side closeout behavior (only an externally supplied
+        ``verification_run_id``), so old console-only databases/tests are not
+        silently treated as formal governance data.
         """
-        self._connection.execute(
-            "UPDATE event SET status = 'analyzing', verification_run_id = NULL, closed_at = NULL "
-            "WHERE id = (SELECT event_id FROM evolution_loop WHERE id = ("
-            "SELECT loop_id FROM change_request WHERE chg_code = ?)) AND status = 'closed'",
-            (chg_code,),
+        store = getattr(self, "_formal_store", None)
+        if store is None or getattr(store, "connection", None) is not self._connection:
+            return None
+        return store
+
+    def _same_db_formal_reader(self) -> FormalProposalStore | None:
+        """Read-only view helper: use the same-db formal store if its tables exist."""
+        store = self._formal_store_wired()
+        if store is not None:
+            return store
+        if not (self._table_exists("handoff_proposal_queue")
+                and self._table_exists("handoff_proposal_draft")):
+            return None
+        try:
+            return FormalProposalStore(self._connection, payload_root=self._evidence_dir)
+        except sqlite3.Error:
+            return None
+
+    def _event_loop_ids(self, row: sqlite3.Row) -> list[int]:
+        return [
+            int(item[0]) for item in self._connection.execute(
+                "SELECT id FROM evolution_loop WHERE event_id = ? ORDER BY id",
+                (int(row["id"]),),
+            ).fetchall()
+        ]
+
+    def _formal_change_rows(self, row: sqlite3.Row) -> list[sqlite3.Row]:
+        """change_request rows queued in the same-db formal store for this event."""
+        loop_ids = self._event_loop_ids(row)
+        if not loop_ids or not self._table_exists("handoff_proposal_queue"):
+            return []
+        marks = ",".join("?" for _ in loop_ids)
+        return self._connection.execute(
+            "SELECT c.id, c.chg_code, c.loop_id, c.status, c.rollback_status, c.title, "
+            "COALESCE(c.loop_id, d.loop_id) AS resolved_loop_id "
+            "FROM change_request c JOIN handoff_proposal_queue q ON q.proposal_id = c.id "
+            "LEFT JOIN handoff_proposal_draft d ON d.proposal_ref = q.proposal_ref "
+            f"WHERE c.loop_id IN ({marks}) OR d.loop_id IN ({marks}) ORDER BY c.id",
+            (*loop_ids, *loop_ids),
+        ).fetchall()
+
+    def _rollback_recovery_entries(
+        self, *, event_id: int | None = None, limit: int | None = None, offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Same-db rollback-recovery archive projection (never labelled gain)."""
+        if not self._table_exists("rollback_recovery_archive"):
+            return [], 0
+        can_join = all(self._table_exists(name) for name in (
+            "handoff_proposal_queue", "handoff_proposal_draft",
+            "change_request", "evolution_loop",
+        ))
+        if can_join:
+            base = (
+                "FROM rollback_recovery_archive rr "
+                "LEFT JOIN handoff_proposal_queue q ON q.proposal_ref = rr.proposal_ref "
+                "LEFT JOIN change_request c ON c.id = q.proposal_id "
+                "LEFT JOIN handoff_proposal_draft d ON d.proposal_ref = q.proposal_ref "
+                "LEFT JOIN evolution_loop l ON l.id = COALESCE(c.loop_id, d.loop_id) "
+            )
+            select = (
+                "SELECT rr.archive_ref, rr.proposal_ref, rr.cycle_id, rr.rollback_ref, "
+                "rr.source_run_id, rr.task_id, rr.batch_json, rr.verdict, rr.archived_at, "
+                "COALESCE(c.loop_id, d.loop_id) AS loop_id, l.loop_code, l.event_id "
+            )
+            where = "WHERE l.event_id = ? " if event_id is not None else ""
+        else:
+            base = "FROM rollback_recovery_archive rr "
+            select = (
+                "SELECT rr.archive_ref, rr.proposal_ref, rr.cycle_id, rr.rollback_ref, "
+                "rr.source_run_id, rr.task_id, rr.batch_json, rr.verdict, rr.archived_at, "
+                "NULL AS loop_id, NULL AS loop_code, NULL AS event_id "
+            )
+            where = ""
+        params: list[Any] = [event_id] if (event_id is not None and can_join) else []
+        total = int(self._connection.execute(
+            f"SELECT COUNT(*) {base} {where}", params,
+        ).fetchone()[0])
+        query = f"{select} {base} {where} ORDER BY rr.archived_at DESC, rr.archive_ref DESC"
+        list_params = list(params)
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            list_params.extend([limit, offset])
+        rows = self._connection.execute(query, list_params).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            batch = sqlite_json(row["batch_json"], {})
+            if not isinstance(batch, dict):
+                batch = {}
+            loop_id = row["loop_id"]
+            items.append({
+                "record_type": "rollback_recovery_archive",
+                "kind": "rollback_recovery_not_gain",
+                "is_gain_confirmation": False,
+                "source": "rollback_recovery_archive",
+                "archive_ref": row["archive_ref"],
+                "proposal_ref": row["proposal_ref"],
+                "loop_id": f"#{loop_id}" if loop_id is not None else None,
+                "loop_code": row["loop_code"],
+                "cycle_id": row["cycle_id"],
+                "rollback_ref": row["rollback_ref"],
+                "source_run_id": row["source_run_id"],
+                "task_id": row["task_id"],
+                "batch_id": batch.get("batch_id"),
+                "batch": batch,
+                "verdict": row["verdict"],
+                "archived_at": row["archived_at"],
+                "note": "撤销恢复验证归档，不等同收益确认（非 evolution_archive）",
+            })
+        return items, total
+
+    def _formal_verification_entries(
+        self, *, event_id: int | None = None, limit: int | None = None, offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Same-db formal proposal verification/confirmation records."""
+        store = self._same_db_formal_reader()
+        if store is None or not self._table_exists("handoff_proposal_queue"):
+            return [], 0
+        base = (
+            "FROM change_request c "
+            "JOIN handoff_proposal_queue q ON q.proposal_id = c.id "
+            "LEFT JOIN handoff_proposal_draft d ON d.proposal_ref = q.proposal_ref "
+            "LEFT JOIN evolution_loop l ON l.id = COALESCE(c.loop_id, d.loop_id) "
+            "LEFT JOIN evolution_archive a ON a.proposal_id = c.id "
+            "WHERE c.status IN ('CONFIRMED','EXPIRED') "
         )
+        params: list[Any] = []
+        if event_id is not None:
+            base += "AND l.event_id = ? "
+            params.append(event_id)
+        total = int(self._connection.execute(
+            f"SELECT COUNT(*) {base}", params,
+        ).fetchone()[0])
+        query = (
+            "SELECT c.id, c.chg_code, c.loop_id, c.status, c.rollback_status, c.decided_at, "
+            "COALESCE(c.loop_id, d.loop_id) AS resolved_loop_id, l.loop_code, "
+            "a.verdict AS archive_verdict, a.gain_value, a.gain_unit, "
+            "a.closed_at AS archived_at, a.rollback_at "
+            f"{base} ORDER BY COALESCE(a.closed_at, c.decided_at) DESC, c.id DESC"
+        )
+        list_params = list(params)
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            list_params.extend([limit, offset])
+        rows = self._connection.execute(query, list_params).fetchall()
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            ref = str(row["chg_code"])
+            observation_batches: list[dict[str, Any]] = []
+            verdict_code: str | None = None
+            archive_ref: str | None = None
+            try:
+                record = store.get(ref)
+                if record is not None:
+                    archive = store.get_archive(ref)
+                    if archive is not None:
+                        verdict_code = str(archive.verdict.resulting_status)
+                        archive_ref = archive.archive_ref
+                    for event in record.later_events:
+                        detail = event.detail or {}
+                        if (
+                            event.event_type == "VERIFICATION"
+                            and detail.get("phase") == "OBSERVATION"
+                            and isinstance(detail.get("batch"), dict)
+                            and not detail.get("issues")
+                        ):
+                            batch = detail["batch"]
+                            observation_batches.append({
+                                "cycle_id": detail.get("cycle_id"),
+                                "batch_id": batch.get("batch_id"),
+                                "task_id": batch.get("task_id"),
+                                "is_mock": batch.get("is_mock"),
+                            })
+            except (ProposalPersistenceError, ValueError, sqlite3.Error):
+                record = None
+            loop_id = row["resolved_loop_id"] if row["resolved_loop_id"] is not None else row["loop_id"]
+            archive_verdict = row["archive_verdict"] or (
+                "gain_confirmed" if verdict_code == "CONFIRMED"
+                else "falsified" if verdict_code == "EXPIRED" else None
+            )
+            items.append({
+                "record_type": "verification_record",
+                "kind": "formal_verification",
+                "is_gain_confirmation": bool(
+                    str(row["status"]) == "CONFIRMED" and archive_verdict == "gain_confirmed"
+                ),
+                "source": "formal_proposal_store",
+                "archive_ref": archive_ref or (
+                    ref.replace("proposal:", "evolution-archive:", 1) if archive_verdict else None
+                ),
+                "proposal_ref": ref,
+                "change_request_id": int(row["id"]),
+                "loop_id": f"#{loop_id}" if loop_id is not None else None,
+                "loop_code": row["loop_code"],
+                "status": row["status"],
+                "rollback_status": row["rollback_status"],
+                "archive_verdict": archive_verdict,
+                "verdict_code": archive_verdict,
+                "gain_pp": row["gain_value"],
+                "gain_unit": row["gain_unit"],
+                "closed_at": row["archived_at"] or row["decided_at"],
+                "observation_batches": observation_batches,
+                "batch_ids": [
+                    batch["batch_id"] for batch in observation_batches if batch.get("batch_id")
+                ],
+                "note": "同库正式提案验证/确认记录；恢复归档不等同收益确认",
+            })
+        return items, total
+
+    def _missing_gain_archive_reason(
+        self, row: sqlite3.Row, formal_rows: list[sqlite3.Row],
+    ) -> str:
+        recoveries, _ = self._rollback_recovery_entries(event_id=int(row["id"]))
+        if recoveries:
+            return (
+                "缺少同库正式收益确认档案（evolution_archive）：仅有 rollback_recovery_archive "
+                "回滚恢复归档，恢复验证不等同收益确认，不能关单"
+            )
+        statuses = sorted({str(item["status"]) for item in formal_rows})
+        if "CONFIRMED" in statuses:
+            return "正式提案已 CONFIRMED，但缺少同库 evolution_archive 收益确认档案，不能关单"
+        if "EXPIRED" in statuses:
+            return "正式收益结论为 EXPIRED（已证伪），不能按收益确认关单"
+        if statuses:
+            return (
+                f"正式复测/收益确认尚未完成（提案状态：{', '.join(statuses)}），"
+                "缺少 CONFIRMED 结论与 evolution_archive 档案，不能关单"
+            )
+        return "缺少同库正式提案及收益确认档案（evolution_archive），不能关单"
 
     def _require_gain_confirmation(self, row: sqlite3.Row) -> None:
         """收益确认、观察周期与竞争提案均满足时才允许关单。
 
-        仅存在复测批次不足以关单：必须有已归档的 CONFIRMED 提案、
-        回滚状态为 NOT_REQUIRED、观察周期完整，且同一事件没有其他待验证提案。
-        有正式提案库时进一步校验逐周期观察结果与收益策略一致。
+        Same-db ``FormalProposalStore`` 是正式治理的唯一权威：必须同时存在
+        CONFIRMED 正式提案、``evolution_archive`` 收益档案、逐周期真实可比的
+        OBSERVATION 批次与 NOT_REQUIRED 回滚状态。仅有回滚恢复归档或仅有
+        ``verification_run_id`` 都不足以关单。旧式无 formal store 的管理库保留
+        原管理库档案校验行为。
         """
+        self._gain_confirmation_evidence(row)
+
+    def _require_legacy_gain_confirmation(self, row: sqlite3.Row) -> None:
+        """旧管理库（未装配同库 FormalProposalStore）的既有档案校验。"""
         archive = self._connection.execute(
             "SELECT proposal_id FROM evolution_archive WHERE loop_id = ("
             "SELECT id FROM evolution_loop WHERE event_id = ?) LIMIT 1",
@@ -1094,31 +1377,158 @@ class ManagementService:
         ).fetchone()
         if competing is not None:
             raise ApiError(2041, "同一事件仍有其他待验证提案")
-        if self._proposals is not None:
-            self._verify_observations(change["chg_code"], row)
 
-    def _verify_observations(self, code: str, row: sqlite3.Row) -> None:
-        """逐周期校验：周期数与策略一致、观察批次与任务/适配器/基线一致。"""
-        from openkb_eval.evolve.proposal_verification import _cycles, _plan
+    def _gain_confirmation_evidence(
+        self, row: sqlite3.Row,
+    ) -> tuple[ProposalRecord, list[dict[str, Any]]] | None:
+        """Resolve and validate the gain confirmation for closeout.
 
-        record = self._proposals.get(code)
+        Returns ``None`` for legacy console-only databases (no wired formal store),
+        otherwise ``(formal record, verified observation batch snapshots)``.  Raises
+        ``ApiError(2041)`` whenever the same-db formal evidence is absent/incomplete.
+        """
+        store = self._formal_store_wired()
+        if store is None:
+            self._require_legacy_gain_confirmation(row)
+            return None
+        loop_ids = self._event_loop_ids(row)
+        if not loop_ids:
+            raise ApiError(2041, "缺少正式收益确认：事件没有关联的进化循环")
+        formal_rows = self._formal_change_rows(row)
+        if not formal_rows:
+            raise ApiError(2041, self._missing_gain_archive_reason(row, formal_rows))
+        by_id = {int(item["id"]): item for item in formal_rows}
+        marks = ",".join("?" for _ in loop_ids)
+        archives = self._connection.execute(
+            "SELECT a.proposal_id, a.loop_id, a.verdict, a.closed_at FROM evolution_archive a "
+            f"WHERE a.loop_id IN ({marks}) ORDER BY a.id", tuple(loop_ids),
+        ).fetchall()
+        linked = [
+            archive for archive in archives
+            if archive["proposal_id"] is not None and int(archive["proposal_id"]) in by_id
+        ]
+        if not linked:
+            raise ApiError(2041, self._missing_gain_archive_reason(row, formal_rows))
+        archive = linked[0]
+        change = by_id[int(archive["proposal_id"])]
+        code = str(change["chg_code"])
+        if str(archive["verdict"]) != "gain_confirmed":
+            raise ApiError(
+                2041, f"收益未成立（evolution_archive.verdict={archive['verdict']}），不能关单",
+            )
+        if str(change["status"]) != "CONFIRMED" or str(change["rollback_status"]) != "NOT_REQUIRED":
+            raise ApiError(2041, "收益尚未确认或变更仍需回滚")
+        competing = self._connection.execute(
+            "SELECT 1 FROM change_request c JOIN evolution_loop l ON l.id = c.loop_id "
+            "WHERE l.event_id = ? AND c.chg_code != ? AND c.status NOT IN ('rejected','CONFIRMED') LIMIT 1",
+            (int(row["id"]), code),
+        ).fetchone()
+        if competing is not None:
+            raise ApiError(2041, "同一事件仍有其他待验证提案")
+        try:
+            record = store.get(code)
+            formal = store.get_archive(code)
+        except (ProposalPersistenceError, ValueError, sqlite3.Error) as exc:
+            raise ApiError(2041, f"正式提案生命周期或收益档案不可核验：{exc}") from exc
         if record is None:
             raise ApiError(2041, "缺少可核验的提案生命周期")
+        if formal is None:
+            raise ApiError(2041, "正式提案缺少同库收益确认档案")
+        if formal.verdict.resulting_status != ProposalStatus.CONFIRMED.value:
+            raise ApiError(2041, "正式收益结论不是 CONFIRMED")
+        if record.status is not ProposalStatus.CONFIRMED or record.rollback_status.value != "NOT_REQUIRED":
+            raise ApiError(2041, "正式提案状态与收益确认不一致（需 CONFIRMED 且无需回滚）")
+        batches = self._verify_observations(code, row)
+        return record, batches
+
+    @staticmethod
+    def _assert_real_completed_batch(
+        batch: Mapping[str, Any], plan: Any, cycle_id: str,
+    ) -> None:
+        batch_id = batch.get("batch_id")
+        task_id = batch.get("task_id")
+        if (
+            not isinstance(batch_id, str) or not batch_id.strip()
+            or not isinstance(task_id, str) or not task_id.strip()
+        ):
+            raise ApiError(2041, "复测批次缺少真实批次或任务编号")
+        if batch_id == plan.baseline.batch_id:
+            raise ApiError(2041, "复测批次复用了基线批次")
+        if batch.get("is_mock") is not False:
+            raise ApiError(2041, "复测批次不是真实正式批次（is_mock 必须为 false）")
+        retest = batch.get("retest") or {}
+        if not isinstance(retest, dict) or retest.get("cycle_id") != cycle_id:
+            raise ApiError(2041, "复测批次未绑定锁定的观察周期")
+        metrics = batch.get("metrics")
+        if not isinstance(metrics, list) or not metrics:
+            raise ApiError(2041, "复测批次缺少指标结果")
+        by_metric = {
+            str(item.get("metric_id")): item for item in metrics
+            if isinstance(item, dict) and item.get("metric_id") is not None
+        }
+        for metric_id in plan.metric_ids:
+            metric = by_metric.get(metric_id)
+            if metric is None:
+                raise ApiError(2041, f"复测批次缺少指标 {metric_id}")
+            if str(metric.get("status") or "").upper() != "MEASURABLE":
+                raise ApiError(2041, f"复测指标 {metric_id} 不可测")
+            ref = metric.get("result_ref")
+            if not isinstance(ref, str) or not ref.strip():
+                raise ApiError(2041, f"复测指标 {metric_id} 缺少权威结果引用")
+            if ref.lower().startswith(("mock://", "placeholder://")):
+                raise ApiError(2041, f"复测指标 {metric_id} 使用占位结果引用")
+
+    def _verify_observations(self, code: str, row: sqlite3.Row) -> list[dict[str, Any]]:
+        """逐周期校验正式收益确认：周期、判定引用、真实批次与任务/适配器一致。"""
+        from openkb_eval.evolve.proposal_verification import _cycles, _plan
+
+        store = self._formal_store_wired()
+        if store is None:
+            raise ApiError(2041, "缺少同库正式提案生命周期，不能核验收益确认")
+        try:
+            record = store.get(code)
+            archive = store.get_archive(code)
+        except (ProposalPersistenceError, ValueError, sqlite3.Error) as exc:
+            raise ApiError(2041, f"正式提案生命周期或收益档案不可核验：{exc}") from exc
+        if record is None:
+            raise ApiError(2041, "缺少可核验的提案生命周期")
+        if archive is None:
+            raise ApiError(2041, "正式提案缺少已归档的收益确认结论")
+        if record.status is not ProposalStatus.CONFIRMED:
+            raise ApiError(2041, "提案尚未形成 CONFIRMED 收益确认")
+        if record.rollback_status.value != "NOT_REQUIRED":
+            raise ApiError(2041, "收益确认后已进入回滚，恢复归档不等同收益确认")
         try:
             _, plan = _plan(record)
         except Exception as exc:  # noqa: BLE001 - 缺方案即不可关单
             raise ApiError(2041, "提案缺少锁定的验证方案") from exc
+        if plan.gain_policy is None:
+            raise ApiError(2041, "提案缺少锁定的收益判定策略")
         cycles = _cycles(record)
-        required = plan.gain_policy.observation_periods if plan.gain_policy else 2
+        required = plan.gain_policy.observation_periods
         observations = [
             event for event in record.later_events
             if event.event_type == "VERIFICATION" and event.detail
             and event.detail.get("phase") == "OBSERVATION"
         ]
-        if len(cycles) != required or len(observations) != required:
+        if len(cycles) != required:
             raise ApiError(2041, "观察周期未完整验证")
+        verdict = archive.verdict
+        if verdict.resulting_status != ProposalStatus.CONFIRMED.value:
+            raise ApiError(2041, "正式收益结论不是 CONFIRMED")
+        verdict_refs = {
+            ref for ref in (verdict.detail or {}).get("observation_refs", [])
+            if isinstance(ref, str)
+        }
+        if not verdict_refs:
+            raise ApiError(2041, "收益判定缺少观察周期证据引用")
         target = plan.baseline.scope.target_id
         adapter = plan.baseline.scope.adapter_id
+        local_adapter = self._adapter_code(row["adapter_id"]) if row["adapter_id"] else None
+        if adapter and local_adapter and adapter != local_adapter:
+            raise ApiError(2041, "复测批次与被测适配器不一致")
+        batches: list[dict[str, Any]] = []
+        selected_refs: set[str] = set()
         for cycle in cycles:
             matched = [
                 event for event in observations
@@ -1126,8 +1536,13 @@ class ManagementService:
                 and not (event.detail or {}).get("issues")
             ]
             if not matched:
-                raise ApiError(2041, "存在未完成的观察周期")
-            batch = matched[-1].detail.get("batch") or {}
+                raise ApiError(2041, f"观察周期 {cycle.cycle_id} 未完成或结果不可比")
+            observed = matched[-1]
+            selected_refs.add(observed.event_ref)
+            detail = observed.detail or {}
+            batch = detail.get("batch")
+            if not isinstance(batch, dict) or not batch:
+                raise ApiError(2041, "观察周期缺少真实复测批次")
             retest = batch.get("retest") or {}
             scope = batch.get("scope") or {}
             if (
@@ -1135,9 +1550,52 @@ class ManagementService:
                 or (scope.get("target_id"), scope.get("adapter_id")) != (target, adapter)
             ):
                 raise ApiError(2041, "复测与基线或适配器不一致")
-            local_adapter = self._adapter_code(row["adapter_id"]) if row["adapter_id"] else None
-            if adapter and local_adapter and adapter != local_adapter:
-                raise ApiError(2041, "复测批次与被测适配器不一致")
+            self._assert_real_completed_batch(batch, plan, cycle.cycle_id)
+            batches.append(batch)
+        if selected_refs != verdict_refs:
+            raise ApiError(2041, "收益判定引用的观察证据与锁定周期不一致")
+        return batches
+
+    @staticmethod
+    def _run_codes_for_batch(batch: Mapping[str, Any]) -> list[str]:
+        codes: list[str] = []
+        batch_id = batch.get("batch_id")
+        if isinstance(batch_id, str) and batch_id.strip():
+            codes.append(batch_id.strip())
+        for metric in batch.get("metrics") or []:
+            ref = metric.get("result_ref") if isinstance(metric, dict) else None
+            if not isinstance(ref, str) or not ref.startswith("report-store://"):
+                continue
+            run_code = (parse_qs(urlsplit(ref).query).get("run") or [None])[0]
+            if isinstance(run_code, str) and run_code.strip() and run_code.strip() not in codes:
+                codes.append(run_code.strip())
+        return codes
+
+    def _verification_run_ids_for_batches(
+        self, row: sqlite3.Row, batches: list[dict[str, Any]],
+    ) -> list[int]:
+        found_ids: list[int] = []
+        for batch in reversed(batches):
+            for code in self._run_codes_for_batch(batch):
+                found = self._connection.execute(
+                    "SELECT r.id FROM run r LEFT JOIN management_run_meta m ON m.run_id = r.id "
+                    "WHERE r.run_code = ? AND r.adapter_id = ? AND r.status = 'completed' "
+                    "AND r.id IS NOT ? AND (m.run_id IS NULL OR m.deleted_at IS NULL) LIMIT 1",
+                    (code, row["adapter_id"], row["run_id"]),
+                ).fetchone()
+                if found is not None and int(found[0]) not in found_ids:
+                    found_ids.append(int(found[0]))
+        return found_ids
+
+    def _is_valid_verification_run(self, row: sqlite3.Row, verification_id: Any) -> bool:
+        if verification_id is None:
+            return False
+        return self._connection.execute(
+            "SELECT 1 FROM run r LEFT JOIN management_run_meta m ON m.run_id = r.id "
+            "WHERE r.id = ? AND r.id IS NOT ? AND r.adapter_id = ? "
+            "AND r.status = 'completed' AND (m.run_id IS NULL OR m.deleted_at IS NULL)",
+            (verification_id, row["run_id"], row["adapter_id"]),
+        ).fetchone() is not None
 
     def _adapter_code(self, adapter_id: int) -> str | None:
         found = self._connection.execute(
@@ -1146,34 +1604,44 @@ class ManagementService:
         return found[0] if found else None
 
     def _latest_verification_run(self, row: sqlite3.Row) -> int | None:
-        """用提案库里的复测批次号找本地已完成的同适配器批次。"""
-        archive = self._connection.execute(
-            "SELECT proposal_id FROM evolution_archive WHERE loop_id = ("
-            "SELECT id FROM evolution_loop WHERE event_id = ?) LIMIT 1", (row["id"],),
-        ).fetchone()
-        record = self._proposals.get(
-            self._connection.execute(
-                "SELECT chg_code FROM change_request WHERE id = ?", (archive["proposal_id"],),
-            ).fetchone()[0]
-        ) if archive is not None else None
-        if record is None:
+        """从同库正式收益确认的 OBSERVATION 批次解析真实 completed 的复测 RUN。"""
+        evidence = self._gain_confirmation_evidence(row)
+        if evidence is None:
             return None
-        batch_ids = [
-            (event.detail or {}).get("batch", {}).get("batch_id")
-            for event in reversed(record.later_events)
-            if event.event_type == "VERIFICATION" and event.detail
-            and event.detail.get("phase") == "OBSERVATION"
-        ]
-        for batch_id in batch_ids:
-            if not batch_id:
-                continue
-            found = self._connection.execute(
-                "SELECT id FROM run WHERE run_code = ? AND adapter_id = ? AND status = 'completed'",
-                (str(batch_id), row["adapter_id"]),
+        _, batches = evidence
+        found_ids = self._verification_run_ids_for_batches(row, batches)
+        return found_ids[0] if found_ids else None
+
+    def _reopen_event(self, chg_code: str) -> None:
+        """撤销受理后把关联事件恢复为观察中，清空旧复测与关闭时刻。
+
+        仅按同一管理库的正式提案/变更单定位事件；旧独立提案库的 chg_code 不作为
+        本库事件重开依据。本方法自身不提交，调用方必须处于写事务中（外层提交）。
+        """
+        row = None
+        if self._table_exists("handoff_proposal_queue"):
+            row = self._connection.execute(
+                "SELECT COALESCE(c.loop_id, d.loop_id) AS loop_id FROM change_request c "
+                "JOIN handoff_proposal_queue q ON q.proposal_id = c.id "
+                "LEFT JOIN handoff_proposal_draft d ON d.proposal_ref = q.proposal_ref "
+                "WHERE c.chg_code = ?", (chg_code,),
             ).fetchone()
-            if found is not None:
-                return int(found[0])
-        return None
+        if row is None:
+            row = self._connection.execute(
+                "SELECT loop_id FROM change_request WHERE chg_code = ?", (chg_code,),
+            ).fetchone()
+        if row is None or row["loop_id"] is None:
+            return
+        loop = self._connection.execute(
+            "SELECT event_id FROM evolution_loop WHERE id = ?", (int(row["loop_id"]),),
+        ).fetchone()
+        if loop is None or loop["event_id"] is None:
+            return
+        self._connection.execute(
+            "UPDATE event SET status = 'analyzing', verification_run_id = NULL, closed_at = NULL "
+            "WHERE id = ? AND status = 'closed'",
+            (int(loop["event_id"]),),
+        )
 
     def _find_event(self, identifier: Any) -> sqlite3.Row:
         text = str(identifier).strip()
@@ -1258,18 +1726,42 @@ class ManagementService:
                     {"event_id": row["event_code"], "status": "closed"},
                     message="已关闭", meta=meta,
                 )
-            self._require_gain_confirmation(row)
-            verification_id = row["verification_run_id"]
-            if verification_id is None and self._proposals is not None:
-                # 收益确认来自提案库时，用最近复测批次作为关单证据。
-                verification_id = self._latest_verification_run(row)
-            verification = self._connection.execute(
-                "SELECT 1 FROM run r LEFT JOIN management_run_meta m ON m.run_id = r.id "
-                "WHERE r.id = ? AND r.id IS NOT ? AND r.adapter_id = ? "
-                "AND r.status = 'completed' AND m.deleted_at IS NULL",
-                (verification_id, row["run_id"], row["adapter_id"]),
-            ).fetchone()
-            if verification is None:
+            evidence = self._gain_confirmation_evidence(row)
+            existing = row["verification_run_id"]
+            if evidence is not None:
+                # 同库 FormalProposalStore 是唯一权威：只用已确认收益档案引用的
+                # OBSERVATION 批次解析复测 RUN，解决 verification_run_id 鸡生蛋。
+                _, batches = evidence
+                mapped_ids = self._verification_run_ids_for_batches(row, batches)
+                batch_ids = [
+                    str(batch.get("batch_id")) for batch in batches if batch.get("batch_id")
+                ]
+                if mapped_ids:
+                    if existing is None:
+                        verification_id = mapped_ids[0]
+                    elif int(existing) in mapped_ids:
+                        verification_id = int(existing)
+                    else:
+                        raise ApiError(
+                            2041,
+                            "事件已有 verification_run_id 与正式收益确认的复测批次不一致，拒绝关单",
+                        )
+                elif existing is not None and self._is_valid_verification_run(row, existing):
+                    # 批次编号未直接映射到管理库 RUN 时，允许宿主已回填的真实 completed
+                    # 复测 RUN；仍必须已有 CONFIRMED 收益确认与真实观察批次。
+                    verification_id = int(existing)
+                else:
+                    raise ApiError(
+                        2041,
+                        "正式收益确认的复测批次未映射到管理库中同适配器下已完成且不同于原批次的 RUN"
+                        f"（batch_id: {', '.join(batch_ids) or '无'}）",
+                    )
+            else:
+                # 旧管理库（未装配同库 formal store）兼容路径：沿用既有校验。
+                verification_id = existing
+                if verification_id is None and self._proposals is not None:
+                    verification_id = self._latest_verification_run(row)
+            if not self._is_valid_verification_run(row, verification_id):
                 raise ApiError(2041, "需要同适配器下已完成且不同于原批次的复测")
             now_iso = self._now_iso()
             self._connection.execute(
@@ -1354,6 +1846,11 @@ class ManagementService:
         """撤销成功后按 change-request 维度复测；未撤销不得复测。"""
         return self._change_action(identifier, payload, meta, action="retest")
 
+    def resume_change_request(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
+        """Continuation is a host-specific capability; generic hosts reject safely."""
+        self._require_actor(meta)
+        raise ApiError(2021, "当前部署未提供已批准原单的受控续办入口", http_status=409)
+
     def _change_action(
         self, identifier: str, payload: Any, meta: RequestMeta, *, action: str,
     ) -> Response:
@@ -1410,7 +1907,10 @@ class ManagementService:
                     if event.event_type == "ROLLBACK" and event.detail
                 ), None) or (getattr(proposal, "proposal_ref", None) and request_id)
             if action == "revoke":
-                self._reopen_event(chg_id)
+                # 旧独立提案库分支没有外层写事务：重开必须是可提交的同库更新，
+                # 不得把管理库 connection 留在未提交事务中。
+                with self._lock, self._write_transaction():
+                    self._reopen_event(chg_id)
             return success(
                 {"chg_id": chg_id, "action": action, "run_code": run_code,
                  "retest_state": retest_state, "source": "proposal_db"},
@@ -1500,9 +2000,76 @@ class ManagementService:
         with self._lock:
             return success(self._reports.list(args), meta=meta)
 
+    def _event_for_report(self, identifier: str) -> sqlite3.Row | None:
+        """同库定位 R5 报告原始事件（与 Reports 的原始绑定口径保持一致）。"""
+        return self._connection.execute(
+            "SELECT e.* FROM report p JOIN run r ON r.id = p.run_id "
+            "JOIN event e ON e.run_id = p.run_id AND e.adapter_id = r.adapter_id "
+            "LEFT JOIN management_run_meta m ON m.run_id = r.id "
+            "WHERE p.report_code = ? AND r.status IN ('completed','partial') "
+            "AND (m.run_id IS NULL OR m.deleted_at IS NULL) "
+            "AND NOT EXISTS (SELECT 1 FROM event v WHERE v.verification_run_id = r.id) "
+            "ORDER BY e.id LIMIT 1",
+            (identifier,),
+        ).fetchone()
+
+    def _formal_archive_context(self, event_row: sqlite3.Row) -> dict[str, Any] | None:
+        """报告读模型附加的同库正式收益/恢复/验证上下文（不跨库、不互相冒充）。"""
+        formal_rows = self._formal_change_rows(event_row)
+        if not formal_rows:
+            return None
+        event_id = int(event_row["id"])
+        recoveries, _ = self._rollback_recovery_entries(event_id=event_id)
+        verifications, _ = self._formal_verification_entries(event_id=event_id)
+        formal_refs = {str(item["chg_code"]) for item in formal_rows}
+        gain_archive = None
+        archives = self._connection.execute(
+            "SELECT a.*, c.chg_code FROM evolution_archive a "
+            "JOIN change_request c ON c.id = a.proposal_id "
+            "WHERE a.loop_id IN (SELECT id FROM evolution_loop WHERE event_id = ?) "
+            "ORDER BY a.id", (event_id,),
+        ).fetchall()
+        for archive in archives:
+            if str(archive["chg_code"]) not in formal_refs:
+                continue
+            loop_id = archive["loop_id"]
+            gain_archive = {
+                "record_type": "gain_archive",
+                "kind": "evolution_archive",
+                "is_gain_confirmation": str(archive["verdict"]) == "gain_confirmed",
+                "source": "evolution_archive",
+                "archive_ref": str(archive["chg_code"]).replace("proposal:", "evolution-archive:", 1),
+                "proposal_ref": archive["chg_code"],
+                "loop_id": f"#{loop_id}" if loop_id is not None else None,
+                "verdict_code": archive["verdict"],
+                "verdict": "收益成立" if archive["verdict"] == "gain_confirmed" else "收益失效",
+                "gain_pp": archive["gain_value"],
+                "gain_unit": archive["gain_unit"],
+                "closed_at": archive["closed_at"],
+                "rollback_at": archive["rollback_at"],
+            }
+            break
+        return {
+            "source": "same_db_formal_store",
+            "gain_archive": gain_archive,
+            "rollback_recovery_archives": recoveries,
+            "verification_records": verifications,
+            "distinction": (
+                "rollback_recovery_archive 是撤销后的恢复验证归档，不是 evolution_archive "
+                "收益确认；verification_records 仅列同库正式提案的确认记录，均不跨库冒充"
+            ),
+        }
+
     def get_report(self, identifier: str, meta: RequestMeta) -> Response:
         with self._lock:
-            return success(self._reports.detail(identifier), meta=meta)
+            data = self._reports.detail(identifier)
+            if isinstance(data, dict) and data.get("type") == "R5":
+                event = self._event_for_report(identifier)
+                if event is not None:
+                    context = self._formal_archive_context(event)
+                    if context is not None:
+                        data["formal_archive"] = context
+            return success(data, meta=meta)
 
     def get_report_evidence(self, report_id: str, evidence_id: str, meta: RequestMeta) -> Response:
         with self._lock:
@@ -1818,6 +2385,10 @@ class ManagementService:
             items = []
             for row in rows:
                 items.append({
+                    "record_type": "gain_archive",
+                    "kind": "evolution_archive",
+                    "is_gain_confirmation": row["verdict"] == "gain_confirmed",
+                    "source": "evolution_archive",
                     "loop_id": f"#{row['loop_id']}",
                     "gain_pp": row["gain_value"],
                     "gain_unit": row["gain_unit"],
@@ -1828,6 +2399,12 @@ class ManagementService:
                     "proposal_id": row["proposal_id"],
                     "rollback_at": row["rollback_at"],
                 })
+            recovery_entries, recovery_total = self._rollback_recovery_entries(
+                limit=limit, offset=offset,
+            )
+            verification_entries, verification_total = self._formal_verification_entries(
+                limit=limit, offset=offset,
+            )
             running_rows = self._connection.execute(
                 "SELECT r.* FROM run r JOIN management_run_meta m ON m.run_id = r.id "
                 "WHERE m.deleted_at IS NULL AND r.status IN ('queued','running') "
@@ -1850,8 +2427,15 @@ class ManagementService:
                     "closed": int(aggregate["closed"] or 0),
                     "falsified": int(aggregate["falsified"] or 0),
                     "cumulative_gain_pp": round(float(aggregate["gain"] or 0), 4),
+                    "gain_archives": total,
+                    "rollback_recovery_archives": recovery_total,
+                    "verification_records": verification_total,
                 },
                 "items": items,
+                # 以下两类是同库正式治理记录，与 evolution_archive 收益档案分开标注，
+                # 不写入 evolution_archive、也不从独立提案库跨库投影冒充。
+                "rollback_recovery_archives": recovery_entries,
+                "verification_records": verification_entries,
                 "running_tasks": running_tasks,
                 "total": total,
                 "limit": limit,

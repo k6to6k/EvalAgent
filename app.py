@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import json
 import os
 import sys
@@ -369,7 +370,7 @@ def _latest_shared_run_code() -> str:
 
     if not _SHARED_DB.is_file():
         raise RuntimeError(f"共享库文件不存在：{_SHARED_DB}（请先 shared_db.py init）")
-    with sqlite3.connect(_SHARED_DB) as conn:
+    with closing(sqlite3.connect(_SHARED_DB)) as conn:
         candidates = conn.execute(
             "SELECT id, run_code FROM run ORDER BY started_at DESC"
         ).fetchall()

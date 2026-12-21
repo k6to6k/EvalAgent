@@ -111,6 +111,66 @@ def test_five_stage_run_archives_linked_products(runtime):
     assert db.execute("SELECT COUNT(*) FROM evolution_loop").fetchone()[0] == 1
 
 
+def test_proposal_citing_probe_retrieve_materializes_formal_evidence(runtime):
+    """P0-3: proposal evidence may cite a probe artifact from the current round.
+
+    The formal evidence table only accepts v1.3 types; probe.retrieve is archived
+    as compare from its verified handoff payload at draft persistence time.
+    """
+    db = runtime.connection
+    data = load_scenario(DEFAULT_SCENARIO)
+    proposal = data["attribution"]["change_proposals"][0]
+    proposal["evidence_chain"] = ["EV-01", "EV-02", "EV-03"]
+    metric, _service = _metric(data)
+    result = runtime.run(data, run_id="RUN-P03-EVIDENCE", metric_tool=metric)
+    assert result.log.terminal_state is AgentRunTerminalState.COMPLETED
+    assert [outcome.status for outcome in result.stage_outcomes] == [
+        "INCIDENT", "PLAN_OK", "ACTION_OK", "ATTRIBUTED", "QUEUED",
+    ]
+    formal = db.execute(
+        "SELECT evidence_type, payload_ref, payload_digest FROM evidence "
+        "WHERE evidence_code LIKE '%-EV-03'"
+    ).fetchone()
+    assert formal is not None and formal[0] == "compare"
+    assert Path(formal[1]).is_file()
+    assert hashlib.sha256(Path(formal[1]).read_bytes()).hexdigest() == formal[2]
+    draft = db.execute(
+        "SELECT payload, evidence_codes_json FROM handoff_proposal_draft"
+    ).fetchone()
+    change = db.execute(
+        "SELECT status, evidence_chain_json FROM change_request"
+    ).fetchone()
+    assert change[0] == "pending" and json.loads(change[1]) == json.loads(draft[1])
+    assert any(code.endswith("-EV-03") for code in json.loads(change[1]))
+    linked = db.execute(
+        "SELECT evidence_id FROM handoff_evidence WHERE evidence_code LIKE '%-EV-03'"
+    ).fetchone()
+    assert linked is not None and linked[0] is not None
+    assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+    # Restart/reopen: every cited code remains an index row with a verifiable payload.
+    db_path = db.execute("PRAGMA database_list").fetchone()[2]
+    with closing(sqlite3.connect(db_path)) as reopened:
+        from openkb_eval.evolve.handoff_proposal_store import FormalProposalStore
+
+        store = FormalProposalStore(reopened)
+        change_code, status, chain_json = reopened.execute(
+            "SELECT chg_code, status, evidence_chain_json FROM change_request"
+        ).fetchone()
+        assert status == "pending"
+        record = store.get(change_code)
+        assert record is not None
+        links = json.loads(chain_json)
+        assert len(links) == 3 and len(set(links)) == 3
+        for code in links:
+            row = reopened.execute(
+                "SELECT evidence_type, payload_ref, payload_digest FROM evidence "
+                "WHERE evidence_code = ?", (code,),
+            ).fetchone()
+            assert row is not None and row[0] in {"metric", "changelog", "compare", "timing"}
+            raw = Path(row[1]).read_bytes()
+            assert hashlib.sha256(raw).hexdigest() == row[2]
+
+
 @pytest.mark.parametrize(
     ("field", "value", "message"),
     [

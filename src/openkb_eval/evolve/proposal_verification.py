@@ -206,6 +206,7 @@ class ProposalVerificationService:
         read_baseline: Callable[[str, str], VerificationMetricBatch | None] | None = None,
         submit_retest: Callable[[VerificationRequest], str | None] | None = None,
         lookup_retest: Callable[[VerificationRequest], VerificationMetricBatch | None] | None = None,
+        before_submit: Callable[[VerificationRequest], None] | None = None,
     ) -> None:
         self.store = store
         self._authorize_verification = authorize_verification
@@ -213,6 +214,7 @@ class ProposalVerificationService:
         self._read_baseline = read_baseline
         self._submit_retest = submit_retest
         self._lookup_retest = lookup_retest
+        self._before_submit = before_submit
 
     def _record(self, proposal_ref: str) -> ProposalRecord:
         record = self.store.get(proposal_ref)
@@ -568,6 +570,12 @@ class ProposalVerificationService:
         request = _request(registered.record, cycle_id)
         if not registered.created:
             return request
+        # A provider may perform an external durable side effect (for example
+        # claim a retest task/run a metrics runner).  Hosts with transactional
+        # storage inject a checkpoint so the request id is durable BEFORE that
+        # side effect; recovery then reuses this exact id, never a new uuid.
+        if self._before_submit is not None:
+            self._before_submit(request.model_copy(deep=True))
         proposal_ref = request.binding.proposal_ref
         assert self._submit_retest is not None
         try:

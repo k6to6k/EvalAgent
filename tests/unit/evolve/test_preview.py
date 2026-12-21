@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+from contextlib import closing
 import importlib.util
 from collections.abc import Iterator
 from pathlib import Path
@@ -75,6 +76,7 @@ def test_visualize_serves_html_page(client: Any) -> None:
     assert response.status_code == 200
     assert "text/html" in response.headers.get("Content-Type", "")
     html = response.get_data(as_text=True)
+    response.close()
     assert "<!DOCTYPE html>" in html
     assert "[MOCK-RUN]" in html
 
@@ -88,6 +90,7 @@ def test_visualize_page_is_backend_driven(client: Any) -> None:
     response = client.get("/visualize?scenario=plan_failed")
     assert response.status_code == 200
     html = response.get_data(as_text=True)
+    response.close()
     assert "/api/run" in html
     assert "/api/scenarios" in html
     # 前端不得内联场景文件路径（零写死 + 不泄露服务器路径）。
@@ -117,7 +120,7 @@ def _seed_shared_db(path: Path, rows: list[tuple[int, str, str, str | None]]) ->
     import json
     import sqlite3
 
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.executescript(
             """
             CREATE TABLE run(id INTEGER PRIMARY KEY, run_code TEXT, started_at TEXT);
@@ -152,7 +155,7 @@ def test_run_has_diagnostic_marker_distinguishes_diagnostic_and_formal(
     )
     import sqlite3
 
-    with sqlite3.connect(db) as conn:
+    with closing(sqlite3.connect(db)) as conn:
         assert module._run_has_diagnostic_marker(conn, 2) is True
         assert module._run_has_diagnostic_marker(conn, 1) is False
 

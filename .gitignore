@@ -41,6 +41,8 @@ eval/agent_input/*
 !eval/agent_input/simulation_readback.json
 results/*.sqlite
 results/**/*.sqlite
+results/*.sqlite3
+results/**/*.sqlite3
 
 # 根目录临时日志/脚本
 /_*.log

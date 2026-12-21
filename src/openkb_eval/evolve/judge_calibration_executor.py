@@ -68,6 +68,35 @@ class JudgeCalibrationExecutor(StatefulChangeExecutor):
             )
         return before_state, after_state
 
+    def _validate_recorded_payload(
+        self, request: ImplementationRequest, source: ProposalSubmission,
+        receipt: Any, restore: dict[str, Any],
+    ) -> None:
+        """Bind historical receipt versions back to the original declared payload."""
+        from openkb_eval.evolve.change_executor import digest_state
+
+        before = source.proposal.change_content.before
+        after = source.proposal.change_content.after
+        try:
+            normalized_before = calibration_to_dict(
+                calibration_from_dict({**restore, **before})
+            )
+            normalized_after = calibration_to_dict(calibration_from_dict(after))
+        except Exception as exc:
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_PAYLOAD_MISMATCH", "原提案校准参数无效，不能与历史回执核对",
+            ) from exc
+        if (
+            normalized_before != restore
+            or digest_state(normalized_before) != receipt.before_version
+            or digest_state(normalized_after) != receipt.after_version
+            or normalized_before == normalized_after
+        ):
+            raise ProposalLifecycleError(
+                "RECOVERY_RECEIPT_PAYLOAD_MISMATCH",
+                "原提案 before/after 摘要与历史成功回执或原基线快照不一致",
+            )
+
 
 def _normalize(data: dict[str, Any]) -> str:
     from openkb_eval.evolve.change_executor import digest_state

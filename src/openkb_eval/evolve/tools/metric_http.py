@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from importlib.resources import files
 from math import isfinite
+from pathlib import Path
 from typing import Any, Literal, NoReturn
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
@@ -805,3 +806,92 @@ class HttpDiagnosticMetricRunTool:
             ctx, step, {**step.params, "metric_id": scope.metric_id},
             continuation=MetricTaskContinuation(receipt, batch_id, retry_count),
         )
+
+
+def _retest_config_base_dir(config_path: Path) -> Path:
+    """Anchor relative target paths at the config's project root.
+
+    Configs conventionally live in ``<root>/config/*.json``, so relative target
+    paths such as ``results/wiki_retrieval_config.json`` resolve against the
+    parent of that ``config`` directory rather than the process working
+    directory.  A config placed elsewhere anchors at its own directory.
+    """
+    directory = config_path.resolve().parent
+    if directory.name == "config":
+        return directory.parent
+    return directory
+
+
+def _current_version_reader(
+    cfg: Mapping[str, Any], config_path: Path,
+) -> Callable[[], str]:
+    """Resolve old static versions and new target-backed version readers."""
+    raw = cfg.get("current_version", "v2")
+    if isinstance(raw, str):
+        return lambda: raw
+    if isinstance(raw, Mapping):
+        from openkb_eval.evolve.report_store_retest import build_version_reader
+
+        return build_version_reader(raw, base_dir=_retest_config_base_dir(config_path))
+    raise ValueError("current_version 须为固定字符串或版本读取器对象")
+
+
+def build_http_retest_coordinator(store: Any, config_path: Any, *,
+                                  actor_id: str = "executor") -> Any:
+    """Build the HTTP verification coordinator (kept in the declared transport module).
+
+    Old configurations keep the static ``baseline_version``/``current_version``
+    strings.  New configurations may make ``current_version`` a target-backed
+    object (for example ``{"kind": "retrieval_config", ...}``) so it follows
+    the real target after apply and rollback; ``baseline_version`` must remain
+    the fixed digest of the original baseline config.  Building the coordinator
+    only constructs a client and closures: no request is sent until a revoke
+    (or an explicit manual retest) actually invokes the provider.
+    """
+    from datetime import timedelta
+    import os
+
+    from openkb_eval.evolve.rollback_retest import HttpRollbackRetestProvider, RollbackRetestCoordinator
+    from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
+    from openkb_eval.evolve.verification_metric import VerificationScope
+
+    config_path = Path(config_path)
+    cfg = json.loads(config_path.read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict):
+        raise ValueError("真实复测配置须为 JSON 对象")
+    baseline_version = cfg.get("baseline_version", "v1")
+    if not isinstance(baseline_version, str) or not baseline_version.strip():
+        raise ValueError("baseline_version 须为配置中固定的非空摘要字符串")
+    current_version = _current_version_reader(cfg, config_path)
+    token = os.environ.get(str(cfg.get("token_env") or ""), "").strip()
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    client = httpx.Client(
+        base_url=str(cfg["base_url"]).rstrip("/") + "/",
+        timeout=float(cfg.get("timeout_s", 10)), headers=headers,
+        follow_redirects=False, trust_env=False,
+    )
+    transport = VerificationTransport(client=client, timeout_s=float(cfg.get("timeout_s", 10)))
+    scope = VerificationScope(
+        target_id=cfg["target_id"], adapter_id=cfg["adapter_id"], track=cfg["track"],
+        datasets=(DatasetRef(
+            dataset_id=cfg["dataset_id"], dataset_version=cfg["dataset_version"],
+        ),),
+        sampling_ref=str(cfg.get("sampling_ref", "all")),
+    )
+    metric_ids = tuple(cfg["metric_ids"])
+    metric = HttpVerificationMetric(
+        transport, scope=scope, metric_ids=metric_ids,
+        level=TriggerLevel(str(cfg.get("level", "T2"))),
+        baseline_version=lambda _task, _batch: baseline_version,
+        current_version=current_version,
+        offline_replay=bool(cfg.get("offline_replay", False)),
+    )
+    provider = HttpRollbackRetestProvider(
+        metric, baseline_task_id=cfg["baseline_task_id"],
+        baseline_batch_id=cfg["baseline_batch_id"],
+    )
+    return RollbackRetestCoordinator(
+        store, provider, actor_id=actor_id,
+        window=timedelta(seconds=float(cfg.get("window_s", 3600))),
+        metric_ids=metric_ids, max_polls=int(cfg.get("max_polls", 10)),
+    )

@@ -335,6 +335,12 @@ def create_router(
     ) -> JSONResponse:
         return _to_response(service.retest_change_request(chg_id, payload, meta))
 
+    @router.post("/change-requests/{chg_id}/resume")
+    def resume_change_request(
+        chg_id: str, payload: dict[str, Any], meta: RequestMeta = Depends(_request_meta),
+    ) -> JSONResponse:
+        return _to_response(service.resume_change_request(chg_id, payload or {}, meta))
+
     return router
 
 

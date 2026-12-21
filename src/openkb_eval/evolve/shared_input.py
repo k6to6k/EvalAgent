@@ -63,6 +63,20 @@ class SharedPoint:
     effective_target: EffectiveTarget | None
     comparison_issue: str | None
     evidence_refs: tuple[str, ...]
+    corpus_fingerprint_source: str | None = None
+    #: 上游 qualification.reportable 的显式值；旧 shared 可能没有该字段（None）。
+    reportable: bool | None = None
+    qualification_reason: str | None = None
+    #: 上游 presentation.eligible_by_sample_size 的显式值（样本量出灯资格）。
+    sample_eligible: bool | None = None
+    #: 上游 coverage.complete 的显式值（分项覆盖完整性）。
+    coverage_complete: bool | None = None
+    #: 声明的证据引用中不属于当前 RUN 的编号；保留用于审计，不参与建单证据。
+    invalid_evidence_refs: tuple[str, ...] = ()
+    #: 证据引用全部失效时为不可比原因；部分失效时仅留痕不冒充有效引用。
+    evidence_issue: str | None = None
+    #: 样本计数矛盾（有效数超过总数等）时保留的明确原因。
+    sample_issue: str | None = None
 
     @property
     def dataset_label(self) -> str:
@@ -186,12 +200,15 @@ def _read_point(
     comparison = []
     if not datasets or len(datasets) != len(dataset_codes) or not (track and source and metric_run_id and unit):
         comparison.append("分项范围、轨道、来源、单位或标识缺失")
-    if any(code not in point_versions or (
+    unknown = {"UNVERIFIED", "UNKNOWN", "NULL", "NONE", "N/A"}
+    if any(code not in point_versions or point_versions[code].upper() in unknown or (
         code in stated and point_versions[code] != _text(stated[code])
     ) for code in datasets):
         comparison.append("题库版本缺失、存在歧义或与 run_dataset 不一致")
-    if not all(all(stamp.values()) for stamp in fingerprints.values()):
-        comparison.append("缺语料或题集指纹")
+    if not all(value and value.upper() not in unknown
+               for stamp in fingerprints.values() for value in stamp.values()):
+        origin = _text(lineage.get("corpus_fingerprint_source"))
+        comparison.append("缺语料或题集指纹" + (f"（{origin}）" if origin else ""))
     if len(metric_versions) != 3:
         comparison.append("指标口径版本缺失")
     # A judge's scoring or prompt revision also changes the comparable cohort when supplied.
@@ -204,14 +221,53 @@ def _read_point(
             metric_versions[key] = _json(lineage[key])
     if target_issue:
         comparison.append(target_issue)
+    declared_refs: list[str] = []
+    invalid_shape = False
+    for key in ("evidence_refs", "scoring_evidence_refs"):
+        listed = scope.get(key)
+        if isinstance(listed, list):
+            for ref in listed:
+                if isinstance(ref, str) and ref.strip():
+                    declared_refs.append(ref)
+                elif ref is not None:
+                    invalid_shape = True
+    valid_refs = tuple(dict.fromkeys(ref for ref in declared_refs if ref in known_evidence))
+    invalid_refs = tuple(dict.fromkeys(ref for ref in declared_refs if ref not in known_evidence))
+    evidence_issue = None
+    if invalid_refs or invalid_shape:
+        evidence_issue = (
+            f"证据引用无效或不属于当前 RUN（{len(invalid_refs) + int(invalid_shape)} 条）"
+        )
+        if (declared_refs or invalid_shape) and not valid_refs:
+            evidence_issue = f"证据引用全部失效（{len(invalid_refs) + int(invalid_shape)} 条）"
+            comparison.append(evidence_issue)
     recorded_kind = _text(scope.get("record_kind"))
     source_status = _text(scope.get("status"))
     source_reason = _text(scope.get("reason"))
+    qualification = _object(scope.get("qualification"))
+    reportable = qualification.get("reportable")
+    reportable = reportable if type(reportable) is bool else None
+    qualification_reason = _text(qualification.get("reason"))
+    presentation = _object(scope.get("presentation"))
+    sample_eligible = presentation.get("eligible_by_sample_size")
+    sample_eligible = sample_eligible if type(sample_eligible) is bool else None
+    coverage_obj = _object(scope.get("coverage"))
+    coverage_complete = coverage_obj.get("complete")
+    coverage_complete = coverage_complete if type(coverage_complete) is bool else None
     value = _number(scope.get("value"))
     raw_sample = _object(scope.get("sample"))
     sample = {key: _count(raw_sample.get(key)) for key in (
         "valid_count", "total_count", "excluded_count", "scanned_count",
     )}
+    sample_issue = None
+    if sample["total_count"] is not None and (
+        (sample["valid_count"] is not None and sample["valid_count"] > sample["total_count"])
+        or (
+            sample["valid_count"] is not None and sample["excluded_count"] is not None
+            and sample["valid_count"] + sample["excluded_count"] > sample["total_count"]
+        )
+    ):
+        sample_issue = "样本计数矛盾：有效样本数超过总数或有效数与排除数之和超过总数"
     interval = _object(scope.get("confidence_interval"))
     low, high = _number(interval.get("lower")), _number(interval.get("upper"))
     status, reason = "MEASURABLE", source_reason
@@ -223,6 +279,15 @@ def _read_point(
         status, reason = "UNCERTAIN", source_reason or f"不能用于正式判断（{recorded_kind}/{source_status}）"
     elif diagnostic_origin or (_text(lineage.get("material_origin")) or "").startswith("synthetic"):
         status, reason = "UNCERTAIN", "诊断批或合成材料不参与正式判断"
+    elif coverage_complete is False:
+        status, reason = "NOT_READY", "分项覆盖不完整，不能用于正式判断"
+    elif reportable is False:
+        detail = f"：{qualification_reason}" if qualification_reason else ""
+        status, reason = "UNCERTAIN", f"上游标注不可报告{detail}"
+    elif sample_eligible is False:
+        status, reason = "UNCERTAIN", "样本量不满足上游出灯资格"
+    elif sample_issue:
+        status, reason = "NOT_READY", sample_issue
     elif row["level"] == "T0" and (
         row["llm_call_count"] != 0 or row["judge_calls"] != 0
         or lineage.get("judge_calls", 0) != 0 or lineage.get("judge_participation") is True
@@ -236,18 +301,26 @@ def _read_point(
     elif (value is None or sample["valid_count"] is None or low is None or high is None or low > high
           or (unit in ("ratio", "auc") and not (0 <= value <= 1 and 0 <= low <= high <= 1))):
         status, reason = "NOT_READY", "点估计、有效样本量或置信区间无效"
-    refs = tuple(dict.fromkeys(
-        ref for key in ("evidence_refs", "scoring_evidence_refs")
-        for ref in (scope[key] if isinstance(scope.get(key), list) else [])
-        if isinstance(ref, str) and ref in known_evidence
-    ))
     return SharedPoint(
         row["run_code"], task_id, diagnostic_id, diagnostic_origin, started,
         _timestamp(row["computed_at"]), row["metric_code"], metric_run_id,
         scope_key, datasets, point_versions, track, source, unit, recorded_kind, source_status,
         source_reason, status, reason, value, sample, (low, high), metric_versions, fingerprints,
-        target, "；".join(comparison) or None, refs,
+        target, "；".join(comparison) or None, valid_refs,
+        _text(lineage.get("corpus_fingerprint_source")),
+        reportable, qualification_reason, sample_eligible, coverage_complete,
+        invalid_refs, evidence_issue, sample_issue,
     )
+
+
+def _point_fingerprints(point: SharedPoint) -> dict[str, Any]:
+    """Preserve each dataset in a combined scope. Never pick a representative."""
+    if not point.fingerprints or not all(all(v.values()) for v in point.fingerprints.values()):
+        return {}
+    if len(point.fingerprints) == 1:
+        return dict(next(iter(point.fingerprints.values())))
+    return {kind: {code: stamp[kind] for code, stamp in point.fingerprints.items()}
+            for kind in ("corpus", "dataset")}
 
 
 def _series(anchor: SharedPoint, history: list[SharedPoint], window: int, target_id: str) -> MetricSample:
@@ -289,8 +362,28 @@ def _series(anchor: SharedPoint, history: list[SharedPoint], window: int, target
         point_ci_uppers=tuple(p.ci[1] if p.ci[0] is None or p.ci[1] is None or p.ci[0] <= p.ci[1]
                               else None for p in selected),
         point_comparison_issues=tuple(p.comparison_issue for p in selected),
+        point_fingerprints=tuple(_point_fingerprints(p) for p in selected),
         point_comparison_keys=tuple(p.comparison_key for p in selected),
         point_evidence_refs=tuple(p.evidence_refs for p in selected),
+        point_targets=tuple(
+            {
+                "value": p.effective_target.value,
+                "relation": p.effective_target.relation,
+                "tolerance_pp": p.effective_target.tolerance_pp,
+                "source": p.effective_target.source,
+                "effective_from": p.effective_target.effective_from,
+                "effective_to": p.effective_target.effective_to,
+            } if p.effective_target is not None else None
+            for p in selected
+        ),
+        point_record_kinds=tuple(p.record_kind for p in selected),
+        point_source_statuses=tuple(p.source_status for p in selected),
+        point_reportable=tuple(p.reportable for p in selected),
+        point_qualification_reasons=tuple(p.qualification_reason for p in selected),
+        point_sample_eligible=tuple(p.sample_eligible for p in selected),
+        point_coverage_complete=tuple(p.coverage_complete for p in selected),
+        point_invalid_evidence_refs=tuple(p.invalid_evidence_refs for p in selected),
+        point_evidence_issues=tuple(p.evidence_issue for p in selected),
         evidence_refs=tuple(dict.fromkeys(ref for p in selected for ref in p.evidence_refs)), is_mock=False,
     )
 

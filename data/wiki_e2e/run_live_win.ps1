@@ -1,4 +1,4 @@
-# 【已脱敏】原件含明文令牌（探针 / 指标两个服务令牌），发布副本已改为占位符。
+﻿# 【已脱敏】原件含明文令牌（探针 / 指标两个服务令牌），发布副本已改为占位符。
 # 【已脱敏】运行前请先设置 $env:OPENKB_EVALAGENT_PROBE_TOKEN 与 $env:OPENKB_EVALAGENT_METRIC_TOKEN。
 # 【已脱敏】除上述令牌外，脚本逻辑与原件逐字一致。
 # wiki_zh 五阶段真实联调（Windows 版）：真实模型 + 真实 Probe + 真实 Dataset + 真实 Metric
@@ -55,12 +55,26 @@ $Ver | ForEach-Object { Write-Output $_ }
 
 # --- 2. 环境变量（与原脚本一一对应） -----------------------------------------
 $env:PYTHONIOENCODING = 'utf-8'
-$env:PYTHONPATH = 'src'
-if (-not $env:OPENKB_EVALAGENT_PROBE_TOKEN) {
-    $env:OPENKB_EVALAGENT_PROBE_TOKEN = '<请填写：探针服务令牌>'
+$env:PYTHONPATH = Join-Path $Root 'src'
+# 仅补齐尚未设置的环境变量；真实值从当前环境或 .env 读取，不再写入非空占位符
+# （占位符会因 env_loader 的 override=False 压过 .env 中的真实令牌）。
+$envFile = Join-Path $Root '.env'
+if (Test-Path $envFile) {
+    foreach ($line in Get-Content -LiteralPath $envFile -Encoding UTF8) {
+        if ($line -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$') {
+            $name = $Matches[1]
+            $value = $Matches[2].Trim().Trim('"').Trim("'")
+            if (-not [Environment]::GetEnvironmentVariable($name) -and $value) {
+                [Environment]::SetEnvironmentVariable($name, $value, 'Process')
+            }
+        }
+    }
 }
-if (-not $env:OPENKB_EVALAGENT_METRIC_TOKEN) {
-    $env:OPENKB_EVALAGENT_METRIC_TOKEN = '<请填写：指标服务令牌>'
+foreach ($name in @('OPENKB_EVALAGENT_PROBE_TOKEN', 'OPENKB_EVALAGENT_METRIC_TOKEN')) {
+    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+        Write-Error "缺少 $name。请在 .env 或环境变量中配置真实令牌；脚本不会用占位符冒充凭据。"
+        exit 92
+    }
 }
 
 # --- 3. 输出目录自举（原 run_live.sh 缺少这一步，是阻断点 #3） ----------------
@@ -78,7 +92,13 @@ foreach ($d in @('results', 'results\evidence\wiki', 'results\logs')) {
 #   等价副本：03_运行与演示/演示数据/QA-D3.cases.jsonl（逐字节相同，同 sha256）
 $Questions = 'data/replay/adapter-20261208/eval/datasets/QA-D3/cases.jsonl'
 if (-not (Test-Path $Questions)) {
-    Write-Error "找不到题库文件：$Questions（请确认在 02_code/agent 目录下执行本脚本）"
+    Write-Error "找不到回放题库：$Questions。请按安装说明从 B 资产补齐 data/replay 回放数据。"
+    exit 91
+}
+$ExpectedQuestionsSha256 = '9f255200622a7c2b3e0727e578008a5e28cafcdd88ebc16508012e53743c7fee'
+$ActualQuestionsSha256 = (Get-FileHash -LiteralPath $Questions -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($ActualQuestionsSha256 -ne $ExpectedQuestionsSha256) {
+    Write-Error "回放题库摘要不符：$Questions 必须为 RUN-20261215 绑定的 9f2552… 版本，不能用其他 QA-D3 文件改名顶替。"
     exit 91
 }
 $ResultJson = "results/$RunId.json"

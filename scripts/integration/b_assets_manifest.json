@@ -1,0 +1,104 @@
+[
+  {
+    "source": "kb/wiki_zh/chunks.jsonl",
+    "target": "kb/wiki_zh/chunks.jsonl",
+    "size": 9653462,
+    "sha256": "f0c19669712585f7a5798d7a264d8e961e7189e8dd88a78bf7bd3317911cd376"
+  },
+  {
+    "source": "kb/wiki_zh/docs.jsonl",
+    "target": "kb/wiki_zh/docs.jsonl",
+    "size": 7234305,
+    "sha256": "940d7bb617e1acecf02bee262b155d859fd87e7cce76559c4a1d1c960be7b302"
+  },
+  {
+    "source": "kb/wiki_zh/meta.json",
+    "target": "kb/wiki_zh/meta.json",
+    "size": 2007,
+    "sha256": "8ab03b06512c56170f6e2a8a1965056a5d0fe8dd1fcb92bed0e9f715eb9b9854"
+  },
+  {
+    "source": "kb/wiki_zh/qa.jsonl",
+    "target": "kb/wiki_zh/qa.jsonl",
+    "size": 60880,
+    "sha256": "b93ddff9b82511bf170d2552be669fcdd8d98113d2e9bfe3946522e70c40b749"
+  },
+  {
+    "source": "kb/wiki_zh/vectors.npy",
+    "target": "kb/wiki_zh/vectors.npy",
+    "size": 36464768,
+    "sha256": "a063dce60d6d6e3251a3f91e438cd4c052e1c7961a1de036018c17721716074a"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/.gitattributes",
+    "target": "models/bge-base-zh-v1.5/.gitattributes",
+    "size": 1519,
+    "sha256": "11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/1_Pooling/config.json",
+    "target": "models/bge-base-zh-v1.5/1_Pooling/config.json",
+    "size": 190,
+    "sha256": "c9bef85e8bbf4b2eab4941b3fb62bd33f88686748b478f2e264d256472d9643b"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/config.json",
+    "target": "models/bge-base-zh-v1.5/config.json",
+    "size": 998,
+    "sha256": "6675c035d945dffc89f77a04a254b87cc193a9185a098bb505fe4963b6ddbac1"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/config_sentence_transformers.json",
+    "target": "models/bge-base-zh-v1.5/config_sentence_transformers.json",
+    "size": 124,
+    "sha256": "940d5f50db195fa6e5e6a4f122c095f77880de259d74b14a65779ed48bdd7c56"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/modules.json",
+    "target": "models/bge-base-zh-v1.5/modules.json",
+    "size": 349,
+    "sha256": "84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/pytorch_model.bin",
+    "target": "models/bge-base-zh-v1.5/pytorch_model.bin",
+    "size": 409138989,
+    "sha256": "731cf5d88ed555a21ff2f2d9fa4db43b10489173ddd9178db3eecfd7a2bae044"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/README.md",
+    "target": "models/bge-base-zh-v1.5/README.md",
+    "size": 27758,
+    "sha256": "7f8d638125f442bc2409edf5958dbce3086d91133e79831eff760c6ea2398740"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/sentence_bert_config.json",
+    "target": "models/bge-base-zh-v1.5/sentence_bert_config.json",
+    "size": 52,
+    "sha256": "84e39fda68ccbff05bfa723ae9c0e70e23e2ec373b76e0f8c6e71af72a693cbf"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/special_tokens_map.json",
+    "target": "models/bge-base-zh-v1.5/special_tokens_map.json",
+    "size": 125,
+    "sha256": "b6d346be366a7d1d48332dbc9fdf3bf8960b5d879522b7799ddba59e76237ee3"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/tokenizer.json",
+    "target": "models/bge-base-zh-v1.5/tokenizer.json",
+    "size": 439124,
+    "sha256": "7dfbf1966ebf99d471c3796e9b457329d2b2182b817e144f1e904b957745c839"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/tokenizer_config.json",
+    "target": "models/bge-base-zh-v1.5/tokenizer_config.json",
+    "size": 366,
+    "sha256": "9261e7d79b44c8195c1cada2b453e55b00aeb81e907a6664974b4d7776172ab3"
+  },
+  {
+    "source": "models/bge-base-zh-v1.5/vocab.txt",
+    "target": "models/bge-base-zh-v1.5/vocab.txt",
+    "size": 109540,
+    "sha256": "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c"
+  }
+]

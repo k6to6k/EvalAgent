@@ -86,6 +86,9 @@ def _tail(sample: MetricSample, periods: int) -> MetricSample:
         "periods", "values", "sample_sizes", "point_dataset_versions", "point_metric_versions",
         "result_statuses", "batch_ids", "status_reasons", "point_computed_ats", "point_ci_lowers",
         "point_ci_uppers", "point_comparison_issues", "point_comparison_keys", "point_evidence_refs",
+        "point_fingerprints", "point_targets", "point_record_kinds", "point_source_statuses",
+        "point_reportable", "point_qualification_reasons", "point_sample_eligible",
+        "point_coverage_complete", "point_invalid_evidence_refs", "point_evidence_issues",
     )
     selected = {column: getattr(sample, column)[-periods:] for column in columns}
     if sample.point_evidence_refs:
@@ -193,6 +196,57 @@ class PerceptionStage:
         )}
         issues.sort(key=lambda issue: metric_order.get(issue["metric_id"], len(metric_order)))
         detail: dict[str, Any] = {"metric_issues": issues}
+        scoped = [s for s in self.data.metric_samples if s.scope_key is not None]
+        unassessed_scopes: list[dict[str, Any]] = []
+        if scoped:
+            detail["rules_review_pending"] = self.ruleset.review_pending
+            unassessed_scopes = [{
+                "metric_id": s.metric_id, "scope_key": s.scope_key,
+            } for s in scoped
+                if not any(r.metric_id == s.metric_id and r.scope_key == s.scope_key
+                           for r in results)]
+            detail["unassessed_scopes"] = unassessed_scopes
+            detail["rule_coverage"] = [{
+                "metric_id": s.metric_id, "scope_key": s.scope_key,
+                "periods_available": len(s.periods),
+                "latest_valid_count": s.sample_sizes[-1] if s.sample_sizes else None,
+                "latest_value": s.values[-1] if s.values else None,
+                "latest_ci": [
+                    s.point_ci_lowers[-1] if s.point_ci_lowers else None,
+                    s.point_ci_uppers[-1] if s.point_ci_uppers else None,
+                ],
+                "latest_target": s.point_targets[-1] if s.point_targets else None,
+                "latest_fingerprint": s.point_fingerprints[-1] if s.point_fingerprints else None,
+                "latest_record_kind": s.point_record_kinds[-1] if s.point_record_kinds else None,
+                "latest_source_status": s.point_source_statuses[-1] if s.point_source_statuses else None,
+                "latest_reportable": s.point_reportable[-1] if s.point_reportable else None,
+                "latest_qualification_reason": (
+                    s.point_qualification_reasons[-1] if s.point_qualification_reasons else None
+                ),
+                "latest_sample_eligible": (
+                    s.point_sample_eligible[-1] if s.point_sample_eligible else None
+                ),
+                "latest_coverage_complete": (
+                    s.point_coverage_complete[-1] if s.point_coverage_complete else None
+                ),
+                "latest_invalid_evidence_refs": (
+                    list(s.point_invalid_evidence_refs[-1]) if s.point_invalid_evidence_refs else []
+                ),
+                "latest_evidence_issue": (
+                    s.point_evidence_issues[-1] if s.point_evidence_issues else None
+                ),
+                "comparison_issues": [i for i in s.point_comparison_issues if i],
+                "active_rules": [{
+                    "rule": rule.ref(), "periods_required": rule.window_periods,
+                    "min_sample_size": rule.preconditions.min_sample_size,
+                    "threshold_type": rule.threshold_type.value,
+                    "require_formal": rule.preconditions.require_formal,
+                    "require_reportable": rule.preconditions.require_reportable,
+                    "require_ci_confirmation": rule.preconditions.require_ci_confirmation,
+                } for rule in self.ruleset.active_for(s.metric_id)],
+                "evaluated": any(r.metric_id == s.metric_id and r.scope_key == s.scope_key
+                                 for r in results),
+            } for s in scoped]
         matching_issues = [issue for issue in issues if issue["status"] == outcome.value]
         if matching_issues:
             first = matching_issues[0]
@@ -284,9 +338,20 @@ class PerceptionStage:
                                        for v in s.point_computed_ats],
                 "point_ci_lowers": list(s.point_ci_lowers),
                 "point_ci_uppers": list(s.point_ci_uppers),
+                "point_targets": list(s.point_targets),
+                "point_fingerprints": list(s.point_fingerprints),
+                "point_record_kinds": list(s.point_record_kinds),
+                "point_source_statuses": list(s.point_source_statuses),
+                "point_reportable": list(s.point_reportable),
+                "point_qualification_reasons": list(s.point_qualification_reasons),
+                "point_sample_eligible": list(s.point_sample_eligible),
+                "point_coverage_complete": list(s.point_coverage_complete),
+                "point_invalid_evidence_refs": [list(v) for v in s.point_invalid_evidence_refs],
+                "point_evidence_issues": list(s.point_evidence_issues),
             } for s in self.data.metric_samples],
             "unassessed_metric_ids": [s.metric_id for s in self.data.metric_samples
                                       if not any(r.metric_id == s.metric_id for r in results)],
+            "unassessed_scopes": unassessed_scopes,
             # 保留每条未参与规则判定的序列及原因；单个阶段状态无法表达混合指标结果。
             "metric_issues": issues,
             "perception": result.model_dump(mode="json"),
@@ -497,8 +562,11 @@ class PerceptionStage:
                     ))
 
         if not rule_results:
-            # 所有指标均不可判定时保留首个具体原因；无适用规则也按同一方式留痕。
+            # 共享库常包含规则覆盖范围外的辅助指标。优先报告有规则分项的阻断原因。
             first = metric_issues[0]
+            if all(s.scope_key is not None for s in eligible_samples):
+                first = next((issue for issue in metric_issues
+                              if issue.get("error_kind") != "NO_APPLICABLE_RULE"), first)
             return self._finish(ctx, PerceptionOutcome(first["status"]), first["reason"],
                                 metric_issues=metric_issues)
 
@@ -508,13 +576,27 @@ class PerceptionStage:
                 outcome = PerceptionOutcome.INSUFFICIENT_SAMPLE
             elif "INSUFFICIENT_BASELINE" in statuses:
                 outcome = PerceptionOutcome.INSUFFICIENT_SAMPLE
-            elif metric_issues:
-                outcome = PerceptionOutcome(metric_issues[0]["status"])
+            elif "RESULT_NOT_READY" in statuses:
+                outcome = PerceptionOutcome.RESULT_NOT_READY
             else:
-                outcome = PerceptionOutcome.NO_INCIDENT
+                # 已成功求值的规则若只是未命中，无适用规则的辅助指标只保留在
+                # metric_issues，不能把正常结论升级为 RULE_CONFIG_ERROR。
+                # 仅有适用规则的资格/可比性/未就绪问题才阻断本轮。
+                blocking_issues = [
+                    issue for issue in metric_issues
+                    if issue.get("error_kind") != "NO_APPLICABLE_RULE"
+                    and self.ruleset.active_for(issue.get("metric_id", ""))
+                ]
+                outcome = (PerceptionOutcome(blocking_issues[0]["status"])
+                           if blocking_issues else PerceptionOutcome.NO_INCIDENT)
             terminal = AgentRunTerminalState.NO_INCIDENT if outcome is PerceptionOutcome.NO_INCIDENT else AgentRunTerminalState.ABORTED
             reasons = [r.reason for r in rule_results]
-            reasons.extend(issue["reason"] for issue in metric_issues)
+            reasons.extend(
+                issue["reason"] for issue in metric_issues
+                if outcome is not PerceptionOutcome.NO_INCIDENT
+                or (issue.get("error_kind") != "NO_APPLICABLE_RULE"
+                    and self.ruleset.active_for(issue.get("metric_id", "")))
+            )
             message = "；".join(reasons)
             return self._finish(ctx, outcome, message, rule_results,
                                 metric_issues=metric_issues, terminal_state=terminal)

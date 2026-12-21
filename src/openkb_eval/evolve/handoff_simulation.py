@@ -128,7 +128,7 @@ class HandoffEvolutionRuntime:
         self.payload_dir = payload_dir
         initialize_v12(connection, ddl, writer_wait_ms=writer_wait_ms)
         self.proposal_store = FormalProposalStore(
-            connection, required_signatures=required_signatures,
+            connection, required_signatures=required_signatures, payload_root=payload_dir,
         )
 
     def run(

@@ -55,53 +55,63 @@ def _roster():
 def test_explicit_two_signatures_forces_co_sign(tmp_path: Path) -> None:
     """显式 ``required_signatures=2`` 时，即使中风险也需两人会签。"""
     store, ref = _queued_proposal(tmp_path)
-    roster = _roster()
-    service = ProposalLifecycleService(
-        store, approval_role=roster.role_of, required_signatures=2
-    )
-    first = service.record_approval(
-        ref, actor_id="reviewer_a", decision=ApprovalDecision.APPROVE
-    )
-    assert first.record.status is ProposalStatus.PENDING
-
-    second = service.record_approval(
-        ref, actor_id="reviewer_b", decision=ApprovalDecision.APPROVE
-    )
-    assert second.record.status is ProposalStatus.APPROVED
+    try:
+        roster = _roster()
+        service = ProposalLifecycleService(
+            store, approval_role=roster.role_of, required_signatures=2
+        )
+        first = service.record_approval(
+            ref, actor_id="reviewer_a", decision=ApprovalDecision.APPROVE
+        )
+        assert first.record.status is ProposalStatus.PENDING
+        second = service.record_approval(
+            ref, actor_id="reviewer_b", decision=ApprovalDecision.APPROVE
+        )
+        assert second.record.status is ProposalStatus.APPROVED
+    finally:
+        store.close()
 
 
 def test_same_role_cannot_co_sign(tmp_path: Path) -> None:
     store, ref = _queued_proposal(tmp_path)
-    # 两个审批人同角色，构造当人名单时已应被拒绝；这里直接测服务层的角色冲突。
-    roster = _roster()
-    service = ProposalLifecycleService(
-        store, approval_role=roster.role_of, required_signatures=2
-    )
-    service.record_approval(ref, actor_id="reviewer_a", decision=ApprovalDecision.APPROVE)
-
-    class SameRole:
-        def __call__(self, actor_id: str, _submission=None) -> str | None:
-            return "quality" if actor_id == "reviewer_b" else roster.role_of(actor_id)
-
-    conflicting = ProposalLifecycleService(
-        store, approval_role=SameRole(), required_signatures=2
-    )
-    with pytest.raises(ProposalLifecycleError) as exc:
-        conflicting.record_approval(
-            ref, actor_id="reviewer_b", decision=ApprovalDecision.APPROVE
+    try:
+        roster = _roster()
+        service = ProposalLifecycleService(
+            store, approval_role=roster.role_of, required_signatures=2
         )
-    assert exc.value.error_code == "APPROVAL_ROLE_CONFLICT"
+        service.record_approval(ref, actor_id="reviewer_a", decision=ApprovalDecision.APPROVE)
+
+        class SameRole:
+            def __call__(self, actor_id: str, _submission=None) -> str | None:
+                return "quality" if actor_id == "reviewer_b" else roster.role_of(actor_id)
+
+        conflicting = ProposalLifecycleService(
+            store, approval_role=SameRole(), required_signatures=2
+        )
+        with pytest.raises(ProposalLifecycleError) as exc:
+            conflicting.record_approval(
+                ref, actor_id="reviewer_b", decision=ApprovalDecision.APPROVE
+            )
+        assert exc.value.error_code == "APPROVAL_ROLE_CONFLICT"
+    finally:
+        store.close()
 
 
 def test_outsider_cannot_approve(tmp_path: Path) -> None:
     store, ref = _queued_proposal(tmp_path)
-    service = ProposalLifecycleService(store, approval_role=_roster().role_of)
-    with pytest.raises(ProposalLifecycleError) as exc:
-        service.record_approval(ref, actor_id="intruder", decision=ApprovalDecision.APPROVE)
-    assert exc.value.error_code == "APPROVAL_FORBIDDEN"
+    try:
+        service = ProposalLifecycleService(store, approval_role=_roster().role_of)
+        with pytest.raises(ProposalLifecycleError) as exc:
+            service.record_approval(ref, actor_id="intruder", decision=ApprovalDecision.APPROVE)
+        assert exc.value.error_code == "APPROVAL_FORBIDDEN"
+    finally:
+        store.close()
 
 
 def test_invalid_required_signatures_rejected(tmp_path: Path) -> None:
     store, _ = _queued_proposal(tmp_path)
-    with pytest.raises(ProposalLifecycleError):
-        ProposalLifecycleService(store, required_signatures=0)
+    try:
+        with pytest.raises(ProposalLifecycleError):
+            ProposalLifecycleService(store, required_signatures=0)
+    finally:
+        store.close()

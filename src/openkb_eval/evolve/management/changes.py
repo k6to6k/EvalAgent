@@ -67,9 +67,11 @@ def _item(row: sqlite3.Row) -> dict[str, Any]:
 
 
 class ChangeRequests:
-    def __init__(self, db: sqlite3.Connection, roster: ApprovalRoster | None) -> None:
+    def __init__(self, db: sqlite3.Connection, roster: ApprovalRoster | None,
+                 *, payload_root: str | Path | None = None) -> None:
         self.db = db
         self.roster = roster
+        self.payload_root = payload_root
         if roster is not None:
             roster.validate()
 
@@ -81,7 +83,7 @@ class ChangeRequests:
             "SELECT count(*) FROM sqlite_master WHERE type='table' "
             "AND name IN ('handoff_proposal_queue','handoff_proposal_draft')"
         ).fetchone()[0]
-        return FormalProposalStore(self.db) if has_tables == 2 else None
+        return FormalProposalStore(self.db, payload_root=self.payload_root) if has_tables == 2 else None
 
     def proposal(self, code: str) -> ProposalRecord | None:
         store = self.proposal_store()
@@ -147,8 +149,18 @@ class ChangeRequests:
         retest_state = "UNAVAILABLE"
         try:
             verification = self._verification(store, submit_retest)
+            current = store.get(code)
+            successful = next((
+                event for event in reversed(current.later_events)
+                if event.event_type == "ROLLBACK" and event.detail
+                and event.detail.get("rollback_status") == "SUCCEEDED"
+            ), None) if current is not None else None
+            if successful is None:
+                raise ProposalLifecycleError(
+                    "ROLLBACK_RECEIPT_REQUIRED", "缺少成功撤销回执，无法登记自动复测",
+                )
             result = verification.request_rollback_retest(
-                code, actor_id=actor, rollback_ref=history[-1].event_ref if history else "",
+                code, actor_id=actor, rollback_ref=successful.event_ref,
                 window=window or timedelta(days=1), reason=reason,
             )
             retest_state = "REQUESTED" if result.task_id else "PENDING"
@@ -319,7 +331,7 @@ class ChangeRequests:
             has_store = self.db.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='handoff_proposal_queue'"
             ).fetchone()
-            store = FormalProposalStore(self.db) if has_store else None
+            store = FormalProposalStore(self.db, payload_root=self.payload_root) if has_store else None
             record = store.get(code) if store is not None else None
             if store is None or record is None:
                 raise ApiError(2021, '缺少可核验的提案生命周期，不能审批')
