@@ -48,9 +48,11 @@ from openkb_eval.evolve import context as evolve_context  # noqa: E402
 from openkb_eval.evolve import proposal_lifecycle, proposal_store, proposal_verification  # noqa: E402
 from openkb_eval.evolve.approval_guard import ApprovalRoster  # noqa: E402
 from openkb_eval.evolve.management.common import ApiError, RequestMeta  # noqa: E402
+from openkb_eval.evolve.management.service import ManagementService  # noqa: E402
 from openkb_eval.evolve.proposal_lifecycle import (  # noqa: E402
     ApprovalDecision,
     ImplementationReceipt,
+    ProposalLifecycleError,
     ProposalLifecycleService,
     RollbackReceipt,
 )
@@ -169,9 +171,25 @@ class _Harness:
         self.root = root
         self.clock = clock
         self.base = clock["now"]
+        def _execute_rollback(request):
+            return RollbackReceipt(
+                implementation_event_ref=request.implementation_event_ref,
+                authorization_ref=request.authorization_ref,
+                receipt_ref="ROLLBACK-ALIGN", executor_id=request.executor_id,
+                target_id=request.target_id, target_component=request.target_component,
+                is_mock=request.is_mock, status="SUCCEEDED",
+                before_version=request.before_version,
+                after_version=request.restore_version,
+                executed_at=clock["now"], request_id=request.request_id,
+            )
+
         self.service = FormalManagementService(
             root / "formal.sqlite", roster=ROSTER,
-            router=SimpleNamespace(lookup_implementation=lambda *_a, **_k: None),
+            router=SimpleNamespace(
+                lookup_implementation=lambda *_a, **_k: None,
+                lookup_rollback=lambda *_a, **_k: None,
+                execute_rollback=_execute_rollback,
+            ),
             evidence_dir=root / "evidence",
         )
         self.store = self.service._formal_store
@@ -278,11 +296,22 @@ class _Harness:
         return int(row[0])
 
     def approve_and_apply(self) -> None:
+        """Sign the retrieval-config proposal with two distinct roles, then apply.
+
+        D-1 (`risk-policy-v3`) classifies every retrieval_config proposal as
+        HIGH, so one signature must never make it executable.
+        """
         self.clock["now"] = self.base
-        self.lifecycle.record_approval(
+        first = self.lifecycle.record_approval(
             self.ref, actor_id="reviewer_a", decision=ApprovalDecision.APPROVE,
         )
         self.conn.commit()
+        assert first.record.status is ProposalStatus.PENDING
+        second = self.lifecycle.record_approval(
+            self.ref, actor_id="reviewer_b", decision=ApprovalDecision.APPROVE,
+        )
+        self.conn.commit()
+        assert second.record.status is ProposalStatus.APPROVED
         self.lifecycle.register_implementation_request(
             self.ref, actor_id="executor", request_id="impl-align",
         )
@@ -324,8 +353,8 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         harness.close()
 
 
-def _confirm_gain(h: _Harness) -> tuple[VerificationCycle, VerificationCycle]:
-    """Drive the real formal lifecycle to a two-cycle CONFIRMED gain archive."""
+def _drive_two_cycles(h: _Harness) -> tuple[VerificationCycle, VerificationCycle]:
+    """Drive the real formal lifecycle through two comparable observation cycles."""
     h.approve_and_apply()
     h.freeze_plan()
     cycles = (
@@ -348,6 +377,12 @@ def _confirm_gain(h: _Harness) -> tuple[VerificationCycle, VerificationCycle]:
         )
         h.conn.commit()
         assert (observed.event.detail or {}).get("issues") == []
+    return cycles
+
+
+def _confirm_gain(h: _Harness) -> tuple[VerificationCycle, VerificationCycle]:
+    """Drive the real formal lifecycle to a two-cycle CONFIRMED gain archive."""
+    cycles = _drive_two_cycles(h)
     h.clock["now"] = cycles[-1].ends_at + timedelta(seconds=1)
     decided = h.verification.record_verdict(
         h.ref, actor_id="reviewer_a", verdict=ProposalStatus.CONFIRMED,
@@ -356,6 +391,24 @@ def _confirm_gain(h: _Harness) -> tuple[VerificationCycle, VerificationCycle]:
     h.conn.commit()
     assert decided.event.resulting_status == ProposalStatus.CONFIRMED.value
     assert h.conn.execute("SELECT COUNT(*) FROM evolution_archive").fetchone()[0] == 1
+    return cycles
+
+
+def _falsify_gain(h: _Harness) -> tuple[VerificationCycle, VerificationCycle]:
+    """Drive the real formal lifecycle to a two-cycle EXPIRED/falsified archive."""
+    cycles = _drive_two_cycles(h)
+    h.clock["now"] = cycles[-1].ends_at + timedelta(seconds=1)
+    decided = h.verification.record_verdict(
+        h.ref, actor_id="reviewer_a", verdict=ProposalStatus.EXPIRED,
+        reason="two comparable observation cycles did not meet the gain target",
+    )
+    h.conn.commit()
+    assert decided.event.resulting_status == ProposalStatus.EXPIRED.value
+    row = h.conn.execute(
+        "SELECT verdict, closed_at FROM evolution_archive WHERE proposal_id = "
+        "(SELECT id FROM change_request WHERE chg_code = ?)", (h.ref,),
+    ).fetchone()
+    assert row is not None and row["verdict"] == "falsified"
     return cycles
 
 
@@ -419,6 +472,94 @@ def test_ack_rejects_pending_proposal_without_any_real_retest(tmp_path, monkeypa
         ).fetchone()
         assert tuple(row) == ("analyzing", None, None)
         assert h.conn.execute("SELECT COUNT(*) FROM evolution_archive").fetchone()[0] == 0
+
+
+def test_partial_retrieval_signature_cannot_apply_archive_or_close(tmp_path, monkeypatch):
+    """D-1 boundary: retrieval_config is HIGH; one signature changes nothing."""
+    with _harness(tmp_path, monkeypatch) as h:
+        h.clock["now"] = h.base
+        first = h.lifecycle.record_approval(
+            h.ref, actor_id="reviewer_a", decision=ApprovalDecision.APPROVE,
+        )
+        h.conn.commit()
+        assert first.record.status is ProposalStatus.PENDING
+        row = h.conn.execute(
+            "SELECT status, current_approvals, required_approvals "
+            "FROM change_request WHERE chg_code = ?",
+            (h.ref,),
+        ).fetchone()
+        assert tuple(row) == ("partially_approved", 1, 2)
+        assert h.conn.execute(
+            "SELECT COUNT(*) FROM handoff_proposal_event_detail d "
+            "JOIN proposal_lifecycle_event e ON e.id = d.event_id "
+            "WHERE e.event_type = 'IMPLEMENTATION'",
+        ).fetchone()[0] == 0
+
+        # One signature is not an approved order: the executor cannot register
+        # implementation, and no target/retest/archive can be produced.
+        with pytest.raises(ProposalLifecycleError) as caught:
+            h.lifecycle.register_implementation_request(
+                h.ref, actor_id="executor", request_id="impl-after-one-signature",
+            )
+        assert caught.value.error_code == "PROPOSAL_STATE_CONFLICT"
+        with pytest.raises(ApiError) as close_caught:
+            h.service.ack_event(EVENT_CODE, {"action": "close"}, _meta())
+        assert close_caught.value.code == 2041 and close_caught.value.http_status == 409
+        assert "partially_approved" in close_caught.value.message
+        assert h.conn.execute("SELECT COUNT(*) FROM evolution_archive").fetchone()[0] == 0
+        if h.service._table_exists("rollback_recovery_archive"):
+            assert h.conn.execute(
+                "SELECT COUNT(*) FROM rollback_recovery_archive"
+            ).fetchone()[0] == 0
+        event_row = h.conn.execute(
+            "SELECT status, closed_at, verification_run_id FROM event WHERE id = ?",
+            (h.event_id,),
+        ).fetchone()
+        assert tuple(event_row) == ("analyzing", None, None)
+
+        # Only the distinct second role makes the order executable.
+        second = h.lifecycle.record_approval(
+            h.ref, actor_id="reviewer_b", decision=ApprovalDecision.APPROVE,
+        )
+        h.conn.commit()
+        assert second.record.status is ProposalStatus.APPROVED
+        row = h.conn.execute(
+            "SELECT status, current_approvals, required_approvals "
+            "FROM change_request WHERE chg_code = ?",
+            (h.ref,),
+        ).fetchone()
+        assert tuple(row) == ("approved", 2, 2)
+
+
+def test_bare_management_service_cannot_bypass_formal_closeout_gate(tmp_path, monkeypatch):
+    """A bare legacy service must not bypass the strict gate on a formal DB."""
+    with _harness(tmp_path, monkeypatch) as h:
+        _confirm_gain(h)
+        retest_run_id = int(h.conn.execute(
+            "SELECT id FROM run WHERE run_code = ?", ("RETEST-GAIN-cycle-2",),
+        ).fetchone()[0])
+        # These are exactly the facts the legacy closeout path used to accept
+        # (CONFIRMED change + evolution_archive + completed non-original RUN).
+        h.conn.execute(
+            "UPDATE event SET verification_run_id = ? WHERE id = ?",
+            (retest_run_id, h.event_id),
+        )
+        h.conn.commit()
+
+        bare = ManagementService(h.service.database)
+        try:
+            with pytest.raises(ApiError) as caught:
+                bare.ack_event(EVENT_CODE, {"action": "close"}, _meta())
+            assert caught.value.code == 2041 and caught.value.http_status == 409
+            assert "FormalProposalStore" in caught.value.message
+            assert "旧兼容路径" in caught.value.message
+            row = bare.connection.execute(
+                "SELECT status, verification_run_id, closed_at FROM event WHERE id = ?",
+                (h.event_id,),
+            ).fetchone()
+            assert tuple(row) == ("analyzing", retest_run_id, None)
+        finally:
+            bare.close()
 
 
 def test_ack_rejects_rollback_recovery_only_and_archive_shows_it_separately(tmp_path, monkeypatch):
@@ -595,3 +736,89 @@ def test_same_db_formal_reopen_is_committed_and_visible_to_another_connection(tm
         finally:
             other.close()
         assert tuple(row) == ("analyzing", None, None)
+
+
+def test_formal_revoke_reopens_closed_event_and_marks_gain_rolled_back(
+    tmp_path, monkeypatch,
+):
+    """A real formal revoke must undo the closeout state and active-gain label."""
+    meta = RequestMeta(user="reviewer_a", role="operator")
+    with _harness(tmp_path, monkeypatch) as h:
+        _confirm_gain(h)
+        h.service.ack_event(EVENT_CODE, {"action": "close"}, _meta())
+        closed = h.conn.execute(
+            "SELECT status, closed_at, verification_run_id FROM event WHERE id = ?",
+            (h.event_id,),
+        ).fetchone()
+        assert closed["status"] == "closed" and closed["closed_at"] is not None
+        assert closed["verification_run_id"] is not None
+
+        revoked = h.service.revoke_change_request(
+            h.ref, {"reason": "post-closeout rollback"}, meta,
+        ).body["data"]
+        assert revoked["status"] == "SUCCEEDED"
+        assert revoked["retest_state"] == "NOT_CONFIGURED"
+        reopened = h.conn.execute(
+            "SELECT status, closed_at, verification_run_id FROM event WHERE id = ?",
+            (h.event_id,),
+        ).fetchone()
+        assert tuple(reopened) == ("analyzing", None, None)
+
+        archive = h.service.evolution_archive({}, meta).body["data"]
+        assert archive["items"][0]["verdict_code"] == "gain_confirmed"
+        assert archive["items"][0]["is_rolled_back"] is True
+        assert archive["items"][0]["is_gain_confirmation"] is False
+        assert archive["summary"]["gain_archives"] == 0
+        assert archive["summary"]["rolled_back_gain_archives"] == 1
+        assert archive["summary"]["archive_total"] == 1
+        records = archive["verification_records"]
+        assert len(records) == 1
+        assert records[0]["rollback_status"] == "ROLLED_BACK"
+        assert records[0]["is_gain_confirmation"] is False
+        assert records[0]["is_rolled_back"] is True
+
+        # A rolled-back gain no longer satisfies the closeout gate; the replay
+        # must be rejected rather than returning the old "already closed" 200.
+        with pytest.raises(ApiError) as caught:
+            h.service.ack_event(EVENT_CODE, {"action": "close"}, _meta())
+        assert caught.value.code == 2041 and caught.value.http_status == 409
+        row = h.conn.execute(
+            "SELECT status, closed_at, verification_run_id FROM event WHERE id = ?",
+            (h.event_id,),
+        ).fetchone()
+        assert tuple(row) == ("analyzing", None, None)
+
+
+def test_falsified_gain_is_archived_but_never_counted_or_labelled_as_gain(
+    tmp_path, monkeypatch,
+):
+    """EXPIRED/falsified is an archive verdict, not a gain confirmation or close."""
+    with _harness(tmp_path, monkeypatch) as h:
+        _falsify_gain(h)
+        archive = h.service.evolution_archive({}, _meta()).body["data"]
+        assert archive["summary"]["closed"] == 1
+        assert archive["summary"]["falsified"] == 1
+        assert archive["summary"]["falsified_archives"] == 1
+        assert archive["summary"]["gain_archives"] == 0
+        assert archive["summary"]["rolled_back_gain_archives"] == 0
+        assert archive["summary"]["archive_total"] == 1
+        assert archive["summary"]["cumulative_gain_pp"] == 0
+        item = archive["items"][0]
+        assert item["record_type"] == "falsified_archive"
+        assert item["verdict_code"] == "falsified"
+        assert item["is_gain_confirmation"] is False
+        assert item["is_rolled_back"] is False
+        records = archive["verification_records"]
+        assert len(records) == 1
+        assert records[0]["status"] == "EXPIRED"
+        assert records[0]["archive_verdict"] == "falsified"
+        assert records[0]["is_gain_confirmation"] is False
+
+        with pytest.raises(ApiError) as caught:
+            h.service.ack_event(EVENT_CODE, {"action": "close"}, _meta())
+        assert caught.value.code == 2041 and caught.value.http_status == 409
+        assert "falsified" in caught.value.message
+        row = h.conn.execute(
+            "SELECT status, closed_at FROM event WHERE id = ?", (h.event_id,),
+        ).fetchone()
+        assert tuple(row) == ("analyzing", None)

@@ -15,6 +15,8 @@ from pathlib import Path
 from openkb_eval.agent_core.models import AttributionStatus, ProposalStatus, ProposalType, RiskLevel, RollbackStatus
 from openkb_eval.evolve.context import RunContext, utcnow
 from openkb_eval.evolve.risk_policy import (
+    approval_requirement,
+    effective_risk,
     evaluate,
     required_signatures as policy_signatures,
     snapshot as risk_snapshot,
@@ -500,6 +502,73 @@ class FormalProposalStore:
             (proposal_ref, _json(snapshot)),
         )
 
+    def _raise_pending_approval_floor(self, record: ProposalRecord) -> None:
+        """Raise a stale frozen threshold when the current policy is stricter.
+
+        D-1 reclassified every retrieval_config proposal as HIGH.  A proposal
+        queued under the previous policy may still carry a frozen
+        ``required_signatures=1`` (or no snapshot at all).  It must not apply
+        with one signature after an upgrade.  For still-pending proposals we
+        atomically reconcile the persisted risk snapshot and change_request
+        columns to the new floor before recording the approval event.  This
+        also keeps ``handoff_proposal_queue``'s frozen-snapshot consistency
+        check true on every later read and satisfies the SQLite
+        ``current_approvals <= required_approvals`` constraint.
+
+        Historical terminal/approved orders are intentionally not rewritten
+        here; execution paths validate their approval facts separately.
+        """
+        if record.status is not ProposalStatus.PENDING:
+            return
+        snapshot = dict(record.risk_snapshot or {})
+        proposal = record.submission.proposal
+        current = evaluate(proposal)
+        stored = self.connection.execute(
+            "SELECT current_approvals, required_approvals, risk_level "
+            "FROM change_request WHERE chg_code = ?",
+            (record.proposal_ref,),
+        ).fetchone()
+        if stored is None:
+            raise ProposalPersistenceError("正式提案缺少审批门槛主记录")
+        existing_effective = RiskLevel(
+            str(snapshot.get("effective") or stored[2] or proposal.risk_level.value).upper()
+        )
+        existing_classified = RiskLevel(
+            str(snapshot.get("classified") or existing_effective.value).upper()
+        )
+        effective = effective_risk(existing_effective, current.effective)
+        classified = effective_risk(existing_classified, current.classified)
+        required = approval_requirement(
+            proposal, snapshot=snapshot, floor=self.required_signatures or 1,
+        )
+        required = max(required, int(stored[1] or 0), int(stored[0] or 0))
+        if (
+            effective is existing_effective
+            and int(stored[1] or 0) == required
+            and int(snapshot.get("required_signatures") or 0) == required
+            and str(stored[2] or "").lower() == effective.value.lower()
+        ):
+            return
+        updated = {
+            **snapshot,
+            "declared": str(snapshot.get("declared") or proposal.risk_level.value),
+            "classified": classified.value,
+            "effective": effective.value,
+            "matched_rule": (
+                current.matched_rule
+                if effective is current.effective
+                else str(snapshot.get("matched_rule") or current.matched_rule)
+            ),
+            "policy_version": current.policy_version,
+            "required_signatures": required,
+        }
+        self.connection.execute(
+            "UPDATE change_request SET risk_level = ?, required_approvals = ? "
+            "WHERE chg_code = ?",
+            (effective.value.lower(), required, record.proposal_ref),
+        )
+        self._save_risk_snapshot(record.proposal_ref, updated)
+
     def _load_risk_snapshot(self, proposal_ref: str) -> dict[str, object] | None:
         row = self.connection.execute(
             "SELECT decision_json FROM handoff_proposal_risk WHERE proposal_ref = ?",
@@ -707,6 +776,12 @@ class FormalProposalStore:
                 return ProposalEventResult(record, event, created=False)
             if event.proposal_ref != proposal_ref or event.prior_status != record.status.value:
                 raise ProposalPersistenceError("追加事件与提案或当前状态不一致")
+            if (
+                event.event_type == "APPROVAL" and event.detail
+                and event.detail.get("decision") == "APPROVE"
+                and event.resulting_status in ("PENDING", "APPROVED")
+            ):
+                self._raise_pending_approval_floor(record)
             # New approvals and implementations require intact action evidence.
             # A rollback is a safety recovery: the lifecycle layer still checks
             # actor authorization, the original implementation receipt, target

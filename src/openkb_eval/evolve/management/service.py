@@ -1296,7 +1296,14 @@ class ManagementService:
                 "record_type": "verification_record",
                 "kind": "formal_verification",
                 "is_gain_confirmation": bool(
-                    str(row["status"]) == "CONFIRMED" and archive_verdict == "gain_confirmed"
+                    str(row["status"]) == "CONFIRMED"
+                    and archive_verdict == "gain_confirmed"
+                    and str(row["rollback_status"]) == "NOT_REQUIRED"
+                    and row["rollback_at"] is None
+                ),
+                "is_rolled_back": bool(
+                    row["rollback_at"] is not None
+                    or str(row["rollback_status"]) not in {"NOT_REQUIRED", ""}
                 ),
                 "source": "formal_proposal_store",
                 "archive_ref": archive_ref or (
@@ -1389,6 +1396,27 @@ class ManagementService:
         """
         store = self._formal_store_wired()
         if store is None:
+            # A database may already contain the same-db formal schema while a
+            # caller constructed a bare ManagementService (for example an old
+            # plugin, script or test host that was not updated to the formal
+            # server).  If formal proposals for this event have already moved
+            # beyond pending, or a formal archive exists, falling back to the
+            # legacy rule would silently bypass the authoritative lifecycle.
+            # A pending-only legacy run keeps the A-baseline compatibility path.
+            formal_rows = self._formal_change_rows(row)
+            formal_archive = self._connection.execute(
+                "SELECT 1 FROM evolution_archive a "
+                "JOIN handoff_proposal_queue q ON q.proposal_id = a.proposal_id LIMIT 1"
+            ).fetchone() if self._table_exists("handoff_proposal_queue") else None
+            if formal_archive is not None or any(
+                str(item["status"]) != "pending" for item in formal_rows
+            ):
+                raise ApiError(
+                    2041,
+                    "检测到同库正式提案表，但当前服务未装配同库 FormalProposalStore；"
+                    "拒绝按旧兼容路径关单，禁止绕过收益确认与恢复验证门禁"
+                    f"（正式提案状态：{', '.join(sorted({str(item['status']) for item in formal_rows})) or '已有正式归档'}）",
+                )
             self._require_legacy_gain_confirmation(row)
             return None
         loop_ids = self._event_loop_ids(row)
@@ -2370,7 +2398,12 @@ class ManagementService:
             aggregate = self._connection.execute(
                 "SELECT COUNT(*) AS closed, "
                 "SUM(CASE WHEN verdict = 'falsified' THEN 1 ELSE 0 END) AS falsified, "
-                "COALESCE(SUM(gain_value), 0) AS gain "
+                "SUM(CASE WHEN verdict = 'gain_confirmed' AND rollback_at IS NULL "
+                "THEN 1 ELSE 0 END) AS gain_archives, "
+                "SUM(CASE WHEN verdict = 'gain_confirmed' AND rollback_at IS NOT NULL "
+                "THEN 1 ELSE 0 END) AS rolled_back_gain, "
+                "COALESCE(SUM(CASE WHEN verdict = 'gain_confirmed' AND rollback_at IS NULL "
+                "THEN gain_value ELSE 0 END), 0) AS gain "
                 "FROM evolution_archive"
             ).fetchone()
             total = int(
@@ -2384,10 +2417,13 @@ class ManagementService:
             ).fetchall()
             items = []
             for row in rows:
+                falsified = row["verdict"] == "falsified"
+                rolled_back = row["rollback_at"] is not None
                 items.append({
-                    "record_type": "gain_archive",
+                    "record_type": "falsified_archive" if falsified else "gain_archive",
                     "kind": "evolution_archive",
-                    "is_gain_confirmation": row["verdict"] == "gain_confirmed",
+                    "is_gain_confirmation": not falsified and not rolled_back,
+                    "is_rolled_back": rolled_back,
                     "source": "evolution_archive",
                     "loop_id": f"#{row['loop_id']}",
                     "gain_pp": row["gain_value"],
@@ -2427,7 +2463,10 @@ class ManagementService:
                     "closed": int(aggregate["closed"] or 0),
                     "falsified": int(aggregate["falsified"] or 0),
                     "cumulative_gain_pp": round(float(aggregate["gain"] or 0), 4),
-                    "gain_archives": total,
+                    "gain_archives": int(aggregate["gain_archives"] or 0),
+                    "falsified_archives": int(aggregate["falsified"] or 0),
+                    "rolled_back_gain_archives": int(aggregate["rolled_back_gain"] or 0),
+                    "archive_total": total,
                     "rollback_recovery_archives": recovery_total,
                     "verification_records": verification_total,
                 },

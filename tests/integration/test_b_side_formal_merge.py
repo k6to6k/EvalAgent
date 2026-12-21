@@ -286,7 +286,10 @@ def test_formal_retrieval_two_role_approval_applies_once_with_receipt_history(tm
 
         partial = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
         assert partial["signed_by_viewer"] is True
-        assert partial["allowed_actions"] == ["reject"]
+        # Signed actors have no further valid decision: the lifecycle forbids
+        # changing an existing approval, so the API must not advertise reject.
+        assert partial["allowed_actions"] == []
+        assert partial["viewer"]["can_sign"] is False
         assert partial["implementation_result"]["status"] == "NOT_IMPLEMENTED"
         assert partial["implementation_result"]["receipts"] == []
         reviewer_b_view = service.get_change_request(ref, _meta("reviewer_b")).body["data"]
@@ -411,6 +414,207 @@ def test_duplicate_and_out_of_order_signatures_never_advance_or_write(tmp_path: 
         assert writes == [{**INITIAL_STATE, "retrieve_top_k": 20}]
         assert _journal(target) == [("apply", f"auto-apply:{ref}", "APPLIED")]
         assert _db(service, ref)["request"] == ("APPLIED", 2, 2, "NOT_REQUIRED")
+    finally:
+        service.close()
+
+
+_LEGACY_RISK_SNAPSHOT = {
+    "declared": "MEDIUM",
+    "classified": "MEDIUM",
+    "effective": "MEDIUM",
+    "matched_rule": "medium-default",
+    "policy_version": "risk-policy-v2",
+    "required_signatures": 1,
+}
+
+
+def _downgrade_to_legacy_policy(
+    service: FormalManagementService, ref: str, *, remove_snapshot: bool = False,
+) -> None:
+    """Rewrite a seeded proposal into the shape an in-flight v2 order had."""
+    conn = service.connection
+    if remove_snapshot:
+        conn.execute("DELETE FROM handoff_proposal_risk WHERE proposal_ref = ?", (ref,))
+    else:
+        conn.execute(
+            "UPDATE handoff_proposal_risk SET decision_json = ? WHERE proposal_ref = ?",
+            (json.dumps(_LEGACY_RISK_SNAPSHOT), ref),
+        )
+    conn.execute(
+        "UPDATE change_request SET risk_level = 'medium', required_approvals = 1 "
+        "WHERE chg_code = ?",
+        (ref,),
+    )
+    conn.commit()
+
+
+def _make_legacy_single_approved(service: FormalManagementService, ref: str) -> None:
+    """Build a real pre-D-1 APPROVED/1/1 order with one recorded signature."""
+    conn = service.connection
+    _downgrade_to_legacy_policy(service, ref)
+    row = conn.execute(
+        "SELECT id FROM change_request WHERE chg_code = ?", (ref,),
+    ).fetchone()
+    assert row is not None
+    change_id = int(row[0])
+    now = "2026-12-21T09:00:00+00:00"
+    conn.execute(
+        "INSERT INTO change_approval(change_request_id, approval_role, approver, "
+        "approver_title, decision, note, decided_at) VALUES (?,?,?,?,?,?,?)",
+        (change_id, "first", "reviewer_a", "quality", "approved", "legacy single sign", now),
+    )
+    cursor = conn.execute(
+        "INSERT INTO proposal_lifecycle_event(event_code, proposal_id, event_type, actor, "
+        "occurred_at, prior_status, resulting_status, detail_ref) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (f"legacy-approval:{ref}", change_id, "APPROVAL", "reviewer_a", now,
+         "pending", "approved", None),
+    )
+    conn.execute(
+        "INSERT INTO handoff_proposal_event_detail(event_id, detail_json) VALUES (?, ?)",
+        (cursor.lastrowid, json.dumps({
+            "role": "quality", "decision": "APPROVE", "reason": "legacy single sign",
+        })),
+    )
+    conn.execute(
+        "UPDATE change_request SET status = 'approved', current_approvals = 1 "
+        "WHERE id = ?",
+        (change_id,),
+    )
+    conn.commit()
+
+
+@pytest.mark.parametrize("remove_snapshot", [False, True])
+def test_d1_pending_legacy_retrieval_order_requires_two_signatures(
+    tmp_path: Path, remove_snapshot: bool,
+) -> None:
+    """Policy upgrade floor: old v2/no-snapshot retrieval orders cannot single-sign apply."""
+    root = tmp_path / ("legacy_no_snapshot" if remove_snapshot else "legacy_v2")
+    target = _target(root)
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        ref = _seed(service, root / "evidence", [_submission()])[0]
+        _downgrade_to_legacy_policy(service, ref, remove_snapshot=remove_snapshot)
+
+        before = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert before["status"] == "pending"
+        assert before["risk_level"] == "high"
+        assert (before["current_approvals"], before["required_approvals"]) == (0, 2)
+        assert before["review_requirement"]["remaining_count"] == 2
+
+        first = service.approve_change_request(
+            ref, {"note": "legacy order first sign"}, _meta("reviewer_a"),
+        ).body["data"]
+        assert first["status"] == "partially_approved"
+        assert (first["current_approvals"], first["required_approvals"]) == (1, 2)
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+        db = _db(service, ref)
+        assert db["request"] == ("partially_approved", 1, 2, "NOT_REQUIRED")
+        snapshot = json.loads(service.connection.execute(
+            "SELECT decision_json FROM handoff_proposal_risk WHERE proposal_ref = ?", (ref,),
+        ).fetchone()[0])
+        assert snapshot["effective"] == "HIGH"
+        assert snapshot["required_signatures"] == 2
+        assert snapshot["policy_version"] == "risk-policy-v3"
+
+        second = service.approve_change_request(
+            ref, {"note": "legacy order second sign"}, _meta("reviewer_b"),
+        ).body["data"]
+        assert second["status"] == "APPLIED"
+        assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
+        assert writes == [{**INITIAL_STATE, "retrieve_top_k": 20}]
+        assert _journal(target) == [("apply", f"auto-apply:{ref}", "APPLIED")]
+        assert _db(service, ref)["request"] == ("APPLIED", 2, 2, "NOT_REQUIRED")
+    finally:
+        service.close()
+
+
+def test_d1_legacy_approved_single_sign_is_blocked_from_recovery_and_resume(
+    tmp_path: Path,
+) -> None:
+    """An old APPROVED/1/1 order must not be silently applied by restart or resume."""
+    root = tmp_path / "legacy_approved"
+    target = _target(root)
+    service, router = _open(root, target)
+    writes = _instrument(router)
+    try:
+        ref = _seed(service, root / "evidence", [_submission()])[0]
+        _make_legacy_single_approved(service, ref)
+
+        detail = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert detail["status"] == "approved"
+        assert detail["allowed_actions"] == []
+        assert detail["approval_fact"]["valid"] is False
+        assert detail["approval_fact"]["error_code"] == "APPROVAL_FACT_INVALID"
+        assert detail["pending_disposition"].startswith("APPROVAL_FACT_INVALID")
+        assert detail["implementation_result"]["status"] != "APPLIED"
+
+        # Startup recovery must preserve the old signatures and leave the target
+        # untouched; it must not treat the stored APPROVED row as executable.
+        service.recover_approved()
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+        assert _db(service, ref)["request"] == ("approved", 1, 1, "NOT_REQUIRED")
+
+        with pytest.raises(ApiError) as caught:
+            service.resume_change_request(ref, {}, _meta("reviewer_a"))
+        assert caught.value.http_status == 409
+        assert "APPROVAL_FACT_INVALID" in caught.value.message
+        assert _target_state(target) == INITIAL_STATE
+        assert writes == [] and _journal(target) == []
+        assert _db(service, ref)["request"] == ("approved", 1, 1, "NOT_REQUIRED")
+        assert _db(service, ref)["approvals"] == [
+            ("reviewer_a", "first", "approved", "legacy single sign"),
+        ]
+
+        from openkb_eval.evolve.proposal_lifecycle import ProposalLifecycleError
+        with pytest.raises(ProposalLifecycleError) as lifecycle_caught:
+            service._formal_lifecycle.register_implementation_request(
+                ref, actor_id="executor", request_id="legacy-direct-apply",
+            )
+        assert lifecycle_caught.value.error_code == "APPROVAL_FACT_INVALID"
+        assert writes == [] and _journal(target) == []
+    finally:
+        service.close()
+
+
+def test_partial_actions_exclude_proposer_signed_actor_and_same_role_approve(
+    tmp_path: Path,
+) -> None:
+    """allowed_actions must match what the lifecycle actually permits."""
+    roster = ApprovalRoster(approvers=(
+        Approver("reviewer_a", "quality"),
+        Approver("reviewer_c", "quality"),
+        Approver("reviewer_b", "operations"),
+        Approver("EvalAgent", "automation"),
+    ))
+    root = tmp_path / "partial_actions"
+    target = _target(root)
+    service, _router = _open(root, target, roster=roster)
+    try:
+        ref = _seed(service, root / "evidence", [_submission()])[0]
+        proposer = service.get_change_request(ref, _meta("EvalAgent")).body["data"]
+        assert proposer["allowed_actions"] == []
+        assert proposer["viewer"]["can_sign"] is False
+
+        service.approve_change_request(ref, {"note": "first"}, _meta("reviewer_a"))
+        signed_view = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
+        assert signed_view["allowed_actions"] == []
+        assert signed_view["viewer"]["can_sign"] is False
+
+        same_role_view = service.get_change_request(ref, _meta("reviewer_c")).body["data"]
+        assert same_role_view["allowed_actions"] == ["reject"]
+        assert same_role_view["viewer"]["can_sign"] is False
+
+        other_role_view = service.get_change_request(ref, _meta("reviewer_b")).body["data"]
+        assert other_role_view["allowed_actions"] == ["approve", "reject"]
+        assert other_role_view["viewer"]["can_sign"] is True
+
+        proposer_after = service.get_change_request(ref, _meta("EvalAgent")).body["data"]
+        assert proposer_after["allowed_actions"] == []
+        assert proposer_after["viewer"]["can_sign"] is False
     finally:
         service.close()
 
@@ -828,7 +1032,7 @@ def test_get_change_request_capability_actions_and_implementation_are_not_forged
 
         service.approve_change_request(ref, {"note": "first capability-aware signature"}, _meta("reviewer_a"))
         partial_a = service.get_change_request(ref, _meta("reviewer_a")).body["data"]
-        assert partial_a["allowed_actions"] == ["reject"]
+        assert partial_a["allowed_actions"] == []
         assert partial_a["signed_by_viewer"] is True
         assert partial_a["implementation_result"]["status"] == "NOT_IMPLEMENTED"
         assert partial_a["implementation_result"]["receipts"] == []

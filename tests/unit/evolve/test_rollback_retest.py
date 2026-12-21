@@ -64,6 +64,7 @@ class _Provider:
     def __init__(self) -> None:
         self.baseline_batch = _batch()
         self.ready = False
+        self.incomparable = False
         self.submit_calls = 0
         self.lookup_calls = 0
         self.requests: list[VerificationRequest] = []
@@ -84,11 +85,18 @@ class _Provider:
         self.lookup_calls += 1
         if not self.ready:
             return None
-        return _batch(
+        batch = _batch(
             task_id=request.task_id, batch_id="new-real-batch-001", version=request.system_version,
             measured_at=utcnow() + timedelta(microseconds=self.lookup_calls),
             value=0.8492, request=request,
         )
+        if self.incomparable:
+            metric = batch.metrics[0].model_copy(update={
+                "status": MetricResultStatus.UNCERTAIN,
+                "reason": "qualification.reportable=false",
+            })
+            batch = batch.model_copy(update={"metrics": (metric,)})
+        return batch
 
 
 def _formal(tmp_path: Path) -> tuple[sqlite3.Connection, FormalProposalStore, str]:
@@ -234,8 +242,10 @@ def test_issue_observation_is_not_archived(tmp_path: Path) -> None:
         ref, _ = _seed_applied_rollback(conn, store, tmp_path)
         provider = BadProvider()
         result = RollbackRetestCoordinator(store, provider).after_revoke(ref, reason="验证不可比观察")
-        assert result["status"] == "RETEST_PENDING"
+        assert result["status"] == "RETEST_BLOCKED"
         assert result["event"]["issues"]
+        assert result["issues"]
+        assert "SYSTEM_VERSION_MISMATCH" in result["issues"]
         assert store.get_rollback_recovery(ref) is None
     finally:
         conn.close()
@@ -502,6 +512,87 @@ def test_formal_revoke_retest_replay_and_manual_retry_share_one_archive(tmp_path
         assert recovery["verdict"] == "recovery_verified"
         assert recovery["task_id"] == "RETEST-1234567890abcdef1234"
         assert service._formal_store.get_archive(ref) is None
+    finally:
+        service.close()
+        conn.close()
+
+
+def test_incomparable_terminal_retest_blocks_and_never_reports_dispatched(
+    tmp_path: Path,
+) -> None:
+    """A terminal UNCERTAIN observation must not look like slow progress forever."""
+    from openkb_eval.agent_core.agent_settings import Approver
+    from openkb_eval.evolve.approval_guard import ApprovalRoster
+    from openkb_eval.evolve.management.common import ApiError, RequestMeta
+    from formal_server import FormalManagementService
+
+    conn, store, _ = _formal(tmp_path)
+    ref, _lifecycle = _seed_applied(conn, store, tmp_path)
+
+    class Router:
+        def lookup_implementation(self, request):
+            return None
+
+        def lookup_rollback(self, request):
+            return None
+
+        def execute_rollback(self, request):
+            return RollbackReceipt(
+                implementation_event_ref=request.implementation_event_ref,
+                authorization_ref=request.authorization_ref, receipt_ref="ROLL-INCOMPARABLE",
+                executor_id=request.executor_id, target_id=request.target_id,
+                target_component=request.target_component, is_mock=request.is_mock,
+                status="SUCCEEDED", before_version=request.before_version,
+                after_version=request.restore_version, executed_at=utcnow(),
+                request_id=request.request_id,
+            )
+
+    roster = ApprovalRoster(approvers=(Approver("qa", "quality"), Approver("ops", "operations")))
+    service = FormalManagementService(
+        tmp_path / "formal.sqlite", roster=roster, router=Router(),
+        evidence_dir=tmp_path / "payloads",
+    )
+    try:
+        provider = _Provider()
+        provider.ready = True
+        provider.incomparable = True
+        service._retest_coordinator = RollbackRetestCoordinator(
+            service._formal_store, provider, max_polls=5,
+        )
+        meta = RequestMeta(user="ops", role="operator")
+        revoked = service.revoke_change_request(
+            ref, {"reason": "baseline is not reportable"}, meta,
+        ).body["data"]
+        assert revoked["status"] == "SUCCEEDED"
+        assert revoked["retest_state"] == "BLOCKED"
+        assert revoked["retest_error_code"] == "RETEST_OBSERVATION_NOT_COMPARABLE"
+        assert revoked["retest_retryable"] is False
+        assert revoked["retest"]["status"] == "RETEST_BLOCKED"
+        assert "UNCERTAIN" in (revoked["retest_error"] or "")
+        # A terminal observation returns immediately, not after max_polls.
+        assert provider.lookup_calls == 1 and provider.submit_calls == 1
+        assert service._formal_store.get_rollback_recovery(ref) is None
+        assert service._formal_store.get_archive(ref) is None
+
+        detail = service.get_change_request(ref, meta).body["data"]
+        assert detail["rollback_recovery"] is None
+        blocked = [
+            item for item in detail["recovery_issues"]
+            if item["event_type"] == "RETEST_BLOCKED"
+        ]
+        assert len(blocked) == 1
+        assert blocked[0]["state"] == "ROLLBACK_SUCCEEDED_RETEST_BLOCKED"
+        assert "UNCERTAIN" in blocked[0]["reason"]
+
+        with pytest.raises(ApiError) as caught:
+            service.retest_change_request(ref, {"reason": "try again"}, meta)
+        assert caught.value.http_status == 409
+        assert caught.value.data["retest_error_code"] == "RETEST_OBSERVATION_NOT_COMPARABLE"
+        assert caught.value.data["retest_retryable"] is False
+        # An already-terminal blocked observation is replayed from durable
+        # state without calling the provider or creating another request.
+        assert provider.lookup_calls == 1 and provider.submit_calls == 1
+        assert service._formal_store.get_rollback_recovery(ref) is None
     finally:
         service.close()
         conn.close()

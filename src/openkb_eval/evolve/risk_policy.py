@@ -18,6 +18,7 @@ B 侧不允许自动降低声明风险。
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Mapping
 
 from openkb_eval.agent_core.models import ChangeProposal, ProposalType, RiskLevel
 
@@ -165,6 +166,32 @@ def effective_risk(declared: RiskLevel, classified: RiskLevel) -> RiskLevel:
 def required_signatures(risk: RiskLevel) -> int:
     """审批人数：高风险双签，中/低风险单签。"""
     return 2 if risk is RiskLevel.HIGH else 1
+
+
+def approval_requirement(
+    proposal: ChangeProposal,
+    *,
+    snapshot: Mapping[str, object] | None = None,
+    floor: int = 1,
+) -> int:
+    """当前生效的会签人数下限，兼容策略升级前的在途提案。
+
+    入队时冻结的快照只能证明当时适用的门槛；当策略升级提高门槛（例如 D-1
+    把 ``retrieval_config`` 整体判为高风险双签）时，尚未执行的提案必须满足
+    **旧快照与当前策略的较大值**，不能因旧快照 ``required_signatures=1`` 而
+    绕过新门槛。已经产生的签名/事件不改写，只提高完成会签所需人数。
+    """
+    required = max(int(floor or 1), evaluate(proposal).required_signatures)
+    if isinstance(snapshot, Mapping):
+        effective = str(snapshot.get("effective") or "").strip().upper()
+        if effective in {risk.value for risk in RiskLevel}:
+            required = max(required, required_signatures(RiskLevel(effective)))
+        raw = snapshot.get("required_signatures")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            required = max(required, raw)
+        elif isinstance(raw, str) and raw.strip().isdigit():
+            required = max(required, int(raw.strip()))
+    return required
 
 
 def evaluate(proposal: ChangeProposal) -> RiskEvaluation:

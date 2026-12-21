@@ -24,6 +24,11 @@ from openkb_eval.evolve.verification_metric import VerificationMetricBatch, Veri
 from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
 
 
+_PENDING_OBSERVATION_ISSUES = frozenset({
+    "RESULT_PENDING", "SUBMISSION_UNKNOWN", "RESULT_QUERY_UNKNOWN",
+})
+
+
 class RetestMetricProvider(Protocol):
     def baseline(self, record: Any) -> VerificationMetricBatch: ...
     def read_baseline(self, task_id: str, batch_id: str) -> VerificationMetricBatch | None: ...
@@ -129,6 +134,22 @@ class RollbackRetestCoordinator:
                          and e.detail.get("rollback_status") == RollbackStatus.SUCCEEDED.value), None)
         if rollback is None:
             raise ValueError("需要已成功登记的撤销回执")
+        blocked = self._existing_blocked_observation(record)
+        if blocked is not None:
+            # The rollback-recovery request is immutable and its cycle has
+            # already produced a terminal non-comparable batch.  Replaying a
+            # manual retry must be an explicit 409, not a second provider call
+            # or a misleading 200 "dispatched".
+            event, issues, batch = blocked
+            return {
+                "status": "RETEST_BLOCKED",
+                "task_id": (batch.get("task_id") if isinstance(batch, dict) else None)
+                or (event.detail or {}).get("task_id"),
+                "cycle_id": (event.detail or {}).get("cycle_id"),
+                "issues": list(issues),
+                "reason": "复测终态不可比（未归档）：" + ", ".join(str(x) for x in issues),
+                "event": self._event_view(event),
+            }
         self.ensure_plan(proposal_ref)
         try:
             request = self.verification.request_rollback_retest(
@@ -151,6 +172,30 @@ class RollbackRetestCoordinator:
             last = result.event
             detail = last.detail or {}
             batch = detail.get("batch")
+            issues = detail.get("issues") or []
+            if detail.get("cycle_id") == cycle_id:
+                # A concrete terminal observation that is not comparable (for
+                # example reportable=false -> UNCERTAIN) can never become
+                # comparable by polling the same request again.  Returning
+                # RETEST_PENDING here would make revoke/manual retest look
+                # like slow progress forever and hide the boundary failure.
+                terminal_issue = (
+                    isinstance(batch, dict) and bool(issues)
+                ) or (
+                    batch is None and any(
+                        str(issue) not in _PENDING_OBSERVATION_ISSUES for issue in issues
+                    )
+                )
+                if terminal_issue:
+                    batch_task = batch.get("task_id") if isinstance(batch, dict) else None
+                    return {
+                        "status": "RETEST_BLOCKED",
+                        "task_id": batch_task or request.task_id,
+                        "cycle_id": cycle_id,
+                        "issues": list(issues),
+                        "reason": "复测终态不可比（未归档）：" + ", ".join(str(x) for x in issues),
+                        "event": self._event_view(last),
+                    }
             if (
                 detail.get("cycle_id") == cycle_id
                 and detail.get("issues") == []
@@ -170,6 +215,28 @@ class RollbackRetestCoordinator:
         return {"status": "RETEST_PENDING", "task_id": request.task_id,
                 "cycle_id": cycle_id,
                 "event": self._event_view(last) if last is not None else None}
+
+    @staticmethod
+    def _existing_blocked_observation(
+        record: Any,
+    ) -> tuple[Any, list[str], dict[str, Any] | None] | None:
+        """Return an already-recorded terminal non-comparable rollback observation."""
+        for event in reversed(record.later_events):
+            detail = event.detail or {}
+            if event.event_type != "VERIFICATION" or detail.get("phase") != "OBSERVATION":
+                continue
+            cycle_id = str(detail.get("cycle_id") or "")
+            if not cycle_id.startswith("rollback:"):
+                continue
+            batch = detail.get("batch")
+            issues = [str(item) for item in (detail.get("issues") or [])]
+            if isinstance(batch, dict) and issues:
+                return event, issues, batch
+            if batch is None and any(
+                issue not in _PENDING_OBSERVATION_ISSUES for issue in issues
+            ):
+                return event, issues, None
+        return None
 
     @staticmethod
     def _event_view(event: Any) -> dict[str, Any]:

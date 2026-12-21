@@ -22,7 +22,7 @@ def _proposal(
     change_after: dict,
     *,
     declared: RiskLevel = RiskLevel.MEDIUM,
-    proposal_type: ProposalType = ProposalType.RETRIEVAL_CONFIG,
+    proposal_type: ProposalType = ProposalType.TARGET_DATA,
 ) -> ChangeProposal:
     return ChangeProposal(
         proposal_id="CP-RISK",
@@ -61,7 +61,10 @@ def test_retrieval_config_change_is_high_with_two_signatures() -> None:
     k=10/20、§M1-04 继承源题 K），与「阈值调整」同风险；同一提案常同时含判分口径
     字段与行为开关，故整体判 HIGH，required_signatures=2。
     """
-    proposal = _proposal("retrieval", {"top_k": 5}, {"top_k": 8})
+    proposal = _proposal(
+        "retrieval", {"top_k": 5}, {"top_k": 8},
+        proposal_type=ProposalType.RETRIEVAL_CONFIG,
+    )
     evaluation = evaluate(proposal)
     assert evaluation.classified is RiskLevel.HIGH
     assert evaluation.matched_rule == "high-risk:retrieval-config"
