@@ -706,7 +706,7 @@ function applyModeUI() {
   // 联调构造批次没有逐题证据：正式模式禁用；直接调用 API 也会被服务端
   // 证据链核验拒绝（仅允许真实历史批次）。本地演示模式仍可选用。
   const scenSel = document.getElementById('run-scenario');
-  if (scenSel) {
+  if (scenSel && scenSel.options) {
     let chosenDisabled = false;
     Array.prototype.forEach.call(scenSel.options, function(opt) {
       const built = opt.getAttribute('data-scenario-kind') === 'constructed';
