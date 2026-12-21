@@ -5,7 +5,7 @@
 通过已迁入的 B ``FormalManagementService`` 在同一管理库中完成：
 
     网页发起诊断 → 五阶段 → 主库 formal 提案 → 受权审批 → 真实执行器生效
-    → 真实撤销 → （显式配置 retest-config 时）恢复复测/归档
+    → 真实撤销 → 恢复复测/归档
 
 统一提案来源
 ------------
@@ -24,11 +24,14 @@ config 校验）；生产环境必须由宿主可信认证替代演示身份。�
 
 真实恢复复测
 ------------
-默认不伪造自动复测。只有显式提供 ``--retest-config`` 时才装配 B 迁入的
-``RollbackRetestCoordinator`` + 真实指标提供器；基线版本由配置中的不可变
-``baseline_system_version`` 给出，不能由“当前配置摘要”冒充。未配置时撤销只
-恢复目标并如实返回 ``retest_state=NOT_CONFIGURED``。支持 review/重复启动/
-撤销重放；配置缺失或目标漂移必须阻断并审计，不得伪造 APPLIED。
+默认启用自动恢复复测：未显式传入 ``retest_config`` 时，若存在
+``config/retest.wiki.json`` 就装配 B 迁入的 ``RollbackRetestCoordinator`` +
+真实指标提供器；显式路径可覆盖，默认配置不存在时撤销只恢复目标并如实返回
+``retest_state=NOT_CONFIGURED``。基线版本由配置中不可变的
+``baseline_version``（初始检索配置摘要）锁定；``current_version`` 指向 A 的
+真实检索配置对象，每次读取当前摘要，因此撤销恢复后与 ``before_version``
+一致。构建服务与启动恢复不访问指标服务；只有真实撤销（或显式手动复测）
+才向指标服务提交任务。配置缺失或目标漂移必须阻断并审计，不得伪造 APPLIED。
 """
 from __future__ import annotations
 
@@ -55,6 +58,7 @@ DEFAULT_CONFIG = WIKI_CONFIG if WIKI_CONFIG.is_file() else ROOT / "config" / "ag
 CONFIG = DEFAULT_CONFIG
 CALIBRATION = ROOT / "results" / "_serve_calibration.json"
 RETRIEVAL_CONFIG = ROOT / "results" / "wiki_retrieval_config.json"
+DEFAULT_RETEST_CONFIG = ROOT / "config" / "retest.wiki.json"
 
 
 def _ensure_calibration() -> None:
@@ -92,25 +96,57 @@ def _ensure_retrieval_config() -> None:
     )
 
 
-def configure_retest(service: Any, retest_config: Path | str | None) -> Any:
-    """Attach the B retest coordinator only when explicitly configured."""
+def _resolve_retest_config(retest_config: Path | str | None) -> Path | None:
+    """Resolve an explicit config, or the default only when it exists.
+
+    ``None`` means "use the shipped default if present"; an explicit path is
+    authoritative and fails loudly when missing, never silently falling back.
+    """
     if retest_config is None:
+        return DEFAULT_RETEST_CONFIG if DEFAULT_RETEST_CONFIG.is_file() else None
+    path = Path(retest_config)
+    if not path.is_file():
+        raise FileNotFoundError(f"真实恢复复测配置不存在：{path}")
+    return path
+
+
+def configure_retest(service: Any, retest_config: Path | str | None = None) -> Any:
+    """Attach the B retest coordinator, defaulting to config/retest.wiki.json.
+
+    A missing default keeps the service unconfigured so revoke still restores
+    the target and reports ``NOT_CONFIGURED`` honestly.  Building the
+    coordinator only creates a client and closures; it performs no request
+    against the metric service.
+    """
+    path = _resolve_retest_config(retest_config)
+    if path is None:
         return service
     from openkb_eval.evolve.rollback_retest import build_retest_coordinator
 
     service._retest_coordinator = build_retest_coordinator(
-        service._formal_store, Path(retest_config),
+        service._formal_store, path,
     )
     return service
 
 
-def recover_on_startup(service: Any) -> list[dict[str, Any]]:
-    """Idempotent startup continuation under the same mutation gate as backups."""
+def recover_on_startup(
+    service: Any, *, resume_retests: bool = False,
+) -> list[dict[str, Any]]:
+    """Idempotent local startup recovery under the same mutation gate as backups.
+
+    Startup only completes local approved-implementation recovery.  The default
+    retest provider targets a live metric service, so resuming pending retests
+    is opt-in (``resume_retests=True``); building or starting the service never
+    calls the metric service on its own.  A real revoke or explicit manual
+    retest remains the action that submits work to the metric service.
+    """
     from openkb_eval.evolve.runtime_gate import mutation_gate
 
     database = Path(service.database)
     with mutation_gate(database.parent):
         service.recover_approved()
+        if not resume_retests:
+            return []
         return service.recover_rollback_retests()
 
 
@@ -177,7 +213,10 @@ def main() -> int:
     parser.add_argument("--db", default=str(ROOT / "results" / "mgmt.sqlite"))
     parser.add_argument("--config", default=None, help="目标 profile 配置（默认 data/wiki_e2e/agent.wiki.yaml）")
     parser.add_argument("--proposal-db", default=None, help="已废弃：独立提案库不再支持，传入将拒绝启动")
-    parser.add_argument("--retest-config", default=None, help="真实恢复复测提供器配置（不配置则撤销不自动复测）")
+    parser.add_argument(
+        "--retest-config", default=None,
+        help="覆盖默认真实恢复复测配置（默认 config/retest.wiki.json；默认不存在则撤销不自动复测）",
+    )
     args = parser.parse_args()
 
     if args.host not in {"127.0.0.1", "localhost", "::1"}:
@@ -192,6 +231,7 @@ def main() -> int:
         return 2
     selected_config = Path(args.config) if args.config else DEFAULT_CONFIG
     CONFIG = selected_config
+    resolved_retest = _resolve_retest_config(args.retest_config)
     service = build_service(
         Path(args.db), None, config_path=selected_config, retest_config=args.retest_config,
     )
@@ -206,7 +246,7 @@ def main() -> int:
     print(f"[serve] 前端 + 后端：http://{args.host}:{args.port}/")
     print(f"[serve] 管理库（唯一提案来源）：{args.db}")
     print(f"[serve] 目标配置：{args.config or DEFAULT_CONFIG}")
-    print(f"[serve] 恢复复测：{args.retest_config or '(未配置：撤销后不自动复测，如实返回 NOT_CONFIGURED)'}")
+    print(f"[serve] 恢复复测：{resolved_retest or '(未配置：撤销后不自动复测，如实返回 NOT_CONFIGURED)'}")
     print("[serve] 本地验收身份 X-Demo-User；正式认证/只读部署请用 formal_server.py。")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0

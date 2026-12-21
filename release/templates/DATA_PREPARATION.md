@@ -1,33 +1,36 @@
-# 数据准备与索引/基线重建说明
+# 数据与资产准备（A 统一布局）
 
-## 包内自包含隔离验收数据
+## 1. A 布局的数据/资产位置
 
-- `data/s4_candidates/kb/s4_candidates`：S4 候选知识库快照（来自原 S4 natural 真实候选材料），由本地 Probe 服务读取。
-- `data/s4_candidates/eval/datasets/S4-D1/qa.jsonl`：S4-D1 题集（252 题，QA-D1，版本取文件 SHA-256 前 16 位）；仅隔离验收。
-- `data/s4_candidates/report_store.db`：构建 W5 包时用**真实 Probe + 真实 `metrics_run_adapter.py`（1fc5981）**对上述题集/知识库重新执行 T2 formal 得到的基线；不是旧手工伪值。其范围 `target=s4_candidates, adapter=httpjson, track=PUBLIC`，包含 `recall_in_domain`、`ndcg` 等真实结果；baseline RUN/批次/值/摘要记于 `baseline_metadata.json` 和构建清单。
-- `data/s4_candidates/adapter.template.yaml`：探针 HTTP 适配器模板（含必填协议字段/响应路径），运行时只替换本地 Probe URL。
+- `data/wiki_e2e/agent.wiki.yaml`：默认 wiki agent profile（`target=wiki_zh`；探针 8120 / 指标 8782 / 目录 8790 与 `scripts/start_services.ps1` 一致）；`config/agent.yaml` 为通用样例；`config/retest.wiki.json` 为存在时默认恢复复测配置。
+- `data/wiki_e2e/`：共享库、目录服务脚本、指标注册表、回放夹具与说明；`data/replay/adapter-20261208/eval/datasets/QA-D3/cases.jsonl` 是跟踪的回放题集。
+- `results/`：模型/校准/检索配置与验收证据；默认复测配置引用 `results/wiki_retrieval_config.json`（由 A 真实执行器读写）。
+- `kb/wiki_zh/{chunks.jsonl,vectors.npy,docs.jsonl,meta.json,qa.jsonl}` 与 `models/bge-base-zh-v1.5/*`：Git 忽略的运行资产，由 A 的 `scripts/integration/install_b_assets.py` 按 `scripts/integration/b_assets_manifest.json` 校验 17 项 SHA-256 后安装；**不在 release 备份/恢复范围内**，重新部署时用同一安装脚本准备。
+- `feat__metrics-probes/`、`openkb/`、`openkb_llama/`、`src/openkb_eval/`：A 现有源码；本层不复制，也不把它们藏进 runtime。
 
-## 生产替换/索引重建
+本层不包含旧 B 发布包的隔离候选知识库、S4 题集或随包基线；`init_runtime` 不生成任何“验收基线”。formal profile 只做真实配置/能力预检，缺项即 fail-closed。
 
-1. 在独立工作目录准备目标知识库快照与精确版本题集；本包附带的 S4 数据不得当作生产发布数据。SQLite/元数据采用复制替换，不修改本发布包原件。
-2. 目标索引（以 OpenKB 为例）：按目标库构建工具/原始材料生成 `kb/<name>/{meta.json,docs.jsonl,chunks...}` 并校验 `corpus_sha256`/文档数/版本指纹；OpenKB Probe 启动时读取 `runtime/probe/kb/<name>`。本包仅随附探针运行源码，不提供任意生产语料的向量索引训练服务；生产大型向量索引应在目标侧按其既有构建流水线生成后作为只读快照放入，不能伪造索引/版本。
-3. 制作适配器配置：复制 `adapter.template.yaml`，将 `sut.name`、`base_url`、认证 token 环境变量及探针响应字段映射为目标实际值；token 只运行时注入。
-4. 生成新基线（示例，PowerShell；用本包 `.venv` Python 与包内依赖，不清除发布目录）：
+## 2. 安装资产
 
 ```powershell
-$py = '.\.venv\Scripts\python.exe'
-$runner = '.\runtime_deps\openkb-eval-adapters\scripts\metrics_run_adapter.py'
-$out = '.\runtime\production_baseline'
-New-Item -ItemType Directory -Force $out | Out-Null
-& $py -B $runner --adapter httpjson --config '.\runtime\adapter.yaml' `
-  --base-url 'http://127.0.0.1:<probe_port>' --qa '<目标题集路径>' `
-  --trigger-level T2 --formal --quiet --out "$out\runs" --store "$out\report_store.db" --no-live --kb '<目标 kb 名>'
+# 从 B adapters 源目录核验 17 项并安装到当前 A 仓库根的 kb/ 与 models/
+.\release\wrappers\install.ps1 -AssetsSource '<B adapters 目录>'
+# 仅核验源资产哈希，不写目标
+.\release\wrappers\install.ps1 -CheckAssetsOnly -AssetsSource '<B adapters 目录>'
 ```
 
-5. 校验新 report store：RUN 编号/批次、目标/适配器/轨道、题集版本、registry/scoring 版本、reportable/coverage/样本完整；只有当 baseline 的 `system_version` 与实际变更前目标版本一致才可用于复测。将新 report store/数据集/适配器纳入受控基线目录并更新 `runtime/retest.json` 的 baseline_store、baseline_task_id、baseline_batch_id、baseline_system_version、track 等（不要沿用 S4 包内元数据）。
-6. 若只做本地验收重建：使用包内 `.venv`、同一 `data/s4_candidates` 题集/KB 与 `--trigger-level T2 --formal`；新 RUN 会使用新编号/新输出目录，不覆盖旧运行档案。重建后重新执行显式 `init_runtime.ps1 -AcceptanceMode isolated -Fresh` 并跑隔离 HTTP 验收；普通 `init_runtime.ps1` 不生成验收夹具。
+清单见 `scripts/integration/b_assets_manifest.json`；安装脚本拒绝整目录复制、只复制显式条目并逐字节核验。`install.ps1` 在未提供 `-AssetsSource` 时检查关键资产是否已存在，缺失则非零退出（`-SkipAssets` 可仅安装依赖，但正式 profile 仍需资产）。
 
-## 边界
+## 3. 真实五阶段与恢复复测数据
 
-- 包内 baseline 是构建时真实重算的隔离验收基线；`retest` 时由包内真实 Probe+runner 再次执行生成新 RUN/新批次，不复用基线值冒充复测。
-- 生产索引重建可能需要额外大型模型/依赖，本包不把这些未随包能力声称为已安装；需按目标侧流水线准备只读索引快照。
+1. 在 A 根 `.env` 配置真实令牌（`OPENKB_EVALAGENT_PROBE_TOKEN`、`OPENKB_EVALAGENT_METRIC_TOKEN`、`OPENKB_EVALAGENT_LLM_API_KEY` 等；不要提交）。
+2. 按 A 文档运行 `scripts/start_services.ps1`，确认探针/指标/目录可用（`results/_probe_service.*.log` 等）。
+3. 真实恢复复测配置（默认 `config/retest.wiki.json`）需包含不可变基线版本/任务/批次与 `current_version`（如 `retrieval_config` 指向 A 真实检索配置），不能由“当前配置摘要”冒充基线；没有可用配置时不要伪造，撤销应如实返回 `NOT_CONFIGURED`。
+4. `init_runtime` 自动记录存在的 `config/retest.wiki.json`（或 `--retest-config` 显式路径；`--no-retest-config` 禁用）；`formal_server.py` 收到 `--retest-config` 才装配协调器。构建协调器不发网络请求；只有真实撤销/显式复测才调用指标服务。基线/批次/版本必须来自真实指标数据。
+5. 备份/恢复边界：`http` 复测配置只备份配置并重定位路径，不备份 A 仓库级目标文件；`report_store_runner` 的基线 report store、题集、适配器配置会随备份放入 `recovery_assets/`，恢复时指向新 runtime 的 `recovery_assets/`。基线必须由真实 Probe + `scripts/metrics_run_adapter.py` 运行生成，不手写数值。
+
+## 4. 生产替换与边界
+
+- 生产目标知识库/题集/基线应独立准备与校验（语料哈希、版本指纹、RUN/批次绑定）；不要把本地 wiki 演示数据当作生产发布数据。
+- 生产检索配置/目标状态属于 A 仓库与正式执行器管理；release 备份只保护 `runtime/` 的治理状态，不搬移仓库级目标文件，也不替代 A 的正式验收。
+- 真实 LlamaIndex/faiss、外部 LLM/指标服务与自动恢复复测的端到端需在受控环境验证；本轮不声明 G5/G7 或新机通过。

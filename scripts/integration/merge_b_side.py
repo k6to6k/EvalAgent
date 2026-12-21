@@ -1,9 +1,15 @@
-"""Controlled B-S1 source import onto the A unified baseline.
+"""One-time B-S1 source bootstrap onto the A unified baseline.
 
 Only sources selected by the independent audit are copied.  B import roots are
 remapped to A's moved packages.  Divergent files requiring semantic merge
 (router, management service/api, judge client, web page, merged tests) are
 deliberately excluded and are edited/validated separately.
+
+DO NOT rerun after the integrated branch has manual merges: this is the
+original bootstrap record, not an idempotent patch tool.  Later alignment
+(dynamic retest config, unified page, archive/closeout, provider_client,
+candidate compatibility, release A-layout rewrite) is recorded in the final
+commit and implementation report.  Rerunning would overwrite those edits.
 
 Usage:
     python -B scripts/integration/merge_b_side.py --source D:/.../EvalAgent

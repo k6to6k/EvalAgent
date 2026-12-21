@@ -791,7 +791,11 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=None, help="agent.yaml path for formal profile/capabilities")
     parser.add_argument("--judge-consumer-url", default=None, help="calibration consumer service base URL")
     parser.add_argument("--retest-config", type=Path, default=None,
-                        help="JSON config for real HTTP rollback retest provider (no secrets)")
+                        help="覆盖默认 config/retest.wiki.json 的真实恢复复测配置（无密钥）")
+    parser.add_argument("--no-retest", action="store_true",
+                        help="显式禁用自动恢复复测（撤销仅恢复目标，retest_state=NOT_CONFIGURED）")
+    parser.add_argument("--resume-retests", action="store_true",
+                        help="启动时续跑未完成恢复复测；默认关闭，避免启动访问外部指标服务")
     parser.add_argument("--print-capabilities", action="store_true", help="print capability JSON and exit")
     parser.add_argument("--session-ttl-seconds", type=float, default=8 * 3600,
                         help="server-side login session lifetime; expiry is enforced on every request")
@@ -820,21 +824,28 @@ def main() -> None:
         redteam_dir=args.redteam_dir,
     )
     service = FormalManagementService(args.db, roster=roster, router=router, evidence_dir=args.db.parent / (args.db.name + ".evidence"))
-    if args.retest_config is not None:
+    retest_path: Path | None = None
+    if not args.no_retest:
+        retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")
+        if args.retest_config is not None and not retest_path.is_file():
+            raise SystemExit(f"retest config not found: {retest_path}")
+        if not retest_path.is_file():
+            retest_path = None
+    if retest_path is not None:
         service._retest_coordinator = build_retest_coordinator(
-            service._formal_store, args.retest_config,
+            service._formal_store, retest_path,
         )
     # Recovery is itself a durable writer.  Taking the same cross-process gate
     # at process startup guarantees a concurrent backup cannot observe half of
     # a recovered target write or retest closure.
     with mutation_gate(args.db.parent):
         service.recover_approved()
-        recovered_retests = service.recover_rollback_retests()
+        recovered_retests = service.recover_rollback_retests() if args.resume_retests else []
     if recovered_retests:
         print("ROLLBACK_RETEST_RECOVERY: " + json.dumps(recovered_retests, ensure_ascii=False), flush=True)
     sessions: dict[str, tuple[str, float]] = {}
     identity = make_identity(accounts, sessions, roster)
-    app = create_management_app(service, web_dir=str(ROOT / "web" / "formal"), identity=identity)
+    app = create_management_app(service, web_dir=str(ROOT / "web"), identity=identity)
 
     _PUBLIC_API = {
         "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me",

@@ -547,25 +547,51 @@ class ReportStoreRetestProvider:
             raise ProposalLifecycleError("METRIC_SUBMISSION_REJECTED", "真实指标 runner 未写入报告档案")
 
 
-def _version_reader(config: Mapping[str, Any]) -> Callable[[], str]:
+def build_version_reader(
+    config: Mapping[str, Any], *, base_dir: str | Path | None = None,
+) -> Callable[[], str]:
+    """Build a fresh-read version callable from a ``current_version`` object.
+
+    The returned callable reads the controlled target on every invocation, so a
+    config change is reflected immediately and a successful rollback makes the
+    restored digest visible again.  Relative target paths are anchored at
+    ``base_dir`` when provided; without it the historical process-cwd behaviour
+    of the report-store runner configuration is preserved.
+    """
+    if not isinstance(config, Mapping):
+        raise ValueError("current_version 配置须为对象")
     kind = str(config.get("kind") or "").strip()
+    target_id = config.get("target_id")
+    if not isinstance(target_id, str) or not target_id.strip():
+        raise ValueError("current_version.target_id 不能为空")
+    base = Path(base_dir) if base_dir is not None else None
+
+    def _path(key: str) -> Path:
+        path = Path(str(config[key]))
+        return path if path.is_absolute() or base is None else base / path
+
     if kind == "metric_target":
         from openkb_eval.evolve.metric_target_executor import MetricTargetExecutor
-        executor = MetricTargetExecutor(config["database_path"], target_id=config["target_id"])
+        executor = MetricTargetExecutor(_path("database_path"), target_id=target_id)
     elif kind == "judge_calibration":
         from openkb_eval.evolve.judge_calibration_executor import JudgeCalibrationExecutor
-        executor = JudgeCalibrationExecutor(config["path"], target_id=config["target_id"])
+        executor = JudgeCalibrationExecutor(_path("path"), target_id=target_id)
     elif kind == "redteam_library":
         from openkb_eval.evolve.redteam_library_executor import RedTeamLibraryExecutor
-        executor = RedTeamLibraryExecutor(config["directory"], target_id=config["target_id"])
+        executor = RedTeamLibraryExecutor(_path("directory"), target_id=target_id)
     elif kind == "retrieval_config":
         from openkb_eval.evolve.retrieval_config_executor import RetrievalConfigExecutor
-        executor = RetrievalConfigExecutor(config["path"], target_id=config["target_id"])
+        executor = RetrievalConfigExecutor(_path("path"), target_id=target_id)
     else:
         raise ValueError(
             "current_version.kind 须为 metric_target/judge_calibration/redteam_library/retrieval_config"
         )
     return executor.current_version
+
+
+def _version_reader(config: Mapping[str, Any]) -> Callable[[], str]:
+    """Backward-compatible alias for :func:`build_version_reader`."""
+    return build_version_reader(config)
 
 
 def build_report_store_retest_coordinator(
@@ -614,4 +640,7 @@ def build_report_store_retest_coordinator(
     )
 
 
-__all__ = ["ReportStoreRetestProvider", "build_report_store_retest_coordinator"]
+__all__ = [
+    "ReportStoreRetestProvider", "build_report_store_retest_coordinator",
+    "build_version_reader",
+]

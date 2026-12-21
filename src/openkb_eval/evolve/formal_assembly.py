@@ -56,9 +56,11 @@ def inspect_formal_capabilities(
     ))
     calibration = _optional(calibration_path, "judge_calibration_target")
     capabilities.append(calibration)
+    calibration_state: dict[str, Any] | None = None
     if calibration_path and calibration["available"]:
         try:
             state = calibration_to_dict(load_calibration(calibration_path))
+            calibration_state = state
             capabilities.append(_cap("judge_calibration_state", True, "校准状态结构有效",
                                      judge_version=state["judge_version"], prompt_version=state["prompt_version"]))
         except Exception as exc:
@@ -67,25 +69,47 @@ def inspect_formal_capabilities(
         capabilities.append(_cap("judge_calibration_state", False, "校准目标不可用"))
 
     if not judge_consumer_url:
+        # The local consumer service may be migrated and importable, but a
+        # formal capability still needs an explicitly configured, reachable
+        # endpoint.  Never treat module presence as a running service.
         capabilities.append(_cap("judge_consumer", False, "未配置裁判校准消费端地址"))
     else:
         try:
             url = judge_consumer_url.rstrip("/") + "/health"
             req = urllib.request.Request(url, headers={"Accept": "application/json"})
             with urllib.request.urlopen(req, timeout=3) as response:
+                status_code = getattr(response, "status", None) or response.getcode()
                 data = json.loads(response.read().decode("utf-8"))
-            expected = None
-            if calibration_path and calibration.get("available"):
-                try:
-                    expected = calibration_to_dict(load_calibration(calibration_path))["judge_version"]
-                except Exception:
-                    expected = None
+            # The migrated consumer reloads the calibration on each request and
+            # reports judge_version, prompt_version and the raw file digest.
+            # Bind availability to both versions from the configured target;
+            # a reachable consumer serving another/unknown revision is not ok.
+            expected = calibration_state.get("judge_version") if calibration_state else None
+            expected_prompt = calibration_state.get("prompt_version") if calibration_state else None
             observed = data.get("judge_version")
-            same = expected is not None and observed == expected
+            observed_prompt = data.get("prompt_version")
+            healthy = status_code == 200 and data.get("status") == "ok"
+            same = (
+                healthy and expected is not None and observed == expected
+                and expected_prompt is not None and observed_prompt == expected_prompt
+            )
+            if same:
+                reason = "消费端可达且读取版本与校准目标一致"
+            elif not healthy:
+                detail = data.get("code") or data.get("error") or data.get("status") or "unknown"
+                reason = f"消费端可达但状态非 ok：{str(detail)[:80]}"
+            elif expected is None or expected_prompt is None:
+                reason = "消费端可达但缺少有效校准目标，无法核对版本"
+            elif observed != expected:
+                reason = "消费端可达但 judge_version 与校准目标不一致"
+            else:
+                reason = "消费端可达但 prompt_version 与校准目标不一致"
             capabilities.append(_cap(
-                "judge_consumer", response.status == 200 and data.get("status") == "ok" and same,
-                "消费端可达且读取版本与校准目标一致" if same else "消费端可达但版本与校准目标不一致",
+                "judge_consumer", same, reason,
                 url=judge_consumer_url, observed_version=observed, expected_version=expected,
+                observed_prompt_version=observed_prompt, expected_prompt_version=expected_prompt,
+                consumer_status=data.get("status"),
+                observed_sha256=data.get("sha256"), expected_sha256=calibration.get("sha256"),
             ))
         except Exception as exc:
             capabilities.append(_cap("judge_consumer", False, f"消费端不可达：{type(exc).__name__}", url=judge_consumer_url))
