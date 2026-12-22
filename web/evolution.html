@@ -1150,11 +1150,11 @@ function renderReadiness() {
   const capLabel = n => CAP_LABEL[n] || n;
   const missing = h.missing_capabilities || [];
   box.innerHTML = `
-    <div class="ready-box"><b>${alive ? badge('程序运行中', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">服务版本 ${esc(h.version || '—')}</span></div>
-    <div class="ready-box"><b>${profile === 'formal' ? badge('正式模式', 'ok') : badge('试运行模式（隔离）', 'warn')}</b><span class="small muted">${profile === 'formal' ? '正式模式：全部后台服务需就绪才允许启动。' : '受控验收用的试运行：允许部分后台服务未齐也能打开，不代表可正式上线。'}</span></div>
+    <div class="ready-box"><b>${alive ? badge('服务存活', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">程序运行中 · 服务版本 ${esc(h.version || '—')}</span></div>
+    <div class="ready-box"><b>${profile === 'formal' ? badge('正式模式', 'ok') : badge('隔离运行 · isolated', 'warn')}</b><span class="small muted">${profile === 'formal' ? '正式模式：全部后台服务需就绪才允许启动。' : '试运行模式（隔离 / isolated）：受控验收用，允许部分后台服务未齐也能打开，不代表可正式上线。'}</span></div>
     <div class="ready-box"><b>${h.live_ready ? badge('正式就绪', 'ok') : badge('正式能力未就绪', 'bad')}</b><span class="small muted">${h.live_ready ? '各项后台服务已全部接通，可正式开展工作。' : `还差 ${missing.length} 项后台服务未接通：${missing.map(capLabel).map(esc).join('、')}`}</span></div>`;
-  const items = (c.capabilities || []).map(item => `<li>${item.available ? '✓' : '✗'} <b>${esc(capLabel(item.capability))}</b>：${esc(item.reason || '')}</li>`).join('');
-  cap.innerHTML = (missing.length ? `<div class="banner warn"><b>还差这些后台服务未接通：</b>${missing.map(capLabel).map(esc).join('、')}。依赖它们的高级操作会如实拒绝并说明原因，不会偷偷降级充数。</div>` : '<div class="banner">所需后台服务均已接通。</div>') +
+  const items = (c.capabilities || []).map(item => `<li>${item.available ? '✓' : '✗'} <b>${esc(capLabel(item.capability))}（${esc(item.capability)}）</b>：${esc(item.reason || '')}</li>`).join('');
+  cap.innerHTML = (missing.length ? `<div class="banner warn"><b>缺项：</b>还差这些后台服务未接通：${missing.map(capLabel).map(esc).join('、')}。依赖它们的高级操作会如实拒绝并说明原因，不会偷偷降级充数。</div>` : '<div class="banner">所需后台服务均已接通。</div>') +
     `<details><summary>查看每一项后台服务的检查结果（给排查问题用）</summary><ul class="small">${items || '<li>后端未返回明细</li>'}</ul><p class="small muted">「就绪」只说明各项服务已装配且可访问；真正改配置仍需经过人工审批、真实执行回执与撤销复测。</p></details>`;
 }
 

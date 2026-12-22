@@ -1116,6 +1116,25 @@ class FormalManagementService(ManagementService):
             "note": "尚无复测请求",
         }
 
+    def _serialized_read(method: Any) -> Any:
+        """Keep the host-owned SQLite connection single-threaded per request.
+
+        FastAPI runs synchronous routes in a thread pool; the page fetches
+        several change-request details concurrently.  The base service guards
+        its own reads with ``self._lock`` (RLock), but this override reads the
+        shared ``FormalProposalStore`` after the base call has returned.  Hold
+        the same re-entrant lock across the whole override so concurrent
+        detail reads cannot interleave on one SQLite connection.
+        """
+        def wrapper(self: Any, *args: Any, **kwargs: Any) -> Any:
+            with self._lock:
+                return method(self, *args, **kwargs)
+
+        wrapper.__name__ = getattr(method, "__name__", "serialized_read")
+        wrapper.__doc__ = getattr(method, "__doc__", None)
+        return wrapper
+
+    @_serialized_read
     def get_change_request(self, identifier: str, meta: Any) -> Any:
         response = super().get_change_request(identifier, meta)
         data = response.body.get("data")

@@ -3,7 +3,7 @@
 #   用法：
 #     $env:PYTHON = 'D:\kwn\Software\miniconda\envs\env311\python.exe'   # 你的 python 路径
 #     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start_formal.ps1
-#     浏览器打开 http://127.0.0.1:8122/static/evolution.html （账号 QA1/LocalQA-1221）
+#     浏览器打开 http://127.0.0.1:8122/static/evolution.html （账号见 results/formal_accounts.json，密码本地生成、不随仓库分发）
 #
 # 前置：
 #   1) 三服务已起（scripts\start_services.ps1），且 .env 已配 OPENKB_EVALAGENT_* 令牌；

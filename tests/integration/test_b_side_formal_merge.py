@@ -12,6 +12,8 @@ import hashlib
 import json
 import sqlite3
 import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
@@ -762,6 +764,44 @@ def test_d1_pending_legacy_retrieval_order_requires_two_signatures(
         assert _target_state(target) == {**INITIAL_STATE, "retrieve_top_k": 20}
         assert writes == [{**INITIAL_STATE, "retrieve_top_k": 20}]
         assert _journal(target) == [("apply", f"auto-apply:{ref}", "APPLIED")]
+    finally:
+        service.close()
+
+
+def test_concurrent_change_request_details_share_connection_safely(tmp_path: Path) -> None:
+    """The unified page loads all proposal details in parallel.
+
+    The formal service shares one host-owned SQLite connection; its detail
+    override must hold the service RLock across the post-base formal reads.
+    Before that guard, a browser load of the three historical proposals could
+    raise ``sqlite3.InterfaceError: bad parameter or other API misuse``.
+    """
+    root = tmp_path / "concurrent"
+    target = _target(root)
+    service, _ = _open(root, target)
+    try:
+        refs = _seed(service, root / "evidence", [
+            _submission("PROP-CONC-1"),
+            _submission("PROP-CONC-2"),
+            _submission("PROP-CONC-3"),
+        ])
+        assert len(refs) == 3
+        workers = 8
+        barrier = threading.Barrier(workers)
+
+        def fetch(index: int) -> str:
+            barrier.wait(timeout=10)
+            result = service.get_change_request(
+                refs[index % len(refs)], _meta("reviewer_a"),
+            )
+            data = result.body["data"]
+            assert data["chg_id"] == refs[index % len(refs)]
+            assert isinstance(data["timeline"], list)
+            return data["chg_id"]
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            got = list(pool.map(fetch, range(24)))
+        assert sorted(set(got)) == sorted(refs)
     finally:
         service.close()
 
