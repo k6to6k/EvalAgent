@@ -74,6 +74,7 @@ class _ProviderTask:
     trigger_level: str
     batch_id: str
     result: dict[str, Any]
+    source_batch_id: str = ""
 
 
 def _resolve_path(raw: str | Path) -> Path:
@@ -248,6 +249,7 @@ class EvalProvider:
     def _find_result(
         self, *, metric_id: str, dataset_id: str, dataset_version: str,
         trigger_level: str, sampling: dict[str, Any],
+        source_batch_id: str | None = None,
     ) -> tuple[str, dict[str, Any]] | None:
         if sampling.get("strategy") != "all":
             return None
@@ -256,6 +258,9 @@ class EvalProvider:
         if dataset_id not in self.rows_by_dataset:
             return None
         for payload in self._iter_batches():
+            candidate_batch_id = str(payload.get("batch_id") or "")
+            if source_batch_id and candidate_batch_id != source_batch_id:
+                continue
             for result in payload.get("results") or []:
                 if not isinstance(result, dict):
                     continue
@@ -281,7 +286,7 @@ class EvalProvider:
                 provenance = result.get("provenance") or {}
                 if provenance.get("trigger_level") != trigger_level:
                     continue
-                return str(payload.get("batch_id") or ""), result
+                return candidate_batch_id, result
         return None
 
     # ---------------------------------------------------------------- metric tasks
@@ -296,6 +301,16 @@ class EvalProvider:
         metric_ids = body.get("metric_ids") or []
         trigger = str(body.get("trigger_level") or "")
         diagnostic_id = str(body.get("diagnostic_id") or "").strip()
+        requested_batch = body.get("source_batch_id")
+        if requested_batch is not None and not isinstance(requested_batch, str):
+            return _error("PROVIDER_SCOPE_INVALID", "source_batch_id 必须是字符串", request_id)
+        requested_batch = str(requested_batch or "").strip() or None
+        if requested_batch is not None and (
+            len(requested_batch) > 128
+            or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-"
+                   for ch in requested_batch)
+        ):
+            return _error("PROVIDER_SCOPE_INVALID", "source_batch_id 格式无效", request_id)
         if adapter_id != self.profile.adapter_id:
             return _error(
                 "PROVIDER_ADAPTER_MISMATCH",
@@ -342,11 +357,14 @@ class EvalProvider:
             dataset_version=dataset_version,
             trigger_level=trigger,
             sampling=sampling,
+            source_batch_id=requested_batch,
         )
         if found is None:
             return _error(
                 "PROVIDER_RESULT_NOT_FOUND",
-                "report store 中没有匹配该 adapter/target/track/trigger/dataset/metric 的结果",
+                "report store 中没有匹配该 adapter/target/track/trigger/dataset/metric"
+                + (f"/source_batch_id={requested_batch}" if requested_batch else "")
+                + " 的结果",
                 request_id, 404,
             )
         batch_id, stored = found
@@ -362,6 +380,7 @@ class EvalProvider:
                 result = copy.deepcopy(stored)
                 result["task_id"] = task_id
                 result["diagnostic_id"] = diagnostic_id
+                result.setdefault("source_batch_id", batch_id)
                 provenance = dict(result.get("provenance") or {})
                 if not str(provenance.get("material_origin") or "").strip():
                     provenance["material_origin"] = "registered_resources"
@@ -377,6 +396,7 @@ class EvalProvider:
                     trigger_level=trigger,
                     batch_id=batch_id,
                     result=result,
+                    source_batch_id=batch_id,
                 )
                 self._tasks[task_id] = task
                 self._task_by_request[cache_key] = task_id
@@ -405,10 +425,12 @@ class EvalProvider:
                 "trigger_level": task.trigger_level,
                 "status": "completed",
                 "progress": 100,
+                "source_batch_id": task.source_batch_id,
             },
             "metrics": [{
                 "metric_id": task.metric_id,
                 "metric_run_id": metric.get("metric_run_id"),
+                "source_batch_id": task.batch_id,
                 "dataset_ids": [task.dataset_id],
             }],
         })

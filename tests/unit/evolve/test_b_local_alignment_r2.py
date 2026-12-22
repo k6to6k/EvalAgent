@@ -7,6 +7,7 @@ when the external asset is absent.  No production/absolute path is required.
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -179,3 +180,86 @@ def test_qa_freeze_is_still_byte_identical() -> None:
     import hashlib
 
     assert hashlib.sha256(QA.read_bytes()).hexdigest() == FASTGPT_QA_SHA256
+
+
+def test_provider_optional_source_batch_lock_and_echo(tmp_path: Path) -> None:
+    """Historical Provider can be locked to one source batch instead of mixing."""
+    from fastapi.testclient import TestClient
+    from openkb_eval.eval_provider import EvalProviderProfile, create_app
+
+    qa = tmp_path / "qa.jsonl"
+    qa.write_text(
+        "\n".join([
+            json.dumps({"case_id": "c1", "dataset_id": "QA-D1", "question": "q1"}),
+            json.dumps({"case_id": "c2", "dataset_id": "QA-D2", "question": "q2"}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    version = hashlib.sha256(qa.read_bytes()).hexdigest()[:16]
+    store = tmp_path / "report_store.db"
+
+    def row(metric: str, dataset: str, value: float) -> dict:
+        return {
+            "metric_id": metric, "tested_system": "fastgpt", "adapter_id": "fg_whitebox",
+            "track": "PUBLIC", "value": value, "unit": "ratio", "status": "observation",
+            "record_kind": "formal", "diagnostic_id": None,
+            "datasets": [{"dataset_id": dataset, "version": version,
+                          "sampling_strategy": "all", "selected_count": 1}],
+            "provenance": {"trigger_level": "T2", "registry_version": "r1", "scoring_version": "s1"},
+        }
+    batches = [
+        ("batch-A", [row("recall_in_domain", "QA-D1", 0.5)]),
+        ("batch-B", [row("recall_cross_domain", "QA-D2", 0.75)]),
+    ]
+    with sqlite3.connect(store) as db:
+        db.execute("CREATE TABLE eval_batches (batch_id TEXT PRIMARY KEY, task_id TEXT, payload TEXT)")
+        for batch_id, results in batches:
+            db.execute(
+                "INSERT INTO eval_batches VALUES (?,?,?)",
+                (batch_id, "task-1", json.dumps({
+                    "batch_id": batch_id,
+                    "scope": {"tested_system": "fastgpt", "adapter_id": "fg_whitebox",
+                              "track": "PUBLIC"},
+                    "status": "completed", "results": results,
+                })),
+            )
+        db.commit()
+    app = create_app(EvalProviderProfile(
+        target_id="fastgpt", adapter_id="fg_whitebox", track="PUBLIC",
+        dataset_dir=tmp_path, report_store=store,
+    ))
+    client = TestClient(app)
+    body = {
+        "adapter_id": "fg_whitebox", "dataset_ids": ["QA-D1"],
+        "dataset_versions": {"QA-D1": version},
+        "metric_ids": ["recall_in_domain"], "trigger_level": "T2",
+        "diagnostic_id": "diag-batch-lock",
+    }
+    locked = client.post("/api/v1/tasks/create", json={**body, "source_batch_id": "batch-A"})
+    assert locked.status_code == 202, locked.text
+    task_id = locked.json()["task_id"]
+    detail = client.get(f"/api/v1/tasks/{task_id}/detail").json()
+    assert detail["task"]["source_batch_id"] == "batch-A"
+    assert detail["metrics"][0]["source_batch_id"] == "batch-A"
+    metric = client.get(
+        "/api/v1/metrics/recall_in_domain/detail",
+        params={"task_id": task_id, "tested_system": "fastgpt"},
+    ).json()
+    assert metric["result"]["source_batch_id"] == "batch-A"
+    # Requesting a metric absent from the locked batch must be reported missing,
+    # not silently filled from the other batch.
+    mismatch = client.post("/api/v1/tasks/create", json={
+        **body, "dataset_ids": ["QA-D2"], "dataset_versions": {"QA-D2": version},
+        "metric_ids": ["recall_cross_domain"], "source_batch_id": "batch-A",
+    })
+    assert mismatch.status_code == 404
+    assert mismatch.json()["error"]["code"] == "PROVIDER_RESULT_NOT_FOUND"
+    # Without a lock the old single-metric lookup behavior remains available and
+    # returns the actual source batch id.
+    unlocked = client.post("/api/v1/tasks/create", json={
+        **body, "dataset_ids": ["QA-D2"], "dataset_versions": {"QA-D2": version},
+        "metric_ids": ["recall_cross_domain"], "diagnostic_id": "diag-unlocked",
+    })
+    assert unlocked.status_code == 202
+    unlocked_detail = client.get(f"/api/v1/tasks/{unlocked.json()['task_id']}/detail").json()
+    assert unlocked_detail["metrics"][0]["source_batch_id"] == "batch-B"
