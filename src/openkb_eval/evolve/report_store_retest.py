@@ -166,6 +166,7 @@ class ReportStoreRetestProvider:
         wait_seconds: float = 30.0,
         poll_interval_s: float = 0.05,
         max_attempts: int = 3,
+        allow_unreportable: bool = False,
     ) -> None:
         self.baseline_store = Path(baseline_store).resolve()
         self.baseline_task_id = str(baseline_task_id).strip()
@@ -238,6 +239,12 @@ class ReportStoreRetestProvider:
         if type(max_attempts) is not int or max_attempts < 1:
             raise ValueError("真实复测最大执行次数须为正整数")
         self.max_attempts = max_attempts
+        # Explicit, default-off mechanism-only switch: a complete, non-synthetic
+        # diagnostic batch (for example the known 21-question Wiki baseline)
+        # may be used for an *isolated wiring proof*, never for formal acceptance.
+        # With the default false, the historical fail-closed reportability gate
+        # is unchanged.
+        self.allow_unreportable = bool(allow_unreportable)
         self.prefix = str(prefix).strip() or "s4_candidates"
         required_paths = [
             ("基线 report store", self.baseline_store),
@@ -695,7 +702,20 @@ class ReportStoreRetestProvider:
                 or qualification.get("reportable") is not True
                 or str(provenance.get("material_origin") or "").startswith("synthetic")
             ):
-                state, reason = MetricResultStatus.UNCERTAIN, reason or "诊断或未入档结果不能作为正式验证依据"
+                diagnostic_unusable = (
+                    row.get("diagnostic_id") is not None
+                    or str(provenance.get("material_origin") or "").lower().startswith("synthetic")
+                )
+                if self.allow_unreportable and not diagnostic_unusable:
+                    # Explicit mechanism-only mode (config allow_unreportable=true):
+                    # the batch is real and complete but not formally reportable.
+                    # It can exercise the runtime/archive wiring in an isolated
+                    # evidence run; it must never be cited as a formal acceptance
+                    # result.  Default mode stays fail-closed.
+                    state = MetricResultStatus.MEASURABLE
+                    reason = reason or "机制验证：批次真实但非正式可报（allow_unreportable）"
+                else:
+                    state, reason = MetricResultStatus.UNCERTAIN, reason or "诊断或未入档结果不能作为正式验证依据"
             interval = row.get("confidence_interval") or {}
             locator = (
                 f"report-store://{quote(batch_id, safe='')}/{code}"
@@ -1000,11 +1020,12 @@ def build_report_store_retest_coordinator(
 ) -> Any:
     """Build a coordinator from a secret-free JSON provider configuration."""
     from datetime import timedelta
-    from openkb_eval.evolve.rollback_retest import RollbackRetestCoordinator
+    from openkb_eval.evolve.rollback_retest import RollbackRetestCoordinator, parse_gain_settings
 
     cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
     if not isinstance(cfg, dict):
         raise ValueError("真实复测配置须为 JSON 对象")
+    gain_policy, gain_period, gain_actor_id = parse_gain_settings(cfg)
     current_version = _version_reader(cfg.get("current_version") or {})
     qa_path = Path(cfg["qa_path"])
     dataset_version = sha256(qa_path.read_bytes()).hexdigest()[:16]
@@ -1046,12 +1067,16 @@ def build_report_store_retest_coordinator(
         wait_seconds=float(cfg.get("wait_s", cfg.get("wait_seconds", 30.0))),
         poll_interval_s=float(cfg.get("poll_interval_s", 0.05)),
         max_attempts=int(cfg.get("max_attempts", 3)),
+        allow_unreportable=bool(cfg.get("allow_unreportable", False)),
     )
     return RollbackRetestCoordinator(
         store, provider, actor_id=str(cfg.get("actor_id") or actor_id),
         window=timedelta(seconds=float(cfg.get("window_s", 3600))),
         metric_ids=tuple(cfg.get("metric_ids") or ()),
         max_polls=int(cfg.get("max_polls", 10)),
+        gain_policy=gain_policy,
+        gain_period=gain_period,
+        gain_actor_id=gain_actor_id,
     )
 
 

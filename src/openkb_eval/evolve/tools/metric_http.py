@@ -891,7 +891,11 @@ def build_http_retest_coordinator(store: Any, config_path: Any, *,
     from datetime import timedelta
     import os
 
-    from openkb_eval.evolve.rollback_retest import HttpRollbackRetestProvider, RollbackRetestCoordinator
+    from openkb_eval.evolve.rollback_retest import (
+        HttpRollbackRetestProvider,
+        RollbackRetestCoordinator,
+        parse_gain_settings,
+    )
     from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
     from openkb_eval.evolve.verification_metric import VerificationScope
 
@@ -899,6 +903,7 @@ def build_http_retest_coordinator(store: Any, config_path: Any, *,
     cfg = json.loads(config_path.read_text(encoding="utf-8"))
     if not isinstance(cfg, dict):
         raise ValueError("真实复测配置须为 JSON 对象")
+    gain_policy, gain_period, gain_actor_id = parse_gain_settings(cfg)
     baseline_version = cfg.get("baseline_version", "v1")
     if not isinstance(baseline_version, str) or not baseline_version.strip():
         raise ValueError("baseline_version 须为配置中固定的非空摘要字符串")
@@ -934,6 +939,7 @@ def build_http_retest_coordinator(store: Any, config_path: Any, *,
         store, provider, actor_id=actor_id,
         window=timedelta(seconds=float(cfg.get("window_s", 3600))),
         metric_ids=metric_ids, max_polls=int(cfg.get("max_polls", 10)),
+        gain_policy=gain_policy, gain_period=gain_period, gain_actor_id=gain_actor_id,
     )
 
 

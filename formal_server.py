@@ -901,6 +901,109 @@ class FormalManagementService(ManagementService):
             }, message="复测已归档" if result.get("status") == "ROLLED_BACK_ARCHIVED" else "复测已派发",
                meta=meta)
 
+    # -- post-apply gain observation / verdict (real, two-period) -----------
+
+    def _gain_coordinator_or_503(self) -> Any:
+        coordinator = self._retest_coordinator
+        if coordinator is None or not hasattr(coordinator, "advance_gain_observation"):
+            raise ApiError(
+                3001,
+                "尚未接入收益观察与真实复测执行器（需要配置含 gain_policy 的 retest 配置）",
+                http_status=503,
+            )
+        return coordinator
+
+    def _gain_operator(self, meta: Any, action: str) -> str:
+        actor = self._require_actor(meta)
+        if self._formal_roster.role_of(actor) is None:
+            raise ApiError(1004, f"当前身份无权执行{action}", http_status=403)
+        return actor
+
+    def _gain_call(self, identifier: str, action: str, call: Any) -> dict[str, Any]:
+        """Run one durable gain-verification step under the service write lock."""
+        with self._lock:
+            try:
+                result = call()
+                self._connection.commit()
+            except ProposalLifecycleError as exc:
+                self._connection.rollback()
+                code = getattr(exc, "error_code", None) or "GAIN_VERIFICATION_FAILED"
+                retryable = code in {
+                    "METRIC_BASELINE_UNAVAILABLE", "METRIC_QUERY_UNAVAILABLE",
+                    "METRIC_SUBMISSION_UNAVAILABLE",
+                }
+                raise ApiError(
+                    3001, f"{action}未完成：{exc}",
+                    data={"gain_error_code": code, "gain_retryable": retryable},
+                    http_status=409,
+                ) from exc
+            except (TimeoutError, ConnectionError) as exc:
+                self._connection.rollback()
+                raise ApiError(
+                    3001, f"{action}结果暂时未知：{type(exc).__name__}: {exc}",
+                    data={"gain_error_code": type(exc).__name__, "gain_retryable": True},
+                ) from exc
+            except Exception as exc:
+                self._connection.rollback()
+                raise ApiError(
+                    3001, f"{action}未完成：{type(exc).__name__}: {exc}",
+                    data={"gain_error_code": type(exc).__name__, "gain_retryable": False},
+                ) from exc
+        return result
+
+    def start_gain_verification(self, identifier: str, payload: Any, meta: Any) -> Any:
+        """Start a policy-locked, two-period observation after APPLIED."""
+        self._gain_operator(meta, "启动收益观察")
+        body = require_object(payload or {})
+        reason = body.get("reason")
+        if reason is not None and (not isinstance(reason, str) or len(reason) > 2000):
+            raise ApiError(1002, "reason 须为不超过 2000 字的文本")
+        coordinator = self._gain_coordinator_or_503()
+        result = self._gain_call(
+            identifier, "启动收益观察", lambda: coordinator.start_gain_observation(identifier),
+        )
+        return success({
+            "chg_id": identifier, "action": "start_gain_verification",
+            "gain_verification": result,
+        }, message="收益观察已归档" if result.get("state") == "ARCHIVED" else "收益观察已启动",
+           meta=meta)
+
+    def advance_gain_observation(self, identifier: str, payload: Any, meta: Any) -> Any:
+        """Idempotent scheduler/manual tick; auto-verdicts after both periods close."""
+        self._gain_operator(meta, "推进收益观察")
+        require_object(payload or {})
+        coordinator = self._gain_coordinator_or_503()
+        result = self._gain_call(
+            identifier, "推进收益观察", lambda: coordinator.advance_gain_observation(identifier),
+        )
+        return success({
+            "chg_id": identifier, "action": "advance_gain_observation",
+            "gain_verification": result,
+        }, message="收益观察已归档" if result.get("state") == "ARCHIVED" else "收益观察进行中",
+           meta=meta)
+
+    def record_gain_verdict(self, identifier: str, payload: Any, meta: Any) -> Any:
+        """Authorized manual verdict fallback after closed, comparable periods."""
+        actor = self._gain_operator(meta, "记录收益判定")
+        body = require_object(payload)
+        raw_verdict = body.get("verdict")
+        reason = body.get("reason")
+        if not isinstance(raw_verdict, str) or not raw_verdict.strip():
+            raise ApiError(1002, "verdict 必填（CONFIRMED 或 EXPIRED）")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 2000:
+            raise ApiError(1002, "reason 必填，且不超过 2000 字")
+        coordinator = self._gain_coordinator_or_503()
+        result = self._gain_call(
+            identifier, "记录收益判定",
+            lambda: coordinator.record_gain_verdict(
+                identifier, actor_id=actor, verdict=raw_verdict, reason=reason.strip(),
+            ),
+        )
+        return success({
+            "chg_id": identifier, "action": "record_gain_verdict",
+            "gain_verification": result,
+        }, message="收益判定已归档", meta=meta)
+
     def _retest_progress(self, record: Any, recovery: dict[str, Any] | None) -> dict[str, Any]:
         """Derive an explicit retest state from durable events/archive only."""
         if recovery is not None:
@@ -999,6 +1102,16 @@ class FormalManagementService(ManagementService):
             data["retest_error_code"] = retest_progress.get("error_code")
             data["retest_retryable"] = retest_progress.get("retryable", False)
             data["baseline_precheck"] = self._get_baseline_precheck(identifier)
+            if self._retest_coordinator is not None and hasattr(
+                self._retest_coordinator, "gain_status"
+            ):
+                try:
+                    data["gain_verification"] = self._retest_coordinator.gain_status(identifier)
+                except Exception as exc:  # noqa: BLE001 - readback must remain available
+                    data["gain_verification"] = {
+                        "state": "UNREADABLE",
+                        "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+                    }
             history_reader = getattr(self._formal_store, "get_approval_floor_history", None)
             audit_reader = getattr(self._formal_store, "get_risk_audit", None)
             data["approval_floor_history"] = history_reader(identifier) if callable(history_reader) else []
@@ -1319,6 +1432,17 @@ def main() -> None:
         service._retest_coordinator = build_retest_coordinator(
             service._formal_store, retest_path,
         )
+        if hasattr(service._retest_coordinator, "set_gain_authorizers"):
+            gain_actor = getattr(service._retest_coordinator, "gain_actor_id", None)
+            executor_actor = getattr(service._retest_coordinator, "actor_id", None)
+
+            def _can_drive_gain(actor: str, _source: Any) -> bool:
+                return actor in {gain_actor, executor_actor} or roster.role_of(actor) is not None
+
+            service._retest_coordinator.set_gain_authorizers(
+                authorize_verification=_can_drive_gain,
+                authorize_judgment=_can_drive_gain,
+            )
     if args.profile == "formal" and retest_path is not None:
         def _lock_baseline(current_service: Any, code: str, record: Any) -> Any:
             return preimplementation_baseline_lock(

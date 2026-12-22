@@ -2534,6 +2534,26 @@ class ManagementService:
         """撤销成功后按 change-request 维度复测；未撤销不得复测。"""
         return self._change_action(identifier, payload, meta, action="retest")
 
+    #: Post-apply gain observation is only available in hosts that wire a real
+    #: verification provider.  Generic management servers fail closed.
+    def start_gain_verification(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
+        raise ApiError(
+            3001, "当前部署未配置收益观察编排（需要真实验证提供器与 gain_policy）",
+            http_status=503,
+        )
+
+    def advance_gain_observation(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
+        raise ApiError(
+            3001, "当前部署未配置收益观察编排（需要真实验证提供器与 gain_policy）",
+            http_status=503,
+        )
+
+    def record_gain_verdict(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
+        raise ApiError(
+            3001, "当前部署未配置收益观察编排（需要真实验证提供器与 gain_policy）",
+            http_status=503,
+        )
+
     def resume_change_request(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
         """Continuation is a host-specific capability; generic hosts reject safely."""
         self._require_actor(meta)

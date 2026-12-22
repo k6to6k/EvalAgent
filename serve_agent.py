@@ -132,6 +132,18 @@ def configure_retest(service: Any, retest_config: Path | str | None = None) -> A
     service._retest_coordinator = build_retest_coordinator(
         service._formal_store, path,
     )
+    roster = getattr(service, "_formal_roster", None)
+    if roster is not None and hasattr(service._retest_coordinator, "set_gain_authorizers"):
+        gain_actor = getattr(service._retest_coordinator, "gain_actor_id", None)
+        executor_actor = getattr(service._retest_coordinator, "actor_id", None)
+
+        def _can_drive_gain(actor: str, _source: Any) -> bool:
+            return actor in {gain_actor, executor_actor} or roster.role_of(actor) is not None
+
+        service._retest_coordinator.set_gain_authorizers(
+            authorize_verification=_can_drive_gain,
+            authorize_judgment=_can_drive_gain,
+        )
     return service
 
 

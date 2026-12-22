@@ -6,6 +6,7 @@ from datetime import timedelta
 from pathlib import Path
 import json
 import sqlite3
+import time
 
 import pytest
 
@@ -24,7 +25,8 @@ from openkb_eval.evolve.proposal_store import ProposalSubmission
 from openkb_eval.evolve.report_store_retest import ReportStoreRetestProvider
 from openkb_eval.evolve.rollback_retest import RollbackRetestCoordinator
 from openkb_eval.evolve.verification_metric import (
-    VerificationMetricBatch, VerificationMetricResult, VerificationRequest, VerificationScope,
+    GainThreshold, VerificationGainPolicy, VerificationMetricBatch, VerificationMetricResult,
+    VerificationRequest, VerificationScope,
 )
 
 TARGET = "s4_candidates"
@@ -1324,5 +1326,143 @@ def test_report_store_provider_non_reportable_batch_blocks_and_never_reruns(
         assert record is not None
         assert len(_phase(_verification_events(store, ref), "REQUEST")) == 1
         assert len(_phase(_verification_events(store, ref), "TASK")) == 1
+    finally:
+        conn.close()
+
+
+# -- post-apply gain observation (real coordinator, fake provider) -----------------
+
+
+class _GainProvider(_Provider):
+    """Fake real provider that returns one unique comparable batch per cycle."""
+
+    def __init__(self, observed_value: float) -> None:
+        super().__init__()
+        self.observed_value = observed_value
+        self.ready = True
+
+    def lookup(self, request: VerificationRequest):
+        self.lookup_calls += 1
+        return _batch(
+            task_id=request.task_id,
+            batch_id=f"new-real-batch-{request.binding.cycle_id}",
+            version=request.system_version,
+            measured_at=utcnow() + timedelta(microseconds=self.lookup_calls),
+            value=self.observed_value,
+            request=request,
+            run_id="RUN-20261220-0002",
+        )
+
+
+def _gain_policy() -> VerificationGainPolicy:
+    return VerificationGainPolicy(
+        thresholds=(GainThreshold(metric_id=METRIC, direction="increase", min_delta=0.01),),
+        observation_periods=2,
+    )
+
+
+@pytest.mark.parametrize(
+    ("observed_value", "expected_status", "expected_verdict"),
+    [(0.8492, "EXPIRED", "falsified"), (0.90, "CONFIRMED", "gain_confirmed")],
+)
+def test_gain_observation_runs_two_real_cycles_and_archives(
+    tmp_path: Path, observed_value: float, expected_status: str, expected_verdict: str,
+) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied(conn, store, tmp_path)
+        provider = _GainProvider(observed_value)
+        coordinator = RollbackRetestCoordinator(
+            store, provider, gain_policy=_gain_policy(),
+            gain_period=timedelta(seconds=0.7), gain_actor_id="scheduler",
+        )
+
+        first = coordinator.start_gain_observation(ref)
+        assert first["state"] == "PENDING"
+        assert first["status"] == "VERIFYING"
+        assert len(first["cycles"]) == 2
+        assert len(first["observations"]) == 1
+        assert store.get(ref).status is ProposalStatus.VERIFYING
+
+        time.sleep(0.8)
+        second = coordinator.advance_gain_observation(ref)
+        assert second["state"] == "PENDING"
+        assert len(second["observations"]) == 2
+        assert store.get(ref).status is ProposalStatus.VERIFYING
+
+        time.sleep(0.8)
+        final = coordinator.advance_gain_observation(ref)
+        assert final["state"] == "ARCHIVED"
+        assert final["status"] == expected_status
+        archive = final["archive"]
+        assert archive["verdict"] == expected_status
+        assert archive["decision_kind"] == "AUTO_GAIN"
+        assert len(archive["comparisons"]) == 2
+        assert all(not item["passed"] for item in archive["comparisons"]) is (
+            expected_status == "EXPIRED"
+        )
+
+        record = store.get(ref)
+        assert record is not None
+        assert record.status.value == expected_status
+        assert record.rollback_status.value == "NOT_REQUIRED"
+        assert provider.submit_calls == 2
+        row = conn.execute(
+            "SELECT verdict FROM evolution_archive WHERE proposal_id = "
+            "(SELECT id FROM change_request WHERE chg_code = ?)", (ref,),
+        ).fetchone()
+        assert row is not None and row[0] == expected_verdict
+        assert store.get_rollback_recovery(ref) is None
+        assert conn.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='rollback_recovery_archive'"
+        ).fetchone()[0] == 0
+
+        # Scheduler replay is idempotent: no extra provider call or archive row.
+        replay = coordinator.advance_gain_observation(ref)
+        assert replay["state"] == "ARCHIVED"
+        assert provider.submit_calls == 2
+        assert conn.execute("SELECT count(*) FROM evolution_archive").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_gain_start_without_policy_fails_closed_before_locking_plan(tmp_path: Path) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied(conn, store, tmp_path)
+        provider = _GainProvider(0.9)
+        coordinator = RollbackRetestCoordinator(
+            store, provider, gain_period=timedelta(seconds=0.7), gain_actor_id="scheduler",
+        )
+        with pytest.raises(ProposalLifecycleError) as caught:
+            coordinator.start_gain_observation(ref)
+        assert caught.value.error_code == "VERIFICATION_GAIN_POLICY_REQUIRED"
+        phases = [
+            (event.detail or {}).get("phase")
+            for event in store.get(ref).later_events
+            if event.event_type == "VERIFICATION"
+        ]
+        assert "PLAN" not in phases
+        assert "START" not in phases
+        assert store.get_archive(ref) is None
+        assert provider.submit_calls == 0
+    finally:
+        conn.close()
+
+
+def test_gain_start_rejects_rolled_back_proposal(tmp_path: Path) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _rollback_ref = _seed_applied_rollback(conn, store, tmp_path)
+        provider = _GainProvider(0.9)
+        coordinator = RollbackRetestCoordinator(
+            store, provider, gain_policy=_gain_policy(),
+            gain_period=timedelta(seconds=0.7), gain_actor_id="scheduler",
+        )
+        with pytest.raises(ProposalLifecycleError) as caught:
+            coordinator.start_gain_observation(ref)
+        assert caught.value.error_code == "CHANGE_ROLLBACK_STARTED"
+        assert provider.submit_calls == 0
+        assert store.get_archive(ref) is None
     finally:
         conn.close()
