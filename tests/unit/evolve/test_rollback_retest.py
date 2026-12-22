@@ -1466,3 +1466,49 @@ def test_gain_start_rejects_rolled_back_proposal(tmp_path: Path) -> None:
         assert store.get_archive(ref) is None
     finally:
         conn.close()
+
+
+def test_manual_gain_verdict_archives_after_two_closed_cycles(tmp_path: Path) -> None:
+    conn, store, _ = _formal(tmp_path)
+    try:
+        ref, _ = _seed_applied(conn, store, tmp_path)
+        provider = _GainProvider(0.90)
+        coordinator = RollbackRetestCoordinator(
+            store, provider, gain_policy=_gain_policy(),
+            gain_period=timedelta(seconds=0.7), gain_actor_id="scheduler",
+        )
+        first = coordinator.start_gain_observation(ref)
+        assert first["state"] == "PENDING"
+        time.sleep(0.8)
+        # Drive the second cycle without the automatic verdict hook, as a
+        # caller that wants an authorized human verdict would.
+        completed = coordinator.verification.advance_cycles(
+            ref, actor_id="scheduler", period=timedelta(seconds=0.7),
+        )
+        coordinator._persist()
+        if not completed:
+            time.sleep(0.8)
+            completed = coordinator.verification.advance_cycles(
+                ref, actor_id="scheduler", period=timedelta(seconds=0.7),
+            )
+            coordinator._persist()
+        assert completed is True
+        assert store.get_archive(ref) is None
+
+        result = coordinator.record_gain_verdict(
+            ref, actor_id="scheduler", verdict="CONFIRMED",
+            reason="manual reviewer accepts the two closed comparable cycles",
+        )
+        assert result["state"] == "ARCHIVED"
+        assert result["archive"]["verdict"] == "CONFIRMED"
+        assert store.get(ref).status is ProposalStatus.CONFIRMED
+        assert store.get_archive(ref) is not None
+        # Different verdict on an already archived proposal is a conflict.
+        with pytest.raises(ProposalLifecycleError) as caught:
+            coordinator.record_gain_verdict(
+                ref, actor_id="scheduler", verdict="EXPIRED", reason="conflicting manual verdict",
+            )
+        assert caught.value.error_code == "VERIFICATION_VERDICT_CONFLICT"
+        assert conn.execute("SELECT count(*) FROM evolution_archive").fetchone()[0] == 1
+    finally:
+        conn.close()
