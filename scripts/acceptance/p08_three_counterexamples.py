@@ -6,11 +6,18 @@
   controlled-growth period is diagnostic-only; neither may be formally scored.
 * assembly: missing live dependencies leave the formal capability report
   not-ready (never silently ready); FastGPT has no local-JSON retrieval executor.
+
+The candidate checkout defaults to this repository root (override ``--root`` /
+``OPENKB_P08_ROOT``, e.g. for the historical B checkout).  The FastGPT
+comparison replays a historical shared-run database that has no portable
+default and must be supplied explicitly (``--fastgpt-db`` /
+``OPENKB_P08_FASTGPT_DB``); it is never assumed to be the current candidate.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -19,14 +26,17 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from p08_scenario_lib import BEFORE, make_accounts, request, seed_pending, serve, snapshot, state  # noqa: E402
 
-ROOT = Path(r"D:\学习\KEYAN\EvalAgent_B_P0_5至P0_8_20261221")
-HANDOFF = Path(r"D:\学习\KEYAN\openkb-eval_src\B侧P0-5至P0-8连续实施_DeepSeek_20261221_2016")
-FASTGPT_DB = Path(r"D:\学习\KEYAN\openkb-eval_src\A侧交付_20261221\运行结果数据\eval\agent_input\shared_v13.sqlite3")
+REPO_ROOT = Path(__file__).resolve().parents[2]
 T0 = "aa319cc17e4d473a8caf24d9777b98bf"
 PERIOD1 = "4a53ec74bb144725a2dbde51f53c5685"
 
 
-def legacy(work: Path) -> dict:
+def _env_path(name: str) -> Path | None:
+    value = os.environ.get(name, "").strip()
+    return Path(value) if value else None
+
+
+def legacy(work: Path, root: Path) -> dict:
     d = work / "legacy"
     if d.exists():
         shutil.rmtree(d)
@@ -34,12 +44,12 @@ def legacy(work: Path) -> dict:
     accounts = make_accounts()
     cal = d / "calibration.json"
     cal.write_text(json.dumps(BEFORE), encoding="utf-8")
-    ref = seed_pending(ROOT, d / "handoff.sqlite", d / "handoff.sqlite.evidence", cal)
-    with serve(ROOT, d, accounts, "normal") as (base, _p):
+    ref = seed_pending(root, d / "handoff.sqlite", d / "handoff.sqlite.evidence", cal)
+    with serve(root, d, accounts, "normal") as (base, _p):
         first = request(base, accounts, ref, "approve", "QA1")
         snap1 = state(d)
         snapshot(d, "one_of_two")
-    with serve(ROOT, d, accounts, "normal") as (base, _p):
+    with serve(root, d, accounts, "normal") as (base, _p):
         read = request(base, accounts, ref)
         snap2 = state(d)
         second = request(base, accounts, ref, "approve", "Ops1")
@@ -61,16 +71,16 @@ def legacy(work: Path) -> dict:
             "applied": {k: snap3[k] for k in ("status", "signatures", "writes", "journal", "file")}}
 
 
-def unmapped() -> dict:
+def unmapped(root: Path, fastgpt_db: Path) -> dict:
     from openkb_eval.evolve.fastgpt_comparability import (
         assess_fastgpt_run, assess_wiki_220_mismatch, formal_fastgpt_gate,
     )
 
-    wiki = assess_wiki_220_mismatch(ROOT)
-    direct = assess_fastgpt_run(FASTGPT_DB, T0, qa_path=ROOT / "data" / "wiki_e2e" / "QA-D3.cases.jsonl")
-    allowed_current, _ = formal_fastgpt_gate(FASTGPT_DB, T0)
-    allowed_period, period = formal_fastgpt_gate(FASTGPT_DB, PERIOD1)
-    allowed_diag, _ = formal_fastgpt_gate(FASTGPT_DB, PERIOD1, allow_diagnostic=True)
+    wiki = assess_wiki_220_mismatch(root)
+    direct = assess_fastgpt_run(fastgpt_db, T0, qa_path=root / "data" / "wiki_e2e" / "QA-D3.cases.jsonl")
+    allowed_current, _ = formal_fastgpt_gate(fastgpt_db, T0)
+    allowed_period, period = formal_fastgpt_gate(fastgpt_db, PERIOD1)
+    allowed_diag, _ = formal_fastgpt_gate(fastgpt_db, PERIOD1, allow_diagnostic=True)
     ok = (
         wiki["gold_doc_intersection"] == 0 and wiki["fastgpt_cases_mappable_to_wiki"] == 0
         and wiki["wiki_21_cases_mapped_to_run4"] == 21
@@ -88,13 +98,13 @@ def unmapped() -> dict:
                              "diagnostic_allowed": allowed_diag}}
 
 
-def assembly(work: Path) -> dict:
+def assembly(work: Path, root: Path) -> dict:
     from openkb_eval.agent_core.agent_settings import Approver
     from openkb_eval.evolve.formal_assembly import inspect_formal_capabilities
 
     empty_db = work / "assembly.sqlite"
     empty_db.write_bytes(b"")
-    cfg = ROOT / "config" / "agent.fastgpt.yaml"
+    cfg = root / "config" / "agent.fastgpt.yaml"
     report = inspect_formal_capabilities(
         config_path=cfg, handoff_db=empty_db,
         accounts={"QA1": {"role": "quality"}, "Ops1": {"role": "ops"}},
@@ -121,14 +131,46 @@ def assembly(work: Path) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="Historical/migrated control cases: legacy pending restart, FastGPT/Wiki "
+                    "unmapped QA, and fail-closed assembly.",
+    )
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--root", type=Path,
+                        help="candidate checkout root (default: $OPENKB_P08_ROOT or this repository root)")
+    parser.add_argument("--fastgpt-db", type=Path,
+                        help="historical FastGPT shared-run SQLite database "
+                             "(default: $OPENKB_P08_FASTGPT_DB)")
     args = parser.parse_args(argv)
+    root = (args.root or _env_path("OPENKB_P08_ROOT") or REPO_ROOT).resolve()
+    fastgpt_db = args.fastgpt_db or _env_path("OPENKB_P08_FASTGPT_DB")
+    if fastgpt_db is None:
+        print("error: missing --fastgpt-db or OPENKB_P08_FASTGPT_DB "
+              "(historical FastGPT shared-run database; no portable default)", file=sys.stderr)
+        return 2
+    if not fastgpt_db.is_file():
+        print(f"error: FastGPT run database not found: {fastgpt_db} "
+              "(check --fastgpt-db / OPENKB_P08_FASTGPT_DB)", file=sys.stderr)
+        return 2
+    required = [
+        root / "src" / "openkb_eval",
+        root / "formal_server.py",
+        root / "config" / "agent.fastgpt.yaml",
+        root / "data" / "wiki_e2e" / "QA-D3.cases.jsonl",
+        root / "data" / "wiki_e2e" / "agent.wiki.yaml",
+        root / "eval" / "datasets" / "LOCAL-2026-EXPANDED" / "qa.jsonl",
+        root / "data" / "fastgpt_e2e" / "fastgpt_recall_rules.yaml",
+    ]
+    absent = [str(path) for path in required if not path.exists()]
+    if absent:
+        print(f"error: candidate root is incomplete: {root}; missing:\n  " + "\n  ".join(absent)
+              + "\n(pass --root or set OPENKB_P08_ROOT)", file=sys.stderr)
+        return 2
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
-    sys.path.insert(0, str(ROOT / "src"))
-    results = [legacy(work), unmapped(), assembly(work)]
+    sys.path.insert(0, str(root / "src"))
+    results = [legacy(work, root), unmapped(root, fastgpt_db), assembly(work, root)]
     summary = {"cases": results, "passed": sum(1 for r in results if r["ok"]),
                "total": len(results), "all_ok": all(r["ok"] for r in results)}
     args.out.parent.mkdir(parents=True, exist_ok=True)

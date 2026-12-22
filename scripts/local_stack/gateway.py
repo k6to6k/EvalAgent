@@ -1,28 +1,66 @@
 """Local OpenAI-compatible forwarding gateway (8090) for the assembled local stack.
 
-Reads the existing local key.env at startup; never logs or returns the key.
+Reads a local key.env at startup; never logs or returns the key.
 Forwards /v1/chat/completions to the configured upstream DeepSeek endpoint and
 exposes /health + /v1/models so both EvalAgent and probes can verify liveness.
 This is a real model call (not a mock); the upstream key stays outside the repo.
+
+The key file is explicit: ``--key-env PATH`` (or env ``OPENKB_LOCAL_KEY_ENV``),
+defaulting to ``<repo root>/key.env``.  It must define DEEPSEEK_BASE_URL and
+DEEPSEEK_API_KEY; no key value is embedded in this script or its output.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import pathlib
+import sys
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-KEY_ENV = pathlib.Path(r"D:\学习\KEYAN\openkb-eval_src\key.env")
+REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+DEFAULT_KEY_ENV = REPO_ROOT / "key.env"
 
 
-def load_upstream() -> tuple[str, str]:
+class KeyEnvError(RuntimeError):
+    """The local key.env is missing, unreadable, or lacks a required entry."""
+
+
+def default_key_env() -> pathlib.Path:
+    """Return ``$OPENKB_LOCAL_KEY_ENV`` when set, else ``<repo root>/key.env``."""
+    override = os.environ.get("OPENKB_LOCAL_KEY_ENV", "").strip()
+    return pathlib.Path(override) if override else DEFAULT_KEY_ENV
+
+
+def load_upstream(path: pathlib.Path | str | None = None) -> tuple[str, str]:
+    """Read (base_url, api_key) from *path* (default: ``default_key_env()``).
+
+    Error messages name the key file and the missing entry, never a value.
+    """
+    key_env = pathlib.Path(path) if path is not None else default_key_env()
+    try:
+        text = key_env.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        raise KeyEnvError(
+            f"key.env not found: {key_env}; pass --key-env or set OPENKB_LOCAL_KEY_ENV"
+        ) from None
+    except OSError as exc:
+        raise KeyEnvError(f"cannot read key.env {key_env}: {exc}") from exc
     vals: dict[str, str] = {}
-    for line in KEY_ENV.read_text(encoding="utf-8-sig").splitlines():
-        if "=" in line:
-            k, v = line.split("=", 1)
-            vals[k.strip()] = v.strip().strip('"')
+    for line in text.splitlines():
+        stripped = line.strip()
+        if "=" not in stripped or stripped.startswith("#"):
+            continue
+        k, v = stripped.split("=", 1)
+        vals[k.strip()] = v.strip().strip('"')
+    missing = [name for name in ("DEEPSEEK_BASE_URL", "DEEPSEEK_API_KEY") if not vals.get(name)]
+    if missing:
+        raise KeyEnvError(
+            f"missing {', '.join(missing)} in key.env {key_env} "
+            "(expected DEEPSEEK_BASE_URL and DEEPSEEK_API_KEY)"
+        )
     return vals["DEEPSEEK_BASE_URL"].rstrip("/"), vals["DEEPSEEK_API_KEY"]
 
 
@@ -85,11 +123,23 @@ class Handler(BaseHTTPRequestHandler):
             self._json(502, {"error": {"message": f"upstream error: {type(exc).__name__}"}})
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser()
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description="Local OpenAI-compatible forwarding gateway (8090) for the assembled local stack.",
+    )
     ap.add_argument("--port", type=int, default=8090)
-    args = ap.parse_args()
-    Handler.upstream, Handler.api_key = load_upstream()
+    ap.add_argument(
+        "--key-env", type=pathlib.Path, default=None,
+        help="key.env with DEEPSEEK_BASE_URL and DEEPSEEK_API_KEY "
+             "(default: $OPENKB_LOCAL_KEY_ENV or <repo root>/key.env)",
+    )
+    args = ap.parse_args(argv)
+    try:
+        Handler.upstream, Handler.api_key = load_upstream(args.key_env)
+    except KeyEnvError as exc:
+        print(f"gateway: error: {exc}", file=sys.stderr)
+        return 2
+    print(f"[gateway] listening on http://127.0.0.1:{args.port}", flush=True)
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
     return 0
 

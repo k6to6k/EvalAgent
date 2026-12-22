@@ -31,8 +31,8 @@
 
 ## 脚本
 
-- `gateway.py`：真实模型转发网关（读 `D:\学习\KEYAN\openkb-eval_src\key.env`；换机器需改 `KEY_ENV`）。不含密钥。
-- `browser_live.py`：真实浏览器触发并轮询五阶段、抓图；`browser_logout.py`：登录/登出/401 验证。
-- `collect_evidence.py`：把运行 DB 摘要、操作账本、目标快照、基线摘要、服务健康、LLM 调用证明复制到交接 `08_…`（不复制账号/令牌）。
+- `gateway.py`：真实模型转发网关；密钥文件用 `--key-env` 或 `OPENKB_LOCAL_KEY_ENV` 指定（默认 `<仓库根>/key.env`，须含 `DEEPSEEK_BASE_URL` 与 `DEEPSEEK_API_KEY`，缺失时报错退出）。不含密钥。
+- `browser_live.py`：真实浏览器触发并轮询五阶段、抓图；`browser_logout.py`：登录/登出/401 验证。基址用 `OPENKB_LOCAL_BASE_URL`（默认 `http://127.0.0.1:8127`），运行目录用 `OPENKB_LOCAL_STACK_DIR`（默认 `<仓库根>/_local_stack`），证据目录用 `OPENKB_LOCAL_OUT_DIR`，账号文件用 `OPENKB_LOCAL_ACCOUNTS_FILE`；浏览器可用 `--browser` / `OPENKB_BROWSER_EXECUTABLE` 指定，否则自动探测 Playwright/Chrome/Edge。
+- `collect_evidence.py`：把运行 DB 摘要、操作账本、目标快照、基线摘要、服务健康、LLM 调用证明复制到交接 `08_…`（不复制账号/令牌）；输入输出用 `--stack-dir` / `OPENKB_LOCAL_STACK_DIR`、`--handoff` / `OPENKB_HANDOFF_DIR`、`--out` / `OPENKB_LOCAL_EVIDENCE_DIR` 指定。
 
 > 运行目录、`.secrets`、指标存储、runtime 账号、日志里的敏感上下文均不进入 git/交接；不要提交 `results/evidence/wiki/*.json`（本地运行产物，已在交付前清理）。

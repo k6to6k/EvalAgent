@@ -1,18 +1,31 @@
-"""Collect sanitized evidence from the assembled local stack into the handoff."""
+"""Collect sanitized evidence from the assembled local stack into a handoff dir.
+
+The stack dir and output location are explicit (CLI flag > env var > default):
+  --stack-dir / OPENKB_LOCAL_STACK_DIR     assembled local stack (default <repo>/_local_stack)
+  --handoff   / OPENKB_HANDOFF_DIR         handoff package root (required unless --out is given)
+  --out       / OPENKB_LOCAL_EVIDENCE_DIR  evidence output dir
+                                           (default <handoff>/08_本地完整服务与实时五阶段)
+Only read-only extracts are written; accounts and tokens are not copied.
+"""
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
+import sys
 import urllib.request
 from pathlib import Path
 
-LS = Path(r"D:\学习\KEYAN\openkb-eval_src\_local_stack")
-HANDOFF = Path(r"D:\学习\KEYAN\openkb-eval_src\B侧P0-5至P0-8连续实施_DeepSeek_20261221_2016")
-OUT = HANDOFF / "08_本地完整服务与实时五阶段"
-OUT.mkdir(parents=True, exist_ok=True)
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _env_path(name: str) -> Path | None:
+    value = os.environ.get(name, "").strip()
+    return Path(value) if value else None
 
 
 def ro(path: Path) -> sqlite3.Connection:
@@ -44,7 +57,37 @@ def http_get(url: str, token: str | None = None, timeout: float = 10):
         return {"status": None, "error": f"{type(exc).__name__}: {exc}"}
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Collect sanitized evidence from the assembled local stack into a handoff dir.",
+    )
+    parser.add_argument("--stack-dir", type=Path, help="assembled local stack dir (default: $OPENKB_LOCAL_STACK_DIR or <repo>/_local_stack)")
+    parser.add_argument("--handoff", type=Path, help="handoff package root (default: $OPENKB_HANDOFF_DIR); required unless --out is given")
+    parser.add_argument("--out", type=Path, help="evidence output dir (default: $OPENKB_LOCAL_EVIDENCE_DIR or <handoff>/08_本地完整服务与实时五阶段)")
+    args = parser.parse_args(argv)
+    LS = args.stack_dir or _env_path("OPENKB_LOCAL_STACK_DIR") or REPO_ROOT / "_local_stack"
+    handoff = args.handoff or _env_path("OPENKB_HANDOFF_DIR")
+    OUT = args.out or _env_path("OPENKB_LOCAL_EVIDENCE_DIR")
+    if OUT is None:
+        if handoff is None:
+            print("error: missing handoff directory; pass --handoff or set OPENKB_HANDOFF_DIR "
+                  "(or pass --out to write the evidence dir directly)", file=sys.stderr)
+            return 2
+        OUT = handoff / "08_本地完整服务与实时五阶段"
+    required = [
+        LS / "assets/.secrets/metric_tokens.json",
+        LS / "browser_evidence",
+        LS / "runtime/targets/wiki_retrieval_config.json",
+        LS / "runtime/formal.sqlite",
+        LS / "runtime/targets/wiki_retrieval_config.json.operations.sqlite3",
+        LS / "baseline_report_store.db",
+    ]
+    missing = [str(path) for path in required if not path.exists()]
+    if missing:
+        print("error: local stack runtime inputs not found:\n  " + "\n  ".join(missing)
+              + "\n(pass --stack-dir or set OPENKB_LOCAL_STACK_DIR)", file=sys.stderr)
+        return 2
+    OUT.mkdir(parents=True, exist_ok=True)
     tokens = json.loads((LS / "assets/.secrets/metric_tokens.json").read_text(encoding="utf-8"))
     operator = tokens["OPENKB_EVALAGENT_OPERATOR_TOKEN"]
     # --- browser evidence copy ---

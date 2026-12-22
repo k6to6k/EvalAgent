@@ -1,4 +1,4 @@
-"""Reproduce the old verifier's false-positive on an isolated copy of the old package.
+"""Historical reproduction: the old verifier's false-positive on an isolated copy of the old package.
 
 1. copy the historical B handoff to a fresh isolated directory;
 2. run its own verify_delivery --scope b (control, expected PASS);
@@ -7,12 +7,17 @@
 5. rerun the old verifier (expected: still PASS -> reproduced false positive);
 6. run the new evidence audit on the same copy (expected: FAIL with missing rows).
 The copy is removed afterwards; logs/hashes stay in the handoff.
+
+Historical inputs have no portable default and are never the current candidate:
+  --old-root / OPENKB_P08_OLD_ROOT   old P0-1..P0-4 handoff (verify_delivery.py + 06_e2e/)
+  --python   / OPENKB_PYTHON         interpreter for the old verifier (default: sys.executable)
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -23,10 +28,19 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from evidence_audit import audit_retest_store  # noqa: E402
 
-OLD_HANDOFF = Path(
-    r"D:\学习\KEYAN\openkb-eval_src\B侧P0-1至P0-4连续实施_DeepSeek_20261221_1515"
-)
-PYTHON = r"D:\python\python.exe"
+
+def _env_path(name: str) -> Path | None:
+    value = os.environ.get(name, "").strip()
+    return Path(value) if value else None
+
+
+def _resolve_handoff(root: Path) -> Path:
+    """Accept the old handoff root, or its 06_e2e dir when verify_delivery.py sits above it."""
+    if (root / "verify_delivery.py").is_file():
+        return root
+    if root.name == "06_e2e" and (root.parent / "verify_delivery.py").is_file():
+        return root.parent
+    return root
 
 
 def _run(cmd: list[str], *, cwd: Path | None = None, timeout: int = 600) -> dict:
@@ -48,10 +62,38 @@ def _sha(path: Path) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="Historical reproduction of the old verifier's false-positive on an isolated "
+                    "copy of the old P0-1..P0-4 handoff package.",
+    )
     parser.add_argument("--work", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--old-root", type=Path,
+                        help="historical P0-1..P0-4 handoff root containing verify_delivery.py "
+                             "and 06_e2e/ (default: $OPENKB_P08_OLD_ROOT)")
+    parser.add_argument("--python",
+                        help="Python interpreter for the old verifier "
+                             "(default: $OPENKB_PYTHON or sys.executable)")
     args = parser.parse_args(argv)
+    old_root = args.old_root or _env_path("OPENKB_P08_OLD_ROOT")
+    if old_root is None:
+        print("error: missing historical package root; pass --old-root or set OPENKB_P08_OLD_ROOT",
+              file=sys.stderr)
+        return 2
+    old_handoff = _resolve_handoff(old_root)
+    python = args.python or os.environ.get("OPENKB_PYTHON") or sys.executable
+    old_verifier = old_handoff / "verify_delivery.py"
+    store = old_handoff / "06_e2e/evidence/retest_request/report_store.db"
+    qa = old_handoff / "06_e2e/assets/QA-D3.expanded220.cases.jsonl"
+    missing = [str(path) for path in (old_verifier, store, qa) if not path.is_file()]
+    if missing:
+        print("error: historical old package is incomplete; missing:\n  " + "\n  ".join(missing)
+              + "\n(pass --old-root or set OPENKB_P08_OLD_ROOT)", file=sys.stderr)
+        return 2
+    if not (Path(python).is_file() or shutil.which(python)):
+        print(f"error: Python interpreter not found: {python} "
+              "(set --python or OPENKB_PYTHON)", file=sys.stderr)
+        return 2
     work = args.work.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -60,12 +102,12 @@ def main(argv: list[str] | None = None) -> int:
     work.mkdir(parents=True)
     copy = work / "old_package_copy"
     print("copying old package ...", flush=True)
-    shutil.copytree(OLD_HANDOFF, copy)
+    shutil.copytree(old_handoff, copy)
     old_verifier = copy / "verify_delivery.py"
     store = copy / "06_e2e/evidence/retest_request/report_store.db"
     qa = copy / "06_e2e/assets/QA-D3.expanded220.cases.jsonl"
 
-    before = _run([PYTHON, "-B", str(old_verifier), "--root", str(copy), "--scope", "b"], cwd=copy)
+    before = _run([python, "-B", str(old_verifier), "--root", str(copy), "--scope", "b"], cwd=copy)
     (out / "old_verifier_before.log").write_text(before["stdout"] + "\n[stderr]\n" + before["stderr"], encoding="utf-8")
 
     conn = sqlite3.connect(store)
@@ -75,8 +117,8 @@ def main(argv: list[str] | None = None) -> int:
     conn.close()
     after_count = sqlite3.connect(store).execute("SELECT COUNT(*) FROM eval_evidence").fetchone()[0]
 
-    manifest = _run([PYTHON, "-B", str(old_verifier), "--root", str(copy), "--scope", "b", "--write-manifest"], cwd=copy)
-    after = _run([PYTHON, "-B", str(old_verifier), "--root", str(copy), "--scope", "b"], cwd=copy)
+    manifest = _run([python, "-B", str(old_verifier), "--root", str(copy), "--scope", "b", "--write-manifest"], cwd=copy)
+    after = _run([python, "-B", str(old_verifier), "--root", str(copy), "--scope", "b"], cwd=copy)
     (out / "old_verifier_after_delete.log").write_text(after["stdout"] + "\n[stderr]\n" + after["stderr"], encoding="utf-8")
 
     new_audit = audit_retest_store(
@@ -89,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(new_audit, ensure_ascii=False, indent=2), encoding="utf-8",
     )
     summary = {
-        "old_package": str(OLD_HANDOFF),
+        "old_package": str(old_handoff),
         "old_verify_before_exit": before["exit"],
         "old_verify_after_delete_exit": after["exit"],
         "manifest_recompute_exit": manifest["exit"],

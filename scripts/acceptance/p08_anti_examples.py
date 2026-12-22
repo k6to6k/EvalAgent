@@ -5,11 +5,18 @@ reason substring, not by a hardcoded PASS flag.  The historical Wiki bundle is
 structurally sound but its QA gold identifiers do not match the Wiki doc IDs;
 the auditor reports that explicitly (formal benefit invalid), so this sample is
 never treated as a valid gain/recovery measurement.
+
+Historical reproduction only: this suite runs against the old P0-1..P0-4
+evidence bundle and the historical FastGPT 751-row QA batch, neither of which
+is an input to the current candidate.  They must be supplied explicitly:
+  --old-root   / OPENKB_P08_OLD_ROOT      old P0-1..P0-4 handoff root (or its 06_e2e bundle)
+  --fastgpt-qa / OPENKB_P08_FASTGPT_QA    historical FastGPT QA JSONL for wrong_qa_batch
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -20,19 +27,43 @@ sys.path.insert(0, str(HERE))
 from evidence_audit import audit_governance_bundle, audit_retest_store  # noqa: E402
 from p08_scenario_lib import BEFORE  # noqa: E402
 
-OLD = Path(r"D:\学习\KEYAN\openkb-eval_src\B侧P0-1至P0-4连续实施_DeepSeek_20261221_1515\06_e2e")
 SOURCE_RUN = "RUN-20261221-0001"
+BUNDLE_FILES = (
+    "evidence/formal_acceptance.sqlite",
+    "evidence/operations_ledger.sqlite3",
+    "evidence/retest_ledger.sqlite3",
+    "evidence/wiki_retrieval_config.restored.json",
+    "evidence/retest_request/report_store.db",
+    "assets/QA-D3.expanded220.cases.jsonl",
+)
 
 
-def _copy_bundle(dst: Path) -> Path:
+def _env_path(name: str) -> Path | None:
+    value = os.environ.get(name, "").strip()
+    return Path(value) if value else None
+
+
+def _resolve_bundle(old_root: Path) -> Path:
+    """Accept the old handoff root (containing 06_e2e/) or the 06_e2e bundle."""
+    for candidate in (old_root / "06_e2e", old_root):
+        if (candidate / "evidence").is_dir() and (candidate / "assets").is_dir():
+            return candidate
+    raise FileNotFoundError(
+        f"historical old bundle not found under {old_root} "
+        "(expected evidence/ and assets/ directly or under 06_e2e/; "
+        "set --old-root or OPENKB_P08_OLD_ROOT)"
+    )
+
+
+def _copy_bundle(dst: Path, old: Path) -> Path:
     if dst.exists():
         shutil.rmtree(dst)
     dst.mkdir(parents=True)
     for name in ("formal_acceptance.sqlite", "operations_ledger.sqlite3",
                  "retest_ledger.sqlite3", "wiki_retrieval_config.restored.json"):
-        shutil.copy2(OLD / "evidence" / name, dst / name)
-    shutil.copytree(OLD / "evidence" / "retest_request", dst / "retest_request")
-    shutil.copy2(OLD / "assets" / "QA-D3.expanded220.cases.jsonl", dst / "QA.jsonl")
+        shutil.copy2(old / "evidence" / name, dst / name)
+    shutil.copytree(old / "evidence" / "retest_request", dst / "retest_request")
+    shutil.copy2(old / "assets" / "QA-D3.expanded220.cases.jsonl", dst / "QA.jsonl")
     return dst
 
 
@@ -76,18 +107,47 @@ def _expect_rejected(name: str, run, *, expected_substrings: list[str]) -> dict:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(
+        description="Historical anti-example suite over copies of the old P0-1..P0-4 evidence bundle.",
+    )
     parser.add_argument("--work", required=True, type=Path,
                         help="temporary working dir for fresh copies (outside the handoff package)")
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--old-root", type=Path,
+                        help="historical P0-1..P0-4 handoff root, or its 06_e2e bundle "
+                             "(default: $OPENKB_P08_OLD_ROOT)")
+    parser.add_argument("--fastgpt-qa", type=Path,
+                        help="historical FastGPT 751-row QA JSONL for wrong_qa_batch "
+                             "(default: $OPENKB_P08_FASTGPT_QA)")
     args = parser.parse_args(argv)
+    old_root = args.old_root or _env_path("OPENKB_P08_OLD_ROOT")
+    fastgpt_qa = args.fastgpt_qa or _env_path("OPENKB_P08_FASTGPT_QA")
+    problems = []
+    if old_root is None:
+        problems.append("missing --old-root / OPENKB_P08_OLD_ROOT (historical P0-1..P0-4 package)")
+    if fastgpt_qa is None:
+        problems.append("missing --fastgpt-qa / OPENKB_P08_FASTGPT_QA (historical FastGPT 751-row QA JSONL)")
+    if problems:
+        print("error: " + "; ".join(problems), file=sys.stderr)
+        return 2
+    try:
+        old = _resolve_bundle(old_root)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    missing = [str(path) for path in
+               [old / name for name in BUNDLE_FILES] + [fastgpt_qa] if not path.is_file()]
+    if missing:
+        print("error: historical old bundle or FastGPT QA is incomplete; missing:\n  "
+              + "\n  ".join(missing), file=sys.stderr)
+        return 2
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     results: list[dict] = []
 
     # Positive control: original copy is structurally sound; benefit is invalid
     # only because the sample's QA identifiers do not intersect the Wiki corpus.
-    base = _copy_bundle(work / "baseline")
+    base = _copy_bundle(work / "baseline", old)
     positive = _audit(base)
     results.append({
         "name": "positive_structural_truth", "rejected": False,
@@ -98,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     })
 
     def case(name: str, mutate, expected: list[str]) -> None:
-        dst = _copy_bundle(work / name)
+        dst = _copy_bundle(work / name, old)
         mutate(dst)
         results.append(_expect_rejected(name, lambda: _audit(dst), expected_substrings=expected))
 
@@ -189,8 +249,7 @@ def main(argv: list[str] | None = None) -> int:
 
     def wrong_qa(d: Path) -> None:
         # A different QA batch (FastGPT 751-row CRLF) is not the 220-case retest cohort.
-        fast = Path(r"D:\学习\KEYAN\EvalAgent_B_P0_5至P0_8_20261221\eval\datasets\LOCAL-2026-EXPANDED\qa.jsonl")
-        shutil.copy2(fast, d / "QA.jsonl")
+        shutil.copy2(fastgpt_qa, d / "QA.jsonl")
 
     case("delete_one_evidence", del_one, ["EVIDENCE_MISSING_ROW", "EVIDENCE_COUNT_MISMATCH"])
     case("delete_all_evidence", del_all, ["EVIDENCE_MISSING_ROW", "EVIDENCE_COUNT_MISMATCH"])
