@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from openkb_eval.adapters.generic_http import HTTPJSONAdapter
 from openkb_eval.adapters.reference.openkb import OpenKBAdapter
+from openkb_eval.probes.transport import TimeoutMatrix
 from openkb_eval.core.errors import (
     AuthFailed,
     NotSupported,
@@ -245,6 +246,7 @@ class ProbeServiceClient:
     def __init__(
         self, base_url: str = "http://127.0.0.1:8110", *, token: str = "",
         inject_token: str = "", kb: str | None = None, name: str = "probe_service",
+        timeouts: TimeoutMatrix | None = None,
     ) -> None:
         token = token or os.environ.get("OPENKB_EVAL_PROBE_SERVICE_TOKEN", "")
         self.base_url = base_url.rstrip("/")
@@ -252,6 +254,7 @@ class ProbeServiceClient:
         self.inject_token = inject_token
         self._client = OpenKBAdapter(
             self.base_url, token=token, inject_token=inject_token, kb=kb,
+            timeouts=timeouts,
         )
         self.probe_layer = self
 

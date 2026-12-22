@@ -47,6 +47,25 @@ def _load_yaml(path: str) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
+def _probe_timeouts():
+    """Remote probe-service runs may traverse Tailscale/DERP; allow override."""
+    from openkb_eval.probes.transport import TimeoutMatrix
+
+    def env_ms(name: str, default: int) -> int:
+        try:
+            return max(1, int(os.environ.get(name, str(default))))
+        except ValueError:
+            return default
+
+    return TimeoutMatrix(
+        capability_ms=env_ms("OPENKB_EVAL_PROBE_CAPABILITY_TIMEOUT_MS", 30_000),
+        retrieve_ms=env_ms("OPENKB_EVAL_PROBE_RETRIEVE_TIMEOUT_MS", 60_000),
+        query_ms=env_ms("OPENKB_EVAL_PROBE_QUERY_TIMEOUT_MS", 60_000),
+        audit_ms=env_ms("OPENKB_EVAL_PROBE_AUDIT_TIMEOUT_MS", 60_000),
+        changelog_ms=env_ms("OPENKB_EVAL_PROBE_CHANGELOG_TIMEOUT_MS", 90_000),
+    )
+
+
 def build_adapter(args: argparse.Namespace):
     # ``--token`` is authoritative.  Older B entrypoints exported
     # OPENKB_EVAL_PROBE_TOKEN; the unified probe service and adapter configs use
@@ -63,15 +82,20 @@ def build_adapter(args: argparse.Namespace):
         inject = os.environ.get("OPENKB_EVAL_INJECT_AUTH_TOKEN", "")
         from openkb_eval.probe_service import ProbeServiceClient
 
+        # A real tailnet/DERP probe service can take several seconds per RPC
+        # (observed 1.3s direct `tailscale nc`; relay up to ~7s).  Keep these
+        # budgets overridable for fast local tests.
         return ProbeServiceClient(args.base_url, token=token, inject_token=inject,
-                                  kb=args.kb or None)
+                                  kb=args.kb or None,
+                                  timeouts=_probe_timeouts())
     probe_url = os.environ.get("OPENKB_EVAL_PROBE_SERVICE_URL", "").strip()
     if args.adapter == "fg_whitebox" and probe_url:
         inject = os.environ.get("OPENKB_EVAL_INJECT_AUTH_TOKEN", "")
         from openkb_eval.probe_service import ProbeServiceClient
 
         return ProbeServiceClient(probe_url, token=token, inject_token=inject,
-                                  kb=args.kb or None, name="fg_whitebox")
+                                  kb=args.kb or None, name="fg_whitebox",
+                                  timeouts=_probe_timeouts())
     if args.adapter == "httpjson":
         if not args.config:
             raise SystemExit("--adapter httpjson 需要 --config")

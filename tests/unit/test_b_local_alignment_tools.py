@@ -35,6 +35,18 @@ def _args(**overrides):
     return SimpleNamespace(**base)
 
 
+def test_probe_timeouts_env_override_for_tailnet_remote(monkeypatch) -> None:
+    """Real Tailscale-delivered 8110 can exceed the 1s local default."""
+    monkeypatch.setenv("OPENKB_EVAL_PROBE_CAPABILITY_TIMEOUT_MS", "12345")
+    monkeypatch.setenv("OPENKB_EVAL_PROBE_RETRIEVE_TIMEOUT_MS", "23456")
+    module = _runner_module()
+    timeouts = module._probe_timeouts()
+    assert timeouts.capability_ms == 12345
+    assert timeouts.retrieve_ms == 23456
+    adapter = module.build_adapter(_args(adapter="probe"))
+    assert adapter._client.transport.timeouts.capability_ms == 12345
+
+
 @pytest.fixture(autouse=True)
 def _clean_probe_env(monkeypatch):
     for name in (
