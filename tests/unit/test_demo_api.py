@@ -103,7 +103,7 @@ class TestDemoProbeRoutes(unittest.TestCase):
         data = res.json()
         self.assertTrue(data["ok"])
         self.assertEqual(data["probes"], _FakeManifest.probes)
-        self.assertIn("旧 26 项口径", data["catalog"])
+        self.assertIn("能力矩阵按权威 2 个 metric code 计算", data["catalog"])
         self.assertTrue(self.adapter.closed)
 
     def test_query_retrieve_audit_return_page_fields(self) -> None:
