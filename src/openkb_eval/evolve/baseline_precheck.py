@@ -21,6 +21,7 @@ from openkb_eval.evolve.baseline_qualification import (
     BaselineExpectation,
     qualify_report_store_baseline,
 )
+from openkb_eval.evolve.qa_baseline_mapping import assess_qa_baseline_mapping
 
 SCHEMA = "openkb-baseline-precheck/v1"
 
@@ -36,6 +37,24 @@ def _sha256_json(value: Any) -> str:
 
 def _safe_ref(code: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "_", code)[:120]
+
+
+def _attach_qa_mapping(report: dict[str, Any], qa_mapping: dict[str, Any]) -> None:
+    """Attach the shared QA->baseline mapping result to a precheck report."""
+    report["qa_mapping"] = qa_mapping
+    checks = report.get("checks")
+    if isinstance(checks, list):
+        checks.append({
+            "name": "qa_mapping",
+            "ok": bool(qa_mapping.get("ok")),
+            "detail": dict(qa_mapping.get("counts") or {}),
+        })
+    if not qa_mapping.get("ok"):
+        report["reasons"] = list(dict.fromkeys([
+            *(report.get("reasons") or []),
+            *(qa_mapping.get("reasons") or []),
+        ]))
+        report["qualified"] = False
 
 
 def _retest_path(config_path: str | Path) -> Path:
@@ -210,6 +229,19 @@ def qualify_configured_baseline(
             cfg.get("baseline_store") or "", expectation, now=current,
             audit_path=audit_path,
         )
+        # Metadata/fingerprint qualification alone cannot tell that the
+        # configured QA rows belong to another identifier space (Wiki-220 vs
+        # FastGPT-gold).  Bind the shared mapping guard here; the same helper
+        # is used by pre-implementation lock and retest scoring.
+        qa_mapping = assess_qa_baseline_mapping(
+            qa_path,
+            cfg.get("baseline_store") or "",
+            dataset_id=str(cfg.get("dataset_id") or ""),
+            task_id=str(cfg.get("baseline_task_id") or ""),
+            batch_id=str(cfg.get("baseline_batch_id") or ""),
+            require_gold=True,
+        )
+        _attach_qa_mapping(report, qa_mapping)
         report["kind"] = kind
         report["config_path"] = str(path)
         report["target_version_at_precheck"] = version_at_precheck

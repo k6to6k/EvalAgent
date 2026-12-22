@@ -351,7 +351,8 @@ def _report_store(path: Path, *, run_id: str, batch_id: str, finished_at: str,
         "datasets": [{"dataset_id": "QA-D1", "version": FASTGPT_VERSION,
                       "sampling_strategy": "all", "selected_count": 220}],
         "provenance": {"registry_version": "registry-v1", "scoring_version": "policy-v1",
-                       "trigger_level": "T2", "material_origin": None},
+                       "trigger_level": "T2", "material_origin": None,
+                       "system_version": "snapshot:c6390efdbf7851de"},
     }
     payload = {
         "batch_id": batch_id, "scope": {

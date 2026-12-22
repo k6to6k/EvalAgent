@@ -207,10 +207,16 @@ class ReportStoreRetestProvider:
         if self.transport == "probe" and not self.token_env:
             raise ValueError("probe 复测需要 token_env（用于 8110 Bearer 鉴权）")
         self.allow_remote = bool(allow_remote)
-        self.require_system_version = bool(require_system_version)
+        self.formal = bool(formal)
+        # A formal rollback retest may not trust a locally supplied version
+        # when the runner omitted it from the returned report row.  The
+        # current target version already comes from a fresh read in
+        # _check_request; require the per-row provenance to bind to it.
+        self.require_system_version = (
+            True if self.formal else bool(require_system_version)
+        )
         self.python_executable = python_executable or sys.executable
         self.level = str(level)
-        self.formal = bool(formal)
         self.timeout_s = float(timeout_s)
         if self.timeout_s <= 0:
             raise ValueError("真实复测超时须为正数")
@@ -254,6 +260,20 @@ class ReportStoreRetestProvider:
         digest = sha256(self.qa_path.read_bytes()).hexdigest()[:16]
         if digest != self.dataset_version:
             raise ValueError("QA 题集版本与锁定的数据集版本不一致")
+        from openkb_eval.evolve.qa_baseline_mapping import assess_qa_baseline_mapping
+
+        qa_mapping = assess_qa_baseline_mapping(
+            self.qa_path, self.baseline_store,
+            dataset_id=self.dataset_id, task_id=self.baseline_task_id,
+            batch_id=self.baseline_batch_id, require_gold=False,
+            require_evidence=False,
+        )
+        if not qa_mapping.get("ok"):
+            raise ValueError(
+                "QA 题集与基线证据/语料不匹配，禁止进入复测计分："
+                + ", ".join(qa_mapping.get("reasons") or ["unknown"])
+            )
+        self.qa_mapping = qa_mapping
         if self.target_id == "fastgpt":
             from openkb_eval.evolve.fastgpt_comparability import FASTGPT_QA_VERSION
 

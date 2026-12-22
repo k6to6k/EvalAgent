@@ -325,7 +325,8 @@ def _write_report_store(path: Path, *, run_id: str, batch_id: str, value: float,
         "datasets": [{"dataset_id": QA, "version": VERSION, "sampling_strategy": "all",
                       "selected_count": 252}],
         "provenance": {"registry_version": "registry-v1", "scoring_version": "policy-v1",
-                       "trigger_level": "T2", "material_origin": None},
+                       "trigger_level": "T2", "material_origin": None,
+                       "system_version": BEFORE},
     }
     payload = {"batch_id": batch_id, "scope": {
         "task_id": TARGET, "adapter_id": ADAPTER, "tested_system": TARGET, "track": "PRIVATE",

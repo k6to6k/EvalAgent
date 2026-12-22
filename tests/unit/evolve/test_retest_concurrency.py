@@ -80,7 +80,8 @@ def _write_report_store(
         "datasets": [{"dataset_id": QA, "version": version, "sampling_strategy": "all",
                       "selected_count": 252}],
         "provenance": {"registry_version": "registry-v1", "scoring_version": "policy-v1",
-                       "trigger_level": "T2", "material_origin": None},
+                       "trigger_level": "T2", "material_origin": None,
+                       "system_version": BEFORE},
     }
     payload = {
         "batch_id": batch_id,
@@ -683,7 +684,8 @@ def write_report_store(path, *, version):
         "datasets": [{"dataset_id": dataset.dataset_id, "version": dataset.dataset_version,
                       "sampling_strategy": "all", "selected_count": 252}],
         "provenance": {"registry_version": "registry-v1", "scoring_version": "policy-v1",
-                       "trigger_level": "T2", "material_origin": None},
+                       "trigger_level": "T2", "material_origin": None,
+                       "system_version": REQUEST.system_version},
     }
     payload = {
         "batch_id": BATCH_ID,

@@ -14,6 +14,7 @@ from openkb_eval.probes.types import (
 
 class _Manifest:
     probe_version = "1.0.0"
+    scopes = ["corpus_stats"]
 
     def to_dict(self) -> dict:
         return {"probes": ["query", "retrieve", "audit", "inject", "rollback"],

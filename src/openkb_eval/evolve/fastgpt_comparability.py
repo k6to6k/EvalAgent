@@ -44,16 +44,11 @@ METRIC_DATASETS = {
     "recall_cross_domain": ("QA-D2", "recall_cross_domain"),
     "recall_multi_hop": ("QA-D3", "recall_multi_hop"),
 }
-EXPECTED_RECALL = {
-    "recall_in_domain": {"dataset": "QA-D1", "hits": 68, "unique_gold": 4, "gold_found": 3},
-    "recall_cross_domain": {"dataset": "QA-D2", "hits": 129, "unique_gold": 6, "gold_found": 6},
-    "recall_multi_hop": {"dataset": "QA-D3", "hits": 188, "unique_gold": 6, "gold_found": 6},
-}
-EXPECTED_GOLD_CHUNKS_MISSING = {
-    "recall_in_domain": ["1f404c18c4dd4061"],
-    "recall_cross_domain": ["172c25f37a28ccf5"],
-    "recall_multi_hop": [],
-}
+#: Historical hit counts / returned-gold coverage are deliberately NOT
+#: production admission rules.  They live in frozen regression data (or
+#: explicit snapshots) so a new, same-snapshot measurement may legitimately
+#: rise or fall.  Production re-computes every number from the current QA row
+#: and the actual retrieval/scoring evidence below.
 EXPECTED_SNAPSHOT = {
     "corpus": "c6390efdbf7851de",
     "n_docs": 1613,
@@ -521,6 +516,17 @@ def assess_fastgpt_run(
                 report.reasons.extend(f"{metric_code}: {x}" for x in metric_reasons)
                 continue
             scope = scopes[0]
+            scope_target = str(scope.get("tested_system") or "").strip()
+            scope_adapter = str(scope.get("adapter_id") or "").strip()
+            if scope_target != "fastgpt":
+                metric_reasons.append(
+                    f"scope.tested_system={scope_target or '空'}，不是已核实的 fastgpt；"
+                    "目标身份未核实的结果不能作为正式可比记录"
+                )
+            if scope_adapter != "fg_whitebox":
+                metric_reasons.append(
+                    f"scope.adapter_id={scope_adapter or '空'}，不是 fg_whitebox"
+                )
             datasets = [
                 str(item.get("dataset_id")) if isinstance(item, dict) else str(item)
                 for item in (scope.get("datasets") or [])
@@ -689,25 +695,14 @@ def assess_fastgpt_run(
                 metric_reasons.append(
                     f"从评分证据重算 recall {scoring_recomputed:.12f} != 存储值 {row['value']}"
                 )
-            is_current_snapshot = corpus_version == EXPECTED_SNAPSHOT["corpus"]
-            if is_current_snapshot:
-                expected_hit = EXPECTED_RECALL[metric_code]["hits"]
-                if hits != expected_hit or scoring_hits != expected_hit:
-                    metric_reasons.append(
-                        f"命中数 {hits}/{scoring_hits} 与独立重算期望 {expected_hit} 不一致"
-                    )
-            expected_unique = EXPECTED_RECALL[metric_code]["unique_gold"]
-            if len(gold_docs_all) != expected_unique:
-                metric_reasons.append(f"unique gold docs {len(gold_docs_all)} != {expected_unique}")
-            if len(gold_docs_all & returned_docs_all) != EXPECTED_RECALL[metric_code]["gold_found"]:
+            # Current-evidence consistency, not historical constants: the
+            # retrieval-side hit count must equal the per-case scoring hit
+            # count, and both recomputed recalls must equal the stored value
+            # (checked immediately above).  Rising or falling hit counts are
+            # valid as long as the evidence chain is internally consistent.
+            if hits != scoring_hits:
                 metric_reasons.append(
-                    f"返回中出现的 gold 文档数 {len(gold_docs_all & returned_docs_all)} != "
-                    f"{EXPECTED_RECALL[metric_code]['gold_found']}"
-                )
-            if is_current_snapshot and sorted(gold_chunks_all - returned_chunks_all) != EXPECTED_GOLD_CHUNKS_MISSING[metric_code]:
-                metric_reasons.append(
-                    f"未在返回中出现的 gold chunks {sorted(gold_chunks_all - returned_chunks_all)} "
-                    f"与预期 {EXPECTED_GOLD_CHUNKS_MISSING[metric_code]} 不一致"
+                    f"检索重算命中数 {hits} 与评分证据命中数 {scoring_hits} 不一致"
                 )
             missing_gold_docs_in_corpus = sorted(gold_docs_all - corpus_docs)
             if missing_gold_docs_in_corpus:
@@ -757,9 +752,12 @@ def assess_fastgpt_run(
             report.classification = "incomparable"
             report.formal_scoring_eligible = False
         if report.classification == "formal_comparable":
+            # Real source identity only; never emit fixed historical RUN ids
+            # as if the current measurement were those old batches.
             report.anchors = {
-                "t0": "aa319cc17e4d473a8caf24d9777b98bf",
-                "t2": "889b679fd0974f61b5f8901f70686910",
+                "source_run": str(run_code),
+                "dataset_version": str(expected.get("dataset_version") or FASTGPT_QA_VERSION),
+                "corpus": str(snapshot_version),
             }
         return report
     finally:

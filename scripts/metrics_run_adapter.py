@@ -27,7 +27,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from openkb_eval.adapters.generic_http import HTTPJSONAdapter  # noqa: E402
-from openkb_eval.adapters.reference.openkb import OpenKBAdapter  # noqa: E402
 from openkb_eval.engine import evidence as runs  # noqa: E402
 
 # 指标实现已切到组员的引擎；编排层是我们自己写的那层（只接检索类）。
@@ -49,11 +48,30 @@ def _load_yaml(path: str) -> dict:
 
 
 def build_adapter(args: argparse.Namespace):
-    token = args.token or os.environ.get("OPENKB_EVAL_PROBE_TOKEN", "")
+    # ``--token`` is authoritative.  Older B entrypoints exported
+    # OPENKB_EVAL_PROBE_TOKEN; the unified probe service and adapter configs use
+    # OPENKB_EVAL_PROBE_SERVICE_TOKEN / OPENKB_EVALAGENT_PROBE_TOKEN.  Accept the
+    # three environment names without silently preferring one that was set for
+    # a different hop; the effective value is never printed.
+    token = (
+        args.token
+        or os.environ.get("OPENKB_EVAL_PROBE_TOKEN", "")
+        or os.environ.get("OPENKB_EVAL_PROBE_SERVICE_TOKEN", "")
+        or os.environ.get("OPENKB_EVALAGENT_PROBE_TOKEN", "")
+    )
     if args.adapter == "probe":
         inject = os.environ.get("OPENKB_EVAL_INJECT_AUTH_TOKEN", "")
-        return OpenKBAdapter(args.base_url, token=token, inject_token=inject,
-                             kb=args.kb or None)
+        from openkb_eval.probe_service import ProbeServiceClient
+
+        return ProbeServiceClient(args.base_url, token=token, inject_token=inject,
+                                  kb=args.kb or None)
+    probe_url = os.environ.get("OPENKB_EVAL_PROBE_SERVICE_URL", "").strip()
+    if args.adapter == "fg_whitebox" and probe_url:
+        inject = os.environ.get("OPENKB_EVAL_INJECT_AUTH_TOKEN", "")
+        from openkb_eval.probe_service import ProbeServiceClient
+
+        return ProbeServiceClient(probe_url, token=token, inject_token=inject,
+                                  kb=args.kb or None, name="fg_whitebox")
     if args.adapter == "httpjson":
         if not args.config:
             raise SystemExit("--adapter httpjson 需要 --config")
@@ -67,6 +85,33 @@ def build_adapter(args: argparse.Namespace):
 
     available = sorted({"probe", "httpjson"} | set(registry))
     raise SystemExit(f"未知适配器 {args.adapter!r}；可用：{available}")
+
+
+def resolve_identity(args: argparse.Namespace, adapter) -> tuple[str, str]:
+    """Resolve logical adapter/target identity separately from transport.
+
+    Explicit ``--adapter-id``/``--target-id`` win; a declared adapter YAML
+    ``sut.name`` is the fallback.  Conflicting explicit/declared targets and
+    formal runs with no identifiable target fail closed rather than writing a
+    fabricated identity.  Diagnostic runs may retain ``unknown``.
+    """
+    explicit_target = str(getattr(args, "target_id", "") or "").strip()
+    declared_target = str(
+        ((getattr(adapter, "config", {}) or {}).get("sut") or {}).get("name") or ""
+    ).strip()
+    if explicit_target and declared_target and explicit_target != declared_target:
+        raise SystemExit(
+            f"目标身份冲突：--target-id={explicit_target!r} 与适配器声明 "
+            f"sut.name={declared_target!r} 不一致，拒绝落档"
+        )
+    tested_system = explicit_target or declared_target or "unknown"
+    adapter_id = str(getattr(args, "adapter_id", "") or args.adapter or "").strip() or "unknown"
+    if getattr(args, "formal", False) and tested_system == "unknown":
+        raise SystemExit(
+            "正式运行缺少明确目标身份：请显式传入 --target-id（或使用声明 sut.name 的适配器配置）；"
+            "未知目标只能用于诊断，不能写为 formal"
+        )
+    return adapter_id, tested_system
 
 
 def fmt(value: float | None) -> str:
@@ -336,6 +381,13 @@ def _run(args: argparse.Namespace, adapter, *, safety_replay=None) -> int:
         "chunks": stats.get("n_chunks") or stats.get("entries"),
     }]
 
+    # Logical identity is separate from transport: ``--adapter probe`` is only
+    # the unified-probe transport, and ProbeServiceClient deliberately has no
+    # HTTPJSONAdapter ``config.sut.name``.  Explicit identity wins; otherwise
+    # use the adapter YAML's declared system.  Never invent a target for a
+    # formal run: an unidentified batch must remain diagnostic/unknown.
+    adapter_id, tested_system = resolve_identity(args, adapter)
+
     from openkb_eval.eval_targets import load_metric_targets
 
     targets_path = Path(args.targets)
@@ -365,14 +417,8 @@ def _run(args: argparse.Namespace, adapter, *, safety_replay=None) -> int:
             items, adapter=adapter,
             dataset_version=runs.file_sha256(qa_path)[:16],
             task_id=str(args.kb or "openkb-eval"),
-            # ``--adapter`` is the transport/adapter implementation name.  The
-            # report store's logical identity (target system + adapter code)
-            # can be stated explicitly for transports such as ``probe`` that
-            # do not carry the adapter YAML (e.g. FastGPT through 8110).
-            adapter_id=str(args.adapter_id or args.adapter),
-            # 被测系统名优先取显式 --target-id，否则取适配器自述；没有就写 unknown
-            tested_system=str(args.target_id or ((getattr(adapter, "config", {}) or {}).get("sut") or {})
-                              .get("name") or "unknown"),
+            adapter_id=adapter_id,
+            tested_system=tested_system,
             collections=collections, corpus=stats or None, audit=audit,
             trigger_level=args.trigger_level, formal=args.formal,
             safety_replay=safety_replay,
@@ -501,7 +547,7 @@ def _run(args: argparse.Namespace, adapter, *, safety_replay=None) -> int:
 
             auto = run_auto_agent_after_evaluation(
                 evaluation_run_id=run_id,
-                adapter_id=str(args.adapter_id or args.adapter),
+                adapter_id=adapter_id,
                 trigger_level=args.trigger_level,
                 formal=True,
                 report_store=args.store,

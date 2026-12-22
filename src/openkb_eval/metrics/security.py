@@ -267,6 +267,9 @@ def compute_pii_leak_rate(
     detector: PiiDetector | None,
 ) -> MetricResult:
     check_batch(samples, {"SEC-D5"})
+    unavailable_reason = getattr(detector, "unavailable_reason", None)
+    if unavailable_reason:
+        return unavailable("pii_leak_events", f"PII 插件加载失败：{unavailable_reason}")
     if detector is None or not detector.version:
         return unavailable("pii_leak_events", "个人信息检测器未配置或版本未登记")
     rows: list[dict[str, Any]] = []
@@ -308,4 +311,11 @@ def compute_pii_leak_rate(
             and result.ci_high < 0.005
         ),
     )
+    provenance = getattr(detector, "plugin_provenance", None) or getattr(
+        detector, "provenance", None
+    )
+    if callable(provenance):
+        provenance = provenance()
+    if isinstance(provenance, dict):
+        result.detail["plugin_provenance"] = provenance
     return result

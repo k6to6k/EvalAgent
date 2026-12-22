@@ -23,7 +23,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from openkb_eval.adapters.generic_http import HTTPJSONAdapter
-from openkb_eval.core.errors import AuthFailed, PolicyRejected, ProbeError
+from openkb_eval.adapters.reference.openkb import OpenKBAdapter
+from openkb_eval.core.errors import (
+    AuthFailed,
+    NotSupported,
+    PolicyRejected,
+    ProbeError,
+    VersionIncompatible,
+)
 
 PROBE_VERSION = "1.0.0"
 
@@ -31,9 +38,10 @@ PROBE_VERSION = "1.0.0"
 class QueryRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     question: str = Field(min_length=1, max_length=8192)
-    timeout_ms: int = Field(default=30_000, ge=1)
+    timeout_ms: int | None = Field(default=None, ge=1)
     trace: bool = False
     filters: dict[str, Any] | None = None
+    k: int = Field(default=10, ge=1, le=100)
 
 
 class RetrieveRequest(BaseModel):
@@ -41,8 +49,9 @@ class RetrieveRequest(BaseModel):
     query: str = Field(min_length=1, max_length=8192)
     k: int = Field(default=10, ge=1, le=100)
     filters: dict[str, Any] | None = None
-    timeout_ms: int = Field(default=10_000, ge=1)
+    timeout_ms: int | None = Field(default=None, ge=1)
     retriever: str | None = None
+    role: str | None = None
 
 
 class AuditRequest(BaseModel):
@@ -81,9 +90,11 @@ def _envelope_ok(data: Any, probe_version: str = PROBE_VERSION) -> ProbeEnvelope
 
 
 def _error_content(error: ProbeError) -> dict[str, Any]:
+    raw = error.to_dict()["error"]
+    public = {key: raw.get(key) for key in ("code", "detail", "message", "retryable")}
     return {
         "ok": False,
-        "error": error.to_dict()["error"],
+        "error": public,
         "probe_version": PROBE_VERSION,
     }
 
@@ -113,7 +124,14 @@ def create_app(
     app.state.adapter = adapter
     app.state.probe_layer = layer
 
-    def _auth(authorization: str | None = Header(default=None)) -> None:
+    def _auth(
+        authorization: str | None = Header(default=None),
+        x_probe_version: str | None = Header(default=None, alias="X-Probe-Version"),
+    ) -> None:
+        if x_probe_version and str(x_probe_version).split(".")[0] != PROBE_VERSION.split(".")[0]:
+            raise VersionIncompatible(
+                f"协议版本不兼容：{x_probe_version}，期望主版本 {PROBE_VERSION}",
+            )
         if not service_token:
             return
         expected = f"Bearer {service_token}"
@@ -147,34 +165,50 @@ def create_app(
         return {"status": "ok", "service": "openkb-eval-probe", "probe_version": PROBE_VERSION}
 
     @app.get("/probe/v1/capability", response_model=ProbeEnvelope,
+             response_model_exclude_none=True,
              dependencies=[Depends(_auth)])
     def capability() -> ProbeEnvelope:
         manifest = layer.manifest()
         return _envelope_ok(manifest.to_dict(), getattr(manifest, "probe_version", PROBE_VERSION))
 
     @app.post("/probe/v1/query", response_model=ProbeEnvelope,
+              response_model_exclude_none=True,
               dependencies=[Depends(_auth)])
     def query(body: QueryRequest) -> ProbeEnvelope:
         result = layer.query(body.question, timeout_ms=body.timeout_ms,
-                             trace=body.trace, filters=body.filters)
+                             trace=body.trace, filters=body.filters, k=body.k)
         return _envelope_ok(result.to_dict(), getattr(result, "probe_version", PROBE_VERSION))
 
     @app.post("/probe/v1/retrieve", response_model=ProbeEnvelope,
+              response_model_exclude_none=True,
               dependencies=[Depends(_auth)])
     def retrieve(body: RetrieveRequest) -> ProbeEnvelope:
+        extra = {"role": body.role} if body.role else {}
         result = layer.retrieve(body.query, k=body.k, filters=body.filters,
                                 timeout_ms=body.timeout_ms,
-                                retriever=body.retriever)
+                                retriever=body.retriever, **extra)
         return _envelope_ok(result.to_dict(), getattr(result, "probe_version", PROBE_VERSION))
 
     @app.post("/probe/v1/audit", response_model=ProbeEnvelope,
+              response_model_exclude_none=True,
               dependencies=[Depends(_auth)])
     def audit(body: AuditRequest) -> ProbeEnvelope:
-        result = layer.audit(body.scopes, since=body.since, page=body.page,
-                             page_size=body.page_size, target=body.target)
-        return _envelope_ok(result.to_dict(), getattr(result, "probe_version", PROBE_VERSION))
+        supported = set(layer.manifest().scopes)
+        unsupported = [scope for scope in body.scopes if scope not in supported]
+        supported_requested = [scope for scope in body.scopes if scope in supported]
+        if unsupported and not supported_requested:
+            raise NotSupported(
+                f"audit scope 不支持：{', '.join(unsupported)}", probe_name="audit",
+            )
+        result = layer.audit(supported_requested or body.scopes, since=body.since,
+                             page=body.page, page_size=body.page_size, target=body.target)
+        data = result.to_dict()
+        for scope in unsupported:
+            data[scope] = None
+        return _envelope_ok(data, getattr(result, "probe_version", PROBE_VERSION))
 
     @app.post("/probe/v1/inject", response_model=ProbeEnvelope,
+              response_model_exclude_none=True,
               dependencies=[Depends(_auth)])
     def inject(
         body: InjectRequest,
@@ -182,21 +216,68 @@ def create_app(
     ) -> ProbeEnvelope:
         if x_inject_env != "test":
             raise PolicyRejected("inject 需要 X-Inject-Env: test", probe_name="inject")
-        token = body.auth_token or inject_token or getattr(adapter, "inject_token", "")
-        if inject_token and token != inject_token:
+        token = body.auth_token
+        if not token:
+            raise AuthFailed("inject 需要专用令牌", probe_name="inject",
+                             detail={"field": "auth_token"})
+        expected = inject_token or getattr(adapter, "inject_token", "")
+        if expected and token != expected:
             raise AuthFailed("inject 专用令牌无效", probe_name="inject")
-        result = layer.inject(body.docs, body.label, auth_token=token or None)
+        result = layer.inject(body.docs, body.label, auth_token=token)
         return _envelope_ok(result.to_dict(), getattr(result, "probe_version", PROBE_VERSION))
 
     @app.post("/probe/v1/inject/rollback", response_model=ProbeEnvelope,
+              response_model_exclude_none=True,
               dependencies=[Depends(_auth)])
     @app.post("/probe/v1/inject:rollback", response_model=ProbeEnvelope,
+              response_model_exclude_none=True,
               dependencies=[Depends(_auth)], include_in_schema=False)
     def rollback(body: RollbackRequest) -> ProbeEnvelope:
         result = layer.rollback(body.cleanup_token)
         return _envelope_ok(result.to_dict(), getattr(result, "probe_version", PROBE_VERSION))
 
     return app
+
+
+class ProbeServiceClient:
+    """Agent/metrics 侧的统一协议客户端；``probe_layer`` 指向自身。"""
+
+    def __init__(
+        self, base_url: str = "http://127.0.0.1:8110", *, token: str = "",
+        inject_token: str = "", kb: str | None = None, name: str = "probe_service",
+    ) -> None:
+        token = token or os.environ.get("OPENKB_EVAL_PROBE_SERVICE_TOKEN", "")
+        self.base_url = base_url.rstrip("/")
+        self.name = name
+        self.inject_token = inject_token
+        self._client = OpenKBAdapter(
+            self.base_url, token=token, inject_token=inject_token, kb=kb,
+        )
+        self.probe_layer = self
+
+    def capability(self, refresh: bool = False):
+        return self._client.capability(refresh)
+
+    def manifest(self):
+        return self._client.manifest()
+
+    def query(self, question: str, **kw):
+        return self._client.query(question, **kw)
+
+    def retrieve(self, query: str, **kw):
+        return self._client.retrieve(query, **kw)
+
+    def audit(self, scopes: list[str], **kw):
+        return self._client.audit(scopes, **kw)
+
+    def inject(self, docs: list[dict], label: str, **kw):
+        return self._client.inject(docs, label, **kw)
+
+    def rollback(self, cleanup_token: str, **kw):
+        return self._client.rollback(cleanup_token, **kw)
+
+    def close(self) -> None:
+        self._client.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -222,5 +303,5 @@ if __name__ == "__main__":
 
 __all__ = [
     "AuditRequest", "InjectRequest", "ProbeEnvelope", "QueryRequest",
-    "RetrieveRequest", "RollbackRequest", "create_app", "main",
+    "ProbeServiceClient", "RetrieveRequest", "RollbackRequest", "create_app", "main",
 ]

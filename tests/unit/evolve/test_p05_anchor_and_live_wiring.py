@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import os
 import shutil
 import sqlite3
 import threading
@@ -32,7 +33,8 @@ CONSTRUCTED = (
     "FORMAL-4140ecad45384b6a967ae3929021d470",
 )
 FASTGPT_DB = Path(
-    r"D:\学习\KEYAN\openkb-eval_src\A侧交付_20261221\运行结果数据\eval\agent_input\shared_v13.sqlite3"
+    os.environ.get("OPENKB_EVAL_FASTGPT_HISTORY_DB", "").strip()
+    or (ROOT / "data" / "fastgpt_e2e" / "shared_v13.sqlite3")
 )
 FASTGPT_T0 = "aa319cc17e4d473a8caf24d9777b98bf"
 FASTGPT_T2 = "889b679fd0974f61b5f8901f70686910"

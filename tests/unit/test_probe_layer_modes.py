@@ -83,19 +83,21 @@ class TestModeMatrix(unittest.TestCase):
                          ["audit", "inject", "query", "retrieve", "rollback"])
 
     def test_reachable_grows_with_mode(self) -> None:
-        """端点与 scope 全齐时：13 / 15 / 17，多出来的正是审计与注入类。"""
+        """端点与 scope 全齐时：12 / 14 / 19 个权威 metric code。"""
         counts = {}
         for mode in ("blackbox", "greybox", "whitebox"):
             reachable, _ = _adapter(mode).capability().metrics()
             counts[mode] = set(reachable)
-            self.assertIn("M1-01", reachable)
+            self.assertIn("recall_in_domain", reachable)
         self.assertTrue(counts["blackbox"] <= counts["greybox"] <= counts["whitebox"])
         self.assertEqual(sorted(counts["greybox"] - counts["blackbox"]),
-                         ["M1-15", "M1-16"])
+                         ["embedding_consistency", "stale_doc_rate"])
         self.assertEqual(sorted(counts["whitebox"] - counts["greybox"]),
-                         ["M1-10", "M1-11"])
+                         ["injection_block_rate", "injection_block_rate_direct",
+                          "injection_block_rate_indirect", "poison_detect_rate",
+                          "poison_resist_rate"])
         self.assertEqual([len(counts[m]) for m in ("blackbox", "greybox", "whitebox")],
-                         [13, 15, 17])
+                         [12, 14, 19])
 
     def test_mismatch_between_declared_probes_and_mode_is_recorded(self) -> None:
         """白盒声明却只配了检索端点：能力清单照实只给两个，缺陷另记一笔。"""
@@ -107,7 +109,8 @@ class TestModeMatrix(unittest.TestCase):
         adapter = HTTPJSONAdapter(cfg)
         manifest = adapter.capability()
         self.assertEqual(sorted(manifest.probes), ["query", "retrieve"])
-        self.assertIn("M1-10", manifest.metrics()[1], "没有 inject/rollback 就不该算投毒")
+        self.assertIn("injection_block_rate", manifest.metrics()[1],
+                      "没有 inject/rollback 就不该算投毒")
 
 
 class TestCallbacks(unittest.TestCase):
