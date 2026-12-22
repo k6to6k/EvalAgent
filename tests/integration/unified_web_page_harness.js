@@ -152,6 +152,7 @@ function createEnvironment(handler) {
         json: async () => reply.body,
       };
     },
+    prompt: () => 'harness-closeout-note',
     setTimeout: () => 0,
     clearTimeout: () => {},
     console,
@@ -290,6 +291,22 @@ function formalFixtures() {
 function formalHandler() {
   const state = formalFixtures();
   let loggedIn = false;
+  const uiEvents = [
+    {
+      event_id: 'INC-UI-001', metric_code: 'recall_multi_hop', metric_name: '多跳召回',
+      value: 0.2, breach: { value: -0.3, rule: '低于 0.5' }, level: 'T2',
+      status: 'analyzing', created_at: '2026-12-21T09:30:00+08:00',
+      run_id: 7, run_code: 'RUN-20261221-07', verification_run_id: null,
+      closed_at: null, attribution_class: 'RETRIEVAL',
+    },
+    {
+      event_id: 'INC-UI-002', metric_code: 'recall_multi_hop', metric_name: '多跳召回',
+      value: 0.7, breach: { value: -0.3, rule: '低于 0.5' }, level: 'T2',
+      status: 'closed', created_at: '2026-12-20T09:30:00+08:00',
+      run_id: 3, run_code: 'RUN-20261220-03', verification_run_id: 12,
+      closed_at: '2026-12-21T10:00:00+08:00', attribution_class: 'RETRIEVAL',
+    },
+  ];
   const health = {
     code: 0, status: 'ok', version: '1.0.0', service: 'formal-management', profile: 'isolated',
     live_ready: false, missing_capabilities: ['agent_config', 'llm'],
@@ -320,6 +337,25 @@ function formalHandler() {
     if (path === '/health') return { status: 200, body: health };
     if (path === '/capabilities') return { status: 200, body: { code: 0, data: caps } };
     if (!loggedIn) return { status: 401, body: { code: 1003, message: '未登录或会话已过期', data: null } };
+    if (path === '/events?limit=100') {
+      return { status: 200, body: { code: 0, data: { total: uiEvents.length, limit: 100, offset: 0, items: uiEvents.slice() } } };
+    }
+    const eventDetail = path.match(/^\/events\/([^/?]+)$/);
+    if (eventDetail && method === 'GET') {
+      const event = uiEvents.find(item => item.event_id === decodeURIComponent(eventDetail[1]));
+      return event
+        ? { status: 200, body: { code: 0, data: event } }
+        : { status: 404, body: { code: 2001, message: '事件不存在', data: null } };
+    }
+    const eventAck = path.match(/^\/events\/([^/?]+)\/ack$/);
+    if (eventAck && method === 'POST') {
+      const event = uiEvents.find(item => item.event_id === decodeURIComponent(eventAck[1]));
+      if (!event) return { status: 404, body: { code: 2001, message: '事件不存在', data: null } };
+      event.status = 'closed';
+      event.closed_at = '2026-12-21T11:00:00+08:00';
+      event.verification_run_id = 12;
+      return { status: 200, body: { code: 0, data: { event_id: event.event_id, status: 'closed', verification_run_id: 12 } } };
+    }
     if (path === '/change-requests?limit=200') {
       return { status: 200, body: { code: 0, data: { total: state.listItems.length, limit: 200, offset: 0, items: state.listItems.slice(), pending_count: 1 } } };
     }
@@ -458,6 +494,19 @@ async function scenarioFormal() {
   check('formal: resume button rendered for approved proposal', queue.includes('续办实施') && queue.includes('data-resume'));
   check('formal: viewer/allowed actions rendered', queue.includes('probe_operator') && queue.includes('后端允许动作'));
   check('formal: raw payload details available', queue.includes('查看提案原始载荷') && queue.includes('prompt_version'));
+
+  const eventsHtml = String(env.getEl('evt-list').innerHTML);
+  check('formal: event list renders event id/metric/time/run', eventsHtml.includes('INC-UI-001') && eventsHtml.includes('多跳召回') && eventsHtml.includes('关联运行 RUN-20261221-07') && eventsHtml.includes('触发'));
+  check('formal: open event shows close button and closed event does not', (eventsHtml.match(/data-close=/g) || []).length === 1 && eventsHtml.includes('data-close="INC-UI-001"') && eventsHtml.includes('INC-UI-002') && eventsHtml.includes('已关闭') && eventsHtml.includes('关闭于'));
+  const beforeClose = env.calls.length;
+  await env.run("doCloseEvent('INC-UI-001')");
+  const closeCalls = env.calls.slice(beforeClose);
+  const ackCall = closeCalls.find(c => c.url === '/api/v1/events/INC-UI-001/ack');
+  check('formal: close sends POST /events/{id}/ack with action=close + note and no demo headers', !!ackCall && ackCall.method === 'POST' && JSON.parse(ackCall.body).action === 'close' && JSON.parse(ackCall.body).note === 'harness-closeout-note' && !hasDemo(ackCall.headers));
+  check('formal: close re-reads events after ack', closeCalls.some(c => c.url === '/api/v1/events?limit=100'));
+  check('formal: close success shows persistent feedback and toast', String(env.getEl('evt-feedback').textContent).includes('已关闭') && env.getEl('evt-feedback').hidden === false && String(env.getEl('toast').textContent).includes('事件已关闭'));
+  const afterCloseHtml = String(env.getEl('evt-list').innerHTML);
+  check('formal: closed event removes close button and renders closed state', (afterCloseHtml.match(/data-close=/g) || []).length === 0 && afterCloseHtml.includes('INC-UI-001') && afterCloseHtml.includes('已关闭') && afterCloseHtml.includes('关闭于'));
 
   // Resume action: session-cookie request, no demo headers, re-read facts after success.
   const beforeResume = env.calls.length;

@@ -806,6 +806,36 @@ def test_concurrent_change_request_details_share_connection_safely(tmp_path: Pat
         service.close()
 
 
+def test_event_list_exposes_closeout_fields_and_viewer_cannot_ack(tmp_path: Path) -> None:
+    """R1: list fields feed the restored event list; viewer is read-only."""
+    root = tmp_path / "event-list"
+    target = _target(root)
+    service, _ = _open(root, target)
+    try:
+        _seed(service, root / "evidence", [_submission("PROP-EVT-1")])
+        listing = service.list_events({}, _meta("viewer_user", role="viewer")).body["data"]
+        assert listing["total"] == 1
+        item = listing["items"][0]
+        assert item["event_id"] == "EVENT-FC"
+        assert item["status"] == "open"
+        assert item["created_at"] == "2026-12-21"
+        assert {"run_id", "run_code", "verification_run_id", "closed_at", "metric_name"} <= set(item)
+        assert item["verification_run_id"] is None and item["closed_at"] is None
+
+        with pytest.raises(ApiError) as caught:
+            service.ack_event(
+                "EVENT-FC", {"action": "close"}, _meta("viewer_user", role="viewer"),
+            )
+        assert caught.value.code == 1004
+        row = service.connection.execute(
+            "SELECT status, verification_run_id, closed_at FROM event WHERE event_code = ?",
+            ("EVENT-FC",),
+        ).fetchone()
+        assert tuple(row) == ("open", None, None)
+    finally:
+        service.close()
+
+
 def test_p02_get_rejects_tampered_floor_history_original_sha_and_event(tmp_path: Path) -> None:
     """get()/detail cross-verify event -> history row -> current snapshot.
 

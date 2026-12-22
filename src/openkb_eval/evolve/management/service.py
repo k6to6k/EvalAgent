@@ -1272,6 +1272,7 @@ class ManagementService:
             "event_id": row["event_code"],
             "metric_code": metric_code,
             "metric_name": names.get(metric_code) or names.get(normalized) or metric_code,
+            "created_at": row["created_at"],
             "value": row["metric_value"],
             "breach": {"value": row["breach_value"], "desc": row["breach_desc"]},
             "duration": row["duration_desc"],
@@ -1279,6 +1280,9 @@ class ManagementService:
             "level": row["level"],
             "status": row["status"],
             "attribution_class": row["attribution_class"],
+            "run_id": row["run_id"],
+            "verification_run_id": row["verification_run_id"],
+            "closed_at": row["closed_at"],
         }
 
     def list_events(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
@@ -1320,6 +1324,19 @@ class ManagementService:
             ).fetchall()
             names = self._event_metric_names()
             items = [self._event_item(row, names) for row in rows]
+            manual_run_ids = sorted({int(row["run_id"]) for row in rows if row["run_id"] is not None})
+            run_codes: dict[int, str] = {}
+            if manual_run_ids:
+                placeholders = ",".join("?" for _ in manual_run_ids)
+                run_codes = {
+                    int(r["id"]): str(r["run_code"])
+                    for r in self._connection.execute(
+                        f"SELECT id, run_code FROM run WHERE id IN ({placeholders})",
+                        manual_run_ids,
+                    ).fetchall()
+                }
+            for item, row in zip(items, rows):
+                item["run_code"] = run_codes.get(int(row["run_id"])) if row["run_id"] is not None else None
         return success(page(items, total=total, limit=limit, offset=offset), meta=meta)
 
     def _table_exists(self, name: str) -> bool:
@@ -2380,6 +2397,13 @@ class ManagementService:
                 "summary": row["summary"],
                 "outcome": row["outcome"],
             }
+            if row["run_id"] is not None:
+                run_row = self._connection.execute(
+                    "SELECT run_code FROM run WHERE id = ?", (int(row["run_id"]),),
+                ).fetchone()
+                data["run_code"] = str(run_row["run_code"]) if run_row is not None else None
+            else:
+                data["run_code"] = None
         return success(data, meta=meta)
 
     def ack_event(self, event_id: Any, payload: Any, meta: RequestMeta) -> Response:
