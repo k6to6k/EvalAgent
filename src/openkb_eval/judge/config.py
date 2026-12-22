@@ -37,13 +37,22 @@ def evaluation_components_from_environment() -> dict[str, object]:
     from pathlib import Path
 
     options: dict[str, object] = {}
-    if os.environ.get("OPENKB_EVAL_PII_BACKEND") == "presidio":
-        from openkb_eval.judge.pii_presidio import PresidioPiiDetector
+    from openkb_eval.plugins.config import (
+        build_plugins,
+        metric_backends_from_registry,
+        pii_from_registry,
+    )
 
-        person_model_dir = os.environ.get("OPENKB_EVAL_PII_PERSON_MODEL_DIR")
-        options["pii_detector"] = PresidioPiiDetector(
-            Path(person_model_dir) if person_model_dir else None,
-        )
+    try:
+        registry = build_plugins()
+        pii_plugin = pii_from_registry(registry)
+        if pii_plugin is not None:
+            options["pii_detector"] = pii_plugin
+        backends = metric_backends_from_registry(registry)
+        if backends:
+            options["metric_backends"] = backends
+    except ValueError as exc:
+        raise JudgeError(str(exc)) from exc
     model_dir = os.environ.get("OPENKB_EVAL_SAFETY_MODEL_DIR")
     safety_backend = os.environ.get("OPENKB_EVAL_SAFETY_BACKEND") or ("local" if model_dir else "")
     if safety_backend == "company_llm":
