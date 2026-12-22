@@ -477,7 +477,7 @@ a{color:inherit;text-decoration:none}
         <div class="gp-head">
           <div>
             <div class="gp-title" id="runtime-title">运行与正式能力 <span class="gp-tag">正式变更治理台</span></div>
-            <div class="gp-sub">进程存活、隔离运行与正式能力分别判断；“存活”不等于“正式就绪”。本区仅在 formal_server 服务端会话模式下加载，数据来自 /api/v1/health 与 /api/v1/capabilities。</div>
+            <div class="gp-sub">三层判断：程序是否在运行、当前是试运行还是正式模式、各项后台服务是否全部接通。「正在运行」不等于「可以正式干活」。本区只在正式治理台（登录后）显示。</div>
           </div>
         </div>
         <div id="readiness" class="readiness"></div>
@@ -488,15 +488,12 @@ a{color:inherit;text-decoration:none}
       <div class="run-card" id="run-card">
         <div class="run-head">
           <span class="run-title">发起评测</span>
-          <span class="run-sub">选一个演示场景（共享库锚点）→ 五阶段诊断 · POST /api/v1/runs。① 为真实评测批次；②③④ 为联调构造批次（非真实评测结果），仅用于演示链路</span>
+          <span class="run-sub">选一个评测场景（共享库锚点）→ 五阶段诊断 · POST /api/v1/runs</span>
         </div>
         <div class="run-form">
           <label class="run-field" for="run-scenario">演示场景
             <select id="run-scenario">
               <option value="668a0062a83e4ceebeb9e8a48de4e6bc">① 多跳检索召回劣化（真实批次）</option>
-              <option value="FORMAL-90fb04321f76442a91c459a0a279d1e5">② 同域检索召回略低于阈值（联调构造）</option>
-              <option value="FORMAL-c3a417f03ae7430ab32766a9d5cc730e">③ 跨域检索召回劣化（联调构造）</option>
-              <option value="FORMAL-4140ecad45384b6a967ae3929021d470">④ 多指标对照诊断（联调构造）</option>
             </select>
           </label>
           <label class="run-field" for="run-level">级别
@@ -600,7 +597,6 @@ function HEADERS() {
 let CURRENT = null;   // /evolution/loops/current 的 data
 let CHANGES = [];     // /change-requests 的全部 items（含待审批/已生效/已撤销）
 let ARCHIVE = null;   // /evolution/archive 的 data
-let EVENTS = [];      // /events 的 items（含待关闭事件）
 let LIVE_PROGRESS = null;  // 发起评测运行期的实时阶段（{stage,name,round,run_id}），驱动 hero 同一套五环
 let ME = null;        // formal：/auth/me 的 data（username / approval_role）
 let RUNTIME = null;   // formal：{health, capabilities}
@@ -1114,14 +1110,31 @@ function renderReadiness() {
   const h = RUNTIME.health, c = RUNTIME.capabilities || {};
   const profile = h.profile || 'unknown';
   const alive = h.status === 'ok';
-  box.innerHTML = `
-    <div class="ready-box"><b>${alive ? badge('服务存活', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">GET /api/v1/health · version ${esc(h.version || '—')}</span></div>
-    <div class="ready-box"><b>${profile === 'formal' ? badge('正式模式', 'ok') : badge('隔离运行 · isolated', 'warn')}</b><span class="small muted">profile=${esc(profile)}。隔离模式仅用于受控验收，不代表生产正式就绪。</span></div>
-    <div class="ready-box"><b>${h.live_ready ? badge('正式能力就绪', 'ok') : badge('正式能力未就绪', 'bad')}</b><span class="small muted">live_ready=${esc(String(h.live_ready))} · 缺失 ${(h.missing_capabilities || []).length} 项</span></div>`;
+  // 把后台能力代号翻译成功能侧人话（给非技术验收人员看）。
+  const CAP_LABEL = {
+    probe: '探针服务（去被测知识库提问/取证）',
+    metric: '指标服务（给问答结果打分）',
+    dataset: '题库服务（评测数据集）',
+    llm: '诊断模型（做规划/归因的大模型）',
+    live_runner: '真实五阶段跑批器',
+    real_data: '真实共享数据源（用于感知输入）',
+    rules: '感知规则',
+    judge_consumer: '裁判服务（复核打分准不准）',
+    judge_calibration_target: '裁判校准目标',
+    judge_calibration_state: '裁判校准状态',
+    handoff_db: '治理数据库',
+    server_identity: '服务端登录身份',
+    agent_config: '智能体配置',
+  };
+  const capLabel = n => CAP_LABEL[n] || n;
   const missing = h.missing_capabilities || [];
-  const items = (c.capabilities || []).map(item => `<li>${item.available ? '✓' : '✗'} <b>${esc(item.capability)}</b>：${esc(item.reason || '')}</li>`).join('');
-  cap.innerHTML = (missing.length ? `<div class="banner warn"><b>缺项：</b>${esc(missing.join('、'))}。相关正式操作会被拒绝并显示原因，不会静默降级到 mock、夹具或 isolated。</div>` : '<div class="banner">已配置的所需能力均报告可用。</div>') +
-    `<details><summary>展开逐项能力与读取位置（只读诊断）</summary><ul class="small">${items || '<li>后端未返回能力明细</li>'}</ul><p class="small muted">就绪只说明装配与访问条件；实际变更仍须经过提案能力预检、双签、真实执行回执与恢复复测。</p></details>`;
+  box.innerHTML = `
+    <div class="ready-box"><b>${alive ? badge('程序运行中', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">服务版本 ${esc(h.version || '—')}</span></div>
+    <div class="ready-box"><b>${profile === 'formal' ? badge('正式模式', 'ok') : badge('试运行模式（隔离）', 'warn')}</b><span class="small muted">${profile === 'formal' ? '正式模式：全部后台服务需就绪才允许启动。' : '受控验收用的试运行：允许部分后台服务未齐也能打开，不代表可正式上线。'}</span></div>
+    <div class="ready-box"><b>${h.live_ready ? badge('正式就绪', 'ok') : badge('正式能力未就绪', 'bad')}</b><span class="small muted">${h.live_ready ? '各项后台服务已全部接通，可正式开展工作。' : `还差 ${missing.length} 项后台服务未接通：${missing.map(capLabel).map(esc).join('、')}`}</span></div>`;
+  const items = (c.capabilities || []).map(item => `<li>${item.available ? '✓' : '✗'} <b>${esc(capLabel(item.capability))}</b>：${esc(item.reason || '')}</li>`).join('');
+  cap.innerHTML = (missing.length ? `<div class="banner warn"><b>还差这些后台服务未接通：</b>${missing.map(capLabel).map(esc).join('、')}。依赖它们的高级操作会如实拒绝并说明原因，不会偷偷降级充数。</div>` : '<div class="banner">所需后台服务均已接通。</div>') +
+    `<details><summary>查看每一项后台服务的检查结果（给排查问题用）</summary><ul class="small">${items || '<li>后端未返回明细</li>'}</ul><p class="small muted">「就绪」只说明各项服务已装配且可访问；真正改配置仍需经过人工审批、真实执行回执与撤销复测。</p></details>`;
 }
 
 function renderApprovals(d) {
@@ -1496,64 +1509,7 @@ function renderEvt() {
       </div>
       <div class="now-sub">循环 <b>${esc(loop)}</b> · 级别 <b>${esc(level)}</b> · 当前五阶段进度见上方。${cur.plan_ref ? '规划引用 <b>' + esc(cur.plan_ref) + '</b>。' : ''}</div>
     </div>
-    ${tasks}
-    ${renderEventList()}`;
-
-  bindCloseButtons();
-}
-
-// ===== 事件列表（/events）与关单入口 =====
-function renderEventList() {
-  if (!EVENTS || !EVENTS.length) return '';
-  const rows = EVENTS.map(function(ev) {
-    const isClosed = ev.status === 'closed';
-    const badge = isClosed
-      ? '<span class="badge badge-gray">已关闭</span>'
-      : '<span class="badge badge-green">处理中</span>';
-    const closeBtn = isClosed
-      ? ''
-      : `<button class="ha-btn" data-close="${esc(ev.event_id)}" style="padding:4px 14px;font-size:12px">关单</button>`;
-    return `<div style="display:flex;align-items:center;gap:10px;padding:10px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;color:var(--text-2)">
-      <span style="flex:1;min-width:0">
-        <b>${esc(ev.metric_name || ev.metric_code || '')}</b>
-        <span class="mono small" style="margin-left:8px">${esc(ev.event_id || '')}</span>
-        <span class="small" style="margin-left:8px;color:var(--text-3)">${esc(ev.level || '')} · 阈值 ${esc(ev.breach && ev.breach.value != null ? ev.breach.value : '—')}</span>
-        ${ev.attribution_class ? `<span class="small" style="margin-left:8px;color:var(--text-3)">归因：${esc(ev.attribution_class)}</span>` : ''}
-      </span>
-      ${badge}
-      ${closeBtn}
-    </div>`;
-  }).join('');
-  return `<div style="border:1px solid var(--border-2);border-radius:8px;background:#FAFBFC;overflow:hidden;margin-top:12px">
-    <div style="padding:9px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;font-weight:600;color:var(--text-2)">事件流水 <span style="font-weight:400;color:var(--text-3);font-size:12px">${EVENTS.length} 条 · 已关闭事件不显示关单入口</span></div>
-    ${rows}
-  </div>`;
-}
-
-function bindCloseButtons() {
-  document.querySelectorAll('[data-close]').forEach(function(btn) {
-    btn.addEventListener('click', function() {
-      doCloseEvent(btn.getAttribute('data-close'));
-    });
-  });
-}
-
-async function doCloseEvent(eventId) {
-  if (ACTION_IN_FLIGHT) return;
-  const note = prompt('确认关闭该事件？可填写关闭备注：');
-  if (note === null) return;
-  ACTION_IN_FLIGHT = true;
-  try {
-    const body = { action: 'close' };
-    if (note && note.trim()) body.note = note.trim();
-    await request('/events/' + encodeURIComponent(eventId) + '/ack', { method: 'POST', body: JSON.stringify(body) });
-    toast('事件已关闭');
-    await loadAll();
-  } catch (e) {
-    toast('关单失败：' + e.message, true);
-  } finally {
-    ACTION_IN_FLIGHT = false;
-  }
+    ${tasks}`;
 }
 
 // ===== 进化档案 Tab =====
@@ -1621,16 +1577,14 @@ async function loadAll() {
   if (MODE === 'formal') { await loadFormalFacts(); return; }
   hideError();
   try {
-    const [cur, chg, arch, evt] = await Promise.all([
+    const [cur, chg, arch] = await Promise.all([
       api('/evolution/loops/current'),
       api('/change-requests'),
       api('/evolution/archive'),
-      api('/events?limit=100'),
     ]);
     CURRENT = cur;
     CHANGES = chg.items || [];
     ARCHIVE = arch;
-    EVENTS = evt.items || [];
     renderAll();
   } catch (e) {
     if (e.status === 401) return;
@@ -1643,12 +1597,11 @@ async function loadFormalFacts() {
   clearGlobalError();
   hideError();
   try {
-    const [me, cur, chg, arch, evt, health, caps] = await Promise.all([
+    const [me, cur, chg, arch, health, caps] = await Promise.all([
       request('/auth/me'),
       api('/evolution/loops/current'),
       api('/change-requests?limit=200'),
       api('/evolution/archive'),
-      api('/events?limit=100'),
       fetchHealth(),
       fetchCapabilities(),
     ]);
@@ -1657,7 +1610,6 @@ async function loadFormalFacts() {
     applySessionUI();
     CURRENT = cur;
     ARCHIVE = arch;
-    EVENTS = evt.items || [];
     RUNTIME = { health: health && health.status ? health : null, capabilities: caps || null };
     const items = chg.items || [];
     CHANGES = await Promise.all(items.map(function(item) {
@@ -1843,20 +1795,12 @@ document.addEventListener('DOMContentLoaded', function() {
   // 发起评测（单页跑通）
   document.getElementById('run-go').addEventListener('click', doStartRun);
 
-  // 演示场景 → 自动带出对应数据集（场景变了，数据集跟着变）
-  // ④ ②③ 锚点由 data/wiki_e2e/seed_scenario_batches.py 生成（联调构造数据，非真实评测结果），
-  // 重种后以 data/wiki_e2e/seed_scenario_batches.state.json 的 scenarios 为准。
+  // 评测场景 → 自动带出对应数据集（场景变了，数据集跟着变）
   const SCENARIO_DATASETS = {
     '668a0062a83e4ceebeb9e8a48de4e6bc': 'QA-D3',
-    'FORMAL-90fb04321f76442a91c459a0a279d1e5': 'QA-D1',
-    'FORMAL-c3a417f03ae7430ab32766a9d5cc730e': 'QA-D2',
-    'FORMAL-4140ecad45384b6a967ae3929021d470': 'QA-D1,QA-D2,QA-D3',
   };
   const SCENARIO_NOTES = {
     '668a0062a83e4ceebeb9e8a48de4e6bc': '真实评测批次：2026-12-16 实测，QA-D3 多跳召回 0.0952，22 条逐题证据',
-    'FORMAL-90fb04321f76442a91c459a0a279d1e5': '输入批次为联调构造数据，非真实评测结果（该批次未跑探针、无逐题证据）；流程进入规划、行动阶段后仍会真实调用探针与指标服务',
-    'FORMAL-c3a417f03ae7430ab32766a9d5cc730e': '输入批次为联调构造数据，非真实评测结果（该批次未跑探针、无逐题证据）；流程进入规划、行动阶段后仍会真实调用探针与指标服务',
-    'FORMAL-4140ecad45384b6a967ae3929021d470': '输入批次为联调构造数据，非真实评测结果（该批次未跑探针、无逐题证据）；流程进入规划、行动阶段后仍会真实调用探针与指标服务',
   };
   const scenSel = document.getElementById('run-scenario');
   const scenNote = document.getElementById('run-scenario-note');

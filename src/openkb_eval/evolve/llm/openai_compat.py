@@ -87,7 +87,7 @@ class OpenAICompatClient:
         self._config = config
         self.model_name = config.model
         self.max_retries = config.max_retries
-        self._http = httpx.Client(timeout=config.timeout_s, transport=transport)
+        self._http = httpx.Client(timeout=config.timeout_s, transport=transport, trust_env=False)
 
     # -- 生命周期 ---------------------------------------------------------
 

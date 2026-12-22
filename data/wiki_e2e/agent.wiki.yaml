@@ -81,8 +81,8 @@ services:
     max_retries: 3
     registry_path: data/wiki_e2e/metric_registry.json
   history:
-    database_path: ''
-    run_code: ''
+    database_path: data/wiki_e2e/shared_v13.sqlite3
+    run_code: 120a9f3545704658981e2bca67eeb66e
   authorized_targets:
     - proposal_type: retrieval_config
       target_component: wiki_zh.retrieval

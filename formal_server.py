@@ -34,7 +34,7 @@ from openkb_eval.evolve.approval_guard import ApprovalRoster  # noqa: E402
 from openkb_eval.evolve.change_executor_router import build_change_executor_router  # noqa: E402
 from openkb_eval.evolve.handoff_proposal_store import FormalProposalStore  # noqa: E402
 from openkb_eval.evolve.management.api_app import create_management_app  # noqa: E402
-from openkb_eval.evolve.management.service import ManagementService  # noqa: E402
+from openkb_eval.evolve.management.service import ManagementService, run_shared_diagnostics  # noqa: E402
 from openkb_eval.evolve.proposal_lifecycle import (  # noqa: E402
     ApprovalDecision, ImplementationRequest, ProposalLifecycleService,
     ProposalLifecycleError, RollbackRequest, _rollback_events,
@@ -65,6 +65,33 @@ def load_accounts(path: Path) -> tuple[dict[str, dict[str, str]], ApprovalRoster
     roster = ApprovalRoster(approvers=tuple(approvers))
     roster.validate()
     return accounts, roster
+
+
+def _ensure_calibration(path: Path) -> None:
+    """幂等初始化裁判校准状态文件（对齐 serve_agent 开箱行为）。"""
+    if path.is_file():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    initial = {
+        "judge_version": "v1", "prompt_version": "p1",
+        "canary_band": {"lower": 0.80, "upper": 1.0}, "iaa_kappa": 0.65,
+    }
+    path.write_text(json.dumps(initial, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _ensure_retrieval_config(path: Path) -> None:
+    """幂等初始化检索配置目标文件（对齐 serve_agent 开箱行为）。"""
+    if path.is_file():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    initial = {
+        "multi_hop_mode": "single_shot",
+        "per_doc_dedup": False,
+        "query_decomposition": False,
+        "rerank_enabled": False,
+        "retrieve_top_k": 5,
+    }
+    path.write_text(json.dumps(initial, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def make_identity(
@@ -809,6 +836,11 @@ def main() -> None:
     if (args.calibration is None) == (args.redteam_dir is None):
         raise SystemExit("exactly one of --calibration or --redteam-dir is required")
     accounts, roster = load_accounts(args.accounts)
+    # 开箱幂等初始化（对齐 serve_agent）：确保执行器目标文件存在，避免干净环境首次启动缺文件。
+    if args.calibration is not None:
+        _ensure_calibration(args.calibration)
+    if args.retrieval_config is not None:
+        _ensure_retrieval_config(args.retrieval_config)
     capabilities = inspect_formal_capabilities(
         config_path=args.config, handoff_db=args.db, accounts=accounts,
         approvers=tuple(roster.approvers), calibration_path=args.calibration,
@@ -829,7 +861,12 @@ def main() -> None:
         retrieval_config_path=args.retrieval_config,
     )
     evidence_dir = args.evidence_dir or (ROOT / "results" / "evidence")
-    service = FormalManagementService(args.db, roster=roster, router=router, evidence_dir=evidence_dir)
+    # 注入真实共享库 runner：让 formal 入口也能在网页「发起评测」时真实跑五阶段
+    # （真实三服务 + 真实 LLM），与 serve_agent(8001) 对齐；否则回退默认 Mock 合成场景。
+    service = FormalManagementService(
+        args.db, roster=roster, router=router, evidence_dir=evidence_dir,
+        runner=run_shared_diagnostics, async_diagnostics=True,
+    )
     retest_path: Path | None = None
     if not args.no_retest:
         retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")

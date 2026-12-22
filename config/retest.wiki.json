@@ -11,8 +11,8 @@
   "sampling_ref": "all",
   "metric_ids": ["recall_multi_hop"],
   "level": "T2",
-  "baseline_task_id": "task_522374089eba4844a5d4c59cb83b9495",
-  "baseline_batch_id": "43c1f5dd774c4f76a8bcbc6a24541b15",
+  "baseline_task_id": "task_2663a3f64f25484fad1efd7329f50604",
+  "baseline_batch_id": "a483750140ee45fb8432f37a69d4507e",
   "baseline_version": "sha256:66fd36f8cb6523ee4e44f49127eb4710e36a3d7b3f460934dc0d1520ba424304",
   "current_version": {
     "kind": "retrieval_config",
