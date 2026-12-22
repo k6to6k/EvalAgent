@@ -135,6 +135,7 @@ def to_backend_result(
                 "prompt_versions",
                 "detector_version",
                 "safety_configuration",
+                "plugin_provenance",
             )
             if key in detail
         },
@@ -181,6 +182,8 @@ def to_backend_result(
                 "judge_attempted_cases",
                 "judge_elapsed_ms",
                 "replay_rule_versions",
+                "plugin_backend",
+                "plugin_load_failed",
             )
             if key in detail
         },

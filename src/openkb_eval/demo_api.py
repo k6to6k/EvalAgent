@@ -142,8 +142,6 @@ def _run_probe(adapter: Any, body: ProbeRunBody) -> dict:
     layer = adapter.probe_layer
     manifest = layer.manifest()
     if body.probe == "capability":
-        from openkb_eval.core.registry_compat import METRIC_CATALOG
-
         reachable, na = manifest.metrics()
         return {
             "ok": True, "probe": "capability",
@@ -151,7 +149,7 @@ def _run_probe(adapter: Any, body: ProbeRunBody) -> dict:
             "probes": list(manifest.probes), "modes": list(manifest.modes),
             "scopes": list(manifest.scopes), "fields": dict(manifest.fields),
             "reachable_count": len(reachable), "na_count": len(na),
-            "catalog": f"能力矩阵为旧 {len(METRIC_CATALOG)} 项口径；最终 36 项以 RUN 台账为准",
+            "catalog": f"能力矩阵按权威 {len(reachable) + len(na)} 个 metric code 计算",
             "na_reasons": [{"mid": mid, "reason": reason} for mid, reason in na.items()],
         }
     if body.probe == "retrieve":

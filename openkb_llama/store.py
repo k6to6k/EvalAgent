@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -245,6 +246,14 @@ class LlamaKB:
 
     # ------------------------------------------------------------ 审计快照
     def stats(self) -> dict:
+        chunks_file = self.corpus_dir / "chunks.jsonl"
+        version_hash = None
+        if chunks_file.is_file():
+            digest = hashlib.sha256()
+            with chunks_file.open("rb") as handle:
+                for block in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(block)
+            version_hash = digest.hexdigest()
         return {
             "entries": self.n_chunks,
             "n_docs": self.n_docs,
@@ -259,6 +268,8 @@ class LlamaKB:
             "chunk_overlap": self.chunk_overlap if self.mode == "docs" else None,
             "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.built_at)),
             "build_seconds": self.build_seconds,
+            "versionHash": version_hash,
+            "corpus_sha256": version_hash,
         }
 
     def _chunk_size_hint(self) -> int | None:
@@ -271,9 +282,29 @@ class LlamaKB:
         return None
 
     def embedding_version(self) -> dict:
+        model_name = Path(self._resolve_model()).name
+        dim = int(getattr(self.embedder, "_model", None).get_sentence_embedding_dimension()) \
+            if getattr(self.embedder, "_model", None) is not None else None
+        # Same deterministic construction as openkb.probe._vector_fingerprint:
+        # model + dimension + actual vectors.npy bytes.  No invented value.
+        digest = hashlib.sha256()
+        digest.update(model_name.encode("utf-8"))
+        digest.update(str(dim).encode("utf-8"))
+        vectors = self.corpus_dir / "vectors.npy"
+        if vectors.is_file():
+            with vectors.open("rb") as handle:
+                for block in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(block)
+        fingerprint = "fp_" + digest.hexdigest()[:16]
         return {
-            "model_name": Path(self._resolve_model()).name,
-            "dim": int(getattr(self.embedder, "_model", None).get_sentence_embedding_dimension())
-            if getattr(self.embedder, "_model", None) is not None else None,
+            "model_name": model_name,
+            "dim": dim,
             "backend": "llamaindex",
+            "version_fingerprint": fingerprint,
+            "current_fingerprint": fingerprint,
+            "collections": [{
+                "collection_id": self.name,
+                "version_fingerprint": fingerprint,
+            }],
+            "collections_total": 1,
         }

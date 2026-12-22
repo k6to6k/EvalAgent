@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openkb-eval"
-version = "0.1.0"
+version = "1.0.0"
 description = "OpenKB-Eval：按四探针契约评测知识库检索、问答、抽取与安全表现"
 readme = "README.md"
 requires-python = ">=3.11"

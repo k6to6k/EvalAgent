@@ -1,0 +1,51 @@
+# FastGPT 知识库（fg_whitebox / 1613 篇研究生院语料）T2 formal 召回诊断规则。
+# 目标线来自 config/metric_targets.json；样本量下限沿用指标正式出灯下限 200。
+# 这些规则用于 FastGPT 当前真实流程的 T2 召回诊断，不使用 wiki_zh 语料或旧联调阈值。
+rules_version: "fastgpt-recall-20261220"
+is_example: false
+rules:
+  - rule_id: FASTGPT-RECALL-IN-DOMAIN-BELOW-TARGET
+    rule_version: "1.0"
+    source: "FastGPT / LOCAL-2026-EXPANDED / QA-D1 / T2 formal recall_in_domain；目标线 recall@5 >= 0.90（config/metric_targets.json）。"
+    applies_to:
+      metric_ids: [recall_in_domain]
+    window:
+      periods: 1
+    threshold:
+      type: below
+      value: 0.90
+    preconditions:
+      min_sample_size: 200
+      same_dataset_version: true
+    action: create_incident
+    enabled: true
+  - rule_id: FASTGPT-RECALL-CROSS-DOMAIN-BELOW-TARGET
+    rule_version: "1.0"
+    source: "FastGPT / LOCAL-2026-EXPANDED / QA-D2 / T2 formal recall_cross_domain；目标线 recall@5 >= 0.90（config/metric_targets.json）。"
+    applies_to:
+      metric_ids: [recall_cross_domain]
+    window:
+      periods: 1
+    threshold:
+      type: below
+      value: 0.90
+    preconditions:
+      min_sample_size: 200
+      same_dataset_version: true
+    action: create_incident
+    enabled: true
+  - rule_id: FASTGPT-RECALL-MULTI-HOP-BELOW-TARGET
+    rule_version: "1.0"
+    source: "FastGPT / LOCAL-2026-EXPANDED / QA-D3 / T2 formal recall_multi_hop；目标线 recall >= 0.50（config/metric_targets.json）。"
+    applies_to:
+      metric_ids: [recall_multi_hop]
+    window:
+      periods: 1
+    threshold:
+      type: below
+      value: 0.50
+    preconditions:
+      min_sample_size: 200
+      same_dataset_version: true
+    action: create_incident
+    enabled: true

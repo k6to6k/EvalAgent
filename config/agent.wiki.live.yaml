@@ -1,0 +1,96 @@
+# Formal live diagnosis profile for the local wiki_zh target.
+#
+# Only the model endpoint differs from data/wiki_e2e/agent.wiki.yaml.  The API
+# key is read from the environment variable named below and is never stored in
+# this file.  Probe/Dataset/Metric remain the local services; shared input and
+# the current anchor are supplied explicitly by release/control.py or
+# formal_server.py so the same config can point at an isolated runtime copy.
+version: 1
+llm:
+  base_url: https://api.deepseek.com/v1
+  model: deepseek-flash
+  api_key_env: OPENKB_EVALAGENT_LLM_API_KEY
+  timeout_s: 90
+  max_retries: 1
+  max_output_tokens: 0
+  output_token_field: max_tokens
+  call_limit: 24
+budget:
+  token_budget: 0
+  warn_ratio: 0.9
+  plan_validation_limit: 5
+perception:
+  changelog_mode: context_only
+  rules_path: data/wiki_e2e/wiki_multi_hop_rules.yaml
+  default_window: 1
+  t0_solve_enabled: true
+  registry_path: data/wiki_e2e/metric_registry.json
+  escalation_rules: []
+planning:
+  max_probe_steps: 4
+  forbidden_tool_prefixes:
+  - metric.write
+  - dataset.write
+  - report.override
+action:
+  max_attempts: 1
+  retry_delay_ms: 0
+  max_retry_delay_ms: null
+  inject_enabled: false
+attribution:
+  model: ''
+  root_cause_classes:
+  - DATA
+  - RETRIEVAL
+  - EXTRACTION
+  - CONFIG_PROMPT
+  prompt_version: v1
+evolution:
+  approval:
+    approvers:
+    - name: reviewer_a
+      role: quality
+    - name: reviewer_b
+      role: ops
+  observation_periods: 2
+  on_gain_missed: mark_ineffective
+  auto_rollback: false
+paths:
+  incident_db: ''
+  run_db: ''
+  results_dir: ./results
+services:
+  target: wiki_zh
+  adapter_id: openkb-probe
+  workspace_id: '1'
+  track: PRIVATE
+  adapter_mode: whitebox
+  probe_evidence_dir: results/evidence/wiki
+  sampling:
+    strategy: all
+  probe:
+    base_url: http://127.0.0.1:8120
+    token_env: OPENKB_EVALAGENT_PROBE_TOKEN
+    timeout_s: 60
+  dataset:
+    base_url: http://127.0.0.1:8790
+    token_env: ''
+    timeout_s: 10
+  metric:
+    base_url: http://127.0.0.1:8782/api/v1
+    token_env: OPENKB_EVALAGENT_METRIC_TOKEN
+    timeout_s: 30
+    poll_start_s: 2
+    poll_max_s: 10
+    total_timeout_s: 900
+    judge_timeout_s: 60
+    max_retries: 3
+    registry_path: data/wiki_e2e/metric_registry.json
+  history:
+    database_path: ''
+    run_code: ''
+  authorized_targets:
+    - proposal_type: retrieval_config
+      target_component: wiki_zh.retrieval
+    - proposal_type: target_data
+      target_component: wiki_zh.corpus

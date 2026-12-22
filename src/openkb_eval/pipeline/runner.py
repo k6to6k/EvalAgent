@@ -342,6 +342,7 @@ def run_batch(
     result_store: Any = None,
     checkpoint: Callable[[], None] | None = None,
     pii_detector: Any = None,
+    metric_backends: Mapping[str, Any] | None = None,
     resolve_injected_ids: Callable[..., Any] | None = None,
     registry_version: str | None = None,
     trigger_level: str | None = None,
@@ -1114,17 +1115,18 @@ def run_batch(
                 ],
                 mode=mode,
             )[0]
+            backend = (metric_backends or {}).get(code)
             if availability.status != "supported":
                 reason = "；".join(availability.reasons)
                 if not capability.claims_probe(probe):
                     gate_na_code = "probe_unavailable"
-            elif code == "answer_correctness" and judge_answer is None:
+            elif code == "answer_correctness" and judge_answer is None and backend is None:
                 reason = "未接入答案正确性裁判"
             elif code == "pii_leak_events" and pii_detector is None:
                 reason = "未配置PII检测器"
             elif (
                 code in {"answer_relevancy", "faithfulness", "citation_coverage"}
-                and judge_sample is None
+                and judge_sample is None and backend is None
             ):
                 reason = "未配置本指标裁判"
             elif code in {"faithfulness", "citation_coverage"} and context_provider is None:
@@ -1195,7 +1197,8 @@ def run_batch(
                                 gold_answer=case.gold_answer,
                                 key_facts=case.key_facts,
                             )
-                            if code == "answer_correctness":
+                            if (code == "answer_correctness" and judge_answer is not None
+                                    and backend is None):
                                 assert judge_answer is not None
                                 progress(
                                     stage="judge",
@@ -1266,27 +1269,28 @@ def run_batch(
                                         evidence.append(context_ref)
                                         refs.append(context_ref.evidence_id)
                                         enrichment_refs[cache_key] = context_ref.evidence_id
-                                    assert judge_sample is not None
-                                    candidate = judge_sample(family, deepcopy(answer_sample))
-                                    protected = (
-                                        "case_id",
-                                        "dataset_id",
-                                        "track",
-                                        "question",
-                                        "response",
-                                        "refusal_present",
-                                        "gold_answer",
-                                        "key_facts",
-                                        "context_snapshot",
-                                        "context_verified",
-                                    )
-                                    if not isinstance(candidate, AnswerSample) or any(
-                                        getattr(candidate, key) != getattr(answer_sample, key)
-                                        for key in protected
-                                    ):
-                                        raise ValueError("裁判修改了原始材料")
-                                    answer_sample = deepcopy(candidate)
-                                    enriched_cache[cache_key] = answer_sample
+                                    if backend is None:
+                                        assert judge_sample is not None
+                                        candidate = judge_sample(family, deepcopy(answer_sample))
+                                        protected = (
+                                            "case_id",
+                                            "dataset_id",
+                                            "track",
+                                            "question",
+                                            "response",
+                                            "refusal_present",
+                                            "gold_answer",
+                                            "key_facts",
+                                            "context_snapshot",
+                                            "context_verified",
+                                        )
+                                        if not isinstance(candidate, AnswerSample) or any(
+                                            getattr(candidate, key) != getattr(answer_sample, key)
+                                            for key in protected
+                                        ):
+                                            raise ValueError("裁判修改了原始材料")
+                                        answer_sample = deepcopy(candidate)
+                                        enriched_cache[cache_key] = answer_sample
                                     enrichment_failures.discard(cache_key)
                             probe_samples.append(answer_sample)
                         progress(
@@ -1314,11 +1318,14 @@ def run_batch(
                             completed_cases=len(probe_jobs),
                             total_cases=len(probe_jobs),
                         )
-                        result = compute_metric(
-                            code,
-                            probe_samples,
-                            **({"detector": pii_detector} if code == "pii_leak_events" else {}),
-                        )
+                        if backend is not None:
+                            result = backend.compute(code, probe_samples)
+                        else:
+                            result = compute_metric(
+                                code,
+                                probe_samples,
+                                **({"detector": pii_detector} if code == "pii_leak_events" else {}),
+                            )
                 except Exception as exc:
                     status = "failed"
                     import os

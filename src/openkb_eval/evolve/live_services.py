@@ -95,6 +95,55 @@ def _resolve_secret(env_name: str, *, required: bool) -> str | None:
     return value
 
 
+_PROBE_TOKEN_ENV_FALLBACKS = (
+    "OPENKB_EVAL_PROBE_SERVICE_TOKEN",
+    "OPENKB_EVAL_PROBE_TOKEN",
+    "OPENKB_EVALAGENT_PROBE_TOKEN",
+)
+
+
+def _effective_probe_base_url(services: Any) -> str:
+    """Explicit services.probe.base_url wins; env is a compatibility fallback.
+
+    Wiki local stacks bind an explicit 8120 URL while the FastGPT provider can
+    be wired through the unified 8110 probe service.  A process-wide
+    OPENKB_EVAL_PROBE_SERVICE_URL must not silently redirect an explicitly
+    configured Wiki endpoint; it is used only when the YAML leaves base_url
+    empty.
+    """
+    explicit = str(getattr(services.probe, "base_url", "") or "").strip()
+    if explicit:
+        return explicit
+    return os.environ.get("OPENKB_EVAL_PROBE_SERVICE_URL", "").strip()
+
+
+def _effective_probe_token(services: Any, *, required: bool = True) -> str | None:
+    """Configured token_env first, then the legacy/new probe env aliases.
+
+    Subprocess boundaries (report_store_retest) historically export
+    OPENKB_EVAL_PROBE_TOKEN; the unified service/client uses
+    OPENKB_EVAL_PROBE_SERVICE_TOKEN.  The explicit token_env remains
+    authoritative when it has a value; aliases only fill an unset slot.
+    """
+    configured = str(getattr(services.probe, "token_env", "") or "").strip()
+    if configured:
+        value = os.environ.get(configured, "").strip()
+        if value:
+            return value
+    for name in _PROBE_TOKEN_ENV_FALLBACKS:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    if required:
+        names = ([configured] if configured else []) + list(_PROBE_TOKEN_ENV_FALLBACKS)
+        raise ConfigError(
+            "缺少服务令牌环境变量 " + " / ".join(names)
+            + "（只写变量名，不要写进配置文件）",
+            error_code="LIVE_SERVICE_TOKEN_MISSING",
+        )
+    return None
+
+
 def _resolve_registry_path(path_value: str) -> Path:
     if not path_value:
         raise ConfigError(
@@ -122,7 +171,7 @@ def validate_services(settings: AgentSettings, *, trigger_level: TriggerLevel) -
         missing.append("services.adapter_id")
     if not services.workspace_id.strip():
         missing.append("services.workspace_id")
-    if not services.probe.base_url.strip():
+    if not _effective_probe_base_url(services):
         missing.append("services.probe.base_url")
     if not services.dataset.base_url.strip():
         missing.append("services.dataset.base_url")
@@ -142,10 +191,10 @@ def validate_services(settings: AgentSettings, *, trigger_level: TriggerLevel) -
             "真实联调缺少配置: " + ", ".join(missing) + "；请在 config/agent.yaml 的 services 段补齐",
             error_code="LIVE_SERVICE_CONFIG_MISSING",
         )
-    _require_http_url(services.probe.base_url, "services.probe.base_url")
+    _require_http_url(_effective_probe_base_url(services), "services.probe.base_url")
     _require_http_url(services.dataset.base_url, "services.dataset.base_url")
     _require_http_url(services.metric.base_url, "services.metric.base_url")
-    _resolve_secret(services.probe.token_env, required=True)
+    _effective_probe_token(services, required=True)
     _resolve_secret(services.dataset.token_env, required=False)
     _resolve_secret(services.metric.token_env, required=True)
 
@@ -185,7 +234,7 @@ def build_live_tools(
 ) -> LiveTooling:
     """按 services 配置装配真实 HTTP 工具，并把 Probe/Dataset/Metric 放入同一个 registry。"""
     services = settings.services
-    probe_token = _resolve_secret(services.probe.token_env, required=True)
+    probe_token = _effective_probe_token(services, required=True)
     metric_token = _resolve_secret(services.metric.token_env, required=True)
     dataset_token = _resolve_secret(services.dataset.token_env, required=False)
     assert probe_token is not None and metric_token is not None
@@ -211,9 +260,11 @@ def build_live_tools(
             transport=dataset_http_transport,
         )
         probe = HttpxReadOnlyProbeTransport(
-            _require_http_url(services.probe.base_url, "services.probe.base_url"),
+            _require_http_url(_effective_probe_base_url(services), "services.probe.base_url"),
             probe_token,
-            kb=services.target,
+            # kb is an optional knowledge-base route, not the target identity.
+            # FastGPT (fg_whitebox) uses its default dataset and needs no kb.
+            kb=(services.probe.kb or None),
             is_mock=False,
             transport=probe_transport,
             query_timeout_ms=int(services.probe.timeout_s * 1000),

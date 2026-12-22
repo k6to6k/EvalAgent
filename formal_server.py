@@ -12,8 +12,10 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,7 +31,7 @@ import uvicorn  # noqa: E402
 
 from openkb_eval import __version__  # noqa: E402
 from openkb_eval.agent_core.agent_settings import Approver  # noqa: E402
-from openkb_eval.agent_core.models import ProposalStatus, change_component  # noqa: E402
+from openkb_eval.agent_core.models import ProposalStatus, RiskLevel, change_component  # noqa: E402
 from openkb_eval.evolve.approval_guard import ApprovalRoster  # noqa: E402
 from openkb_eval.evolve.change_executor_router import build_change_executor_router  # noqa: E402
 from openkb_eval.evolve.handoff_proposal_store import FormalProposalStore  # noqa: E402
@@ -39,8 +41,26 @@ from openkb_eval.evolve.proposal_lifecycle import (  # noqa: E402
     ApprovalDecision, ImplementationRequest, ProposalLifecycleService,
     ProposalLifecycleError, RollbackRequest, _rollback_events,
 )
+from openkb_eval.evolve.risk_policy import (  # noqa: E402
+    approval_requirement,
+    evaluate as evaluate_risk,
+)
 from openkb_eval.evolve.management.common import ApiError, require_object, success  # noqa: E402
-from openkb_eval.evolve.formal_assembly import inspect_formal_capabilities  # noqa: E402
+from openkb_eval.evolve.baseline_qualification import (  # noqa: E402
+    BaselineExpectation,
+    qualify_report_store_baseline,
+)
+from openkb_eval.evolve.baseline_precheck import (  # noqa: E402
+    preimplementation_baseline_lock,
+    qualify_configured_baseline,
+)
+from openkb_eval.evolve.formal_assembly import (  # noqa: E402
+    build_formal_router,
+    build_live_runner,
+    ensure_runtime_catalog,
+    inspect_formal_capabilities,
+    resolve_runtime_binding,
+)
 from openkb_eval.evolve.runtime_gate import RuntimeGateTimeout, mutation_gate  # noqa: E402
 from openkb_eval.evolve.proposal_capability import assess_proposal_capability  # noqa: E402
 
@@ -215,6 +235,69 @@ class FormalManagementService(ManagementService):
             self._connection, loop_id=draft[0], evidence_codes_json=draft[1], submission=source,
         )
 
+    def _record_baseline_precheck(self, code: str, report: dict[str, Any]) -> None:
+        """Persist the pre-implementation baseline lock/qualification audit."""
+        self._connection.execute(
+            "CREATE TABLE IF NOT EXISTS handoff_baseline_precheck ("
+            "proposal_ref TEXT PRIMARY KEY, report_json TEXT NOT NULL, created_at TEXT NOT NULL)"
+        )
+        now = datetime.now(timezone.utc).isoformat()
+        self._connection.execute(
+            "INSERT INTO handoff_baseline_precheck(proposal_ref, report_json, created_at) "
+            "VALUES (?, ?, ?) ON CONFLICT(proposal_ref) DO UPDATE SET "
+            "report_json = excluded.report_json, created_at = excluded.created_at",
+            (code, json.dumps(report, ensure_ascii=False, sort_keys=True), now),
+        )
+        self._connection.commit()
+
+    def _get_baseline_precheck(self, code: str) -> dict[str, Any] | None:
+        table = self._connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='handoff_baseline_precheck'"
+        ).fetchone()
+        if table is None:
+            return None
+        row = self._connection.execute(
+            "SELECT report_json, created_at FROM handoff_baseline_precheck WHERE proposal_ref = ?",
+            (code,),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            report = json.loads(row[0])
+        except (TypeError, ValueError):
+            report = {"qualified": False, "reasons": ["BASELINE_AUDIT_CORRUPT"]}
+        return {"created_at": row[1], "report": report}
+
+    def _target_restore_readback(self, code: str, receipt: Any) -> dict[str, Any] | None:
+        """Read the actual controlled target after rollback and compare its digest."""
+        current_version = getattr(self._formal_router, "current_version", None)
+        if not callable(current_version):
+            return None
+        record = self._formal_store.get(code)
+        if record is None:
+            return None
+        source = record.submission
+        request = ImplementationRequest(
+            code, f"readback:{code}", "executor", source.target_id,
+            change_component(source.proposal.proposal_type), source.is_mock,
+        )
+        try:
+            observed = current_version(request)
+        except Exception as exc:  # noqa: BLE001 - readback failure must be visible
+            restored = receipt.get("after_version") if isinstance(receipt, dict) else getattr(receipt, "after_version", None)
+            return {
+                "available": True, "matches": False,
+                "restored_version": restored,
+                "observed_version": None,
+                "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+            }
+        restored = receipt.get("after_version") if isinstance(receipt, dict) else getattr(receipt, "after_version", None)
+        return {
+            "available": True, "matches": bool(observed == restored),
+            "restored_version": restored, "observed_version": observed,
+            "target_component": request.target_component,
+        }
+
     def _assert_approved_fact(self, code: str, record: Any) -> None:
         """Recheck persisted approval facts before backfill or execution."""
         row = self._connection.execute(
@@ -231,13 +314,26 @@ class FormalManagementService(ManagementService):
         if row is None:
             raise ProposalLifecycleError("APPROVAL_FACT_INVALID", "已批准原单缺少正式审批主记录")
         stored_status, stored_count, required = row[0], int(row[1]), int(row[2])
+        # Policy upgrades (for example D-1 for retrieval_config) can raise the
+        # current threshold above the value frozen when an old order was
+        # queued.  Never auto-apply or resume an old APPROVED/1/1 order merely
+        # because its historical row said one signature was enough.
+        required = max(
+            required,
+            approval_requirement(
+                record.submission.proposal, snapshot=record.risk_snapshot, floor=1,
+            ),
+        )
         if (
             stored_status != "approved" or required < 1
             or stored_count != len(approvals) or len(actors) < required
             or (required >= 2 and len(roles) < required)
         ):
             raise ProposalLifecycleError(
-                "APPROVAL_FACT_INVALID", "审批人数、角色或正式状态不一致，不能补录或实施",
+                "APPROVAL_FACT_INVALID",
+                f"审批人数、角色或正式状态不一致（需要 {required} 个不同审批人/角色，"
+                f"当前记录 {stored_count} 人、{len(actors)} 个审批人、{len(roles)} 个角色），"
+                "不能补录或实施；策略升级前的在途提案应补足签署或重新发起审批",
             )
 
     def _signature_preflight(self, code: str, record: Any) -> dict[str, Any]:
@@ -348,6 +444,20 @@ class FormalManagementService(ManagementService):
             self._connection.commit()
             return
 
+        # Pre-implementation baseline qualification and verification-plan lock.
+        # This runs only on the first-write path, before any target write or
+        # implementation request is registered.  A trusted receipt already
+        # present is historical evidence and is handled above without re-locking.
+        precheck = getattr(self, "_preimplementation_baseline_precheck", None)
+        if callable(precheck) and receipt is None:
+            precheck(self, code, record)
+            # Freeze/plan events were committed; reload the proposal before
+            # continuing so the subsequent evidence/execution checks see it.
+            refreshed = self._formal_store.get(code)
+            if refreshed is None:
+                raise ProposalLifecycleError("PROPOSAL_NOT_FOUND", "基线锁定后无法回读原提案")
+            record = refreshed
+
         # No trusted receipt exists.  Preserve any pre-write unfinished intent,
         # then revalidate evidence before allowing the executor's own
         # transactional validation/recovery to touch or finalize the target.
@@ -456,6 +566,14 @@ class FormalManagementService(ManagementService):
         for row in rows:
             record = self._formal_store.get(row[0])
             if record is not None and record.status is ProposalStatus.APPROVED:
+                try:
+                    self._assert_approved_fact(record.proposal_ref, record)
+                except ProposalLifecycleError:
+                    # Legacy APPROVED order with fewer signatures than the
+                    # current policy requires.  Keep it auditable and blocked;
+                    # get_change_request reports the required re-approval
+                    # instead of silently mutating the target at startup.
+                    continue
                 capability = assess_proposal_capability(
                     self._formal_router, record.submission, validate_change=False,
                 )
@@ -550,6 +668,31 @@ class FormalManagementService(ManagementService):
                         for event in reversed(record.later_events)
                         if event.event_type == "ROLLBACK" and event.detail
                     ), None) or recovery.get("rollback_ref")
+                    prior_receipt = next((
+                        (event.detail or {}).get("receipt")
+                        for event in reversed(record.later_events)
+                        if event.event_type == "ROLLBACK" and event.detail
+                        and isinstance((event.detail or {}).get("receipt"), dict)
+                    ), None)
+                    readback = (
+                        self._target_restore_readback(identifier, prior_receipt)
+                        if prior_receipt is not None else None
+                    )
+                    if readback is not None and readback.get("matches") is False:
+                        incident = self._record_recovery_issue(
+                            identifier,
+                            f"撤销历史已成功，但当前目标读数与恢复版本不一致：{readback}",
+                            "ROLLBACK_REPLAY_TARGET_DRIFT", request_id=f"revoke:{identifier}",
+                            state="ROLLED_BACK_TARGET_DRIFT",
+                            allowed_actions=["inspect_runtime_issue", "restore_trusted_snapshot"],
+                        )
+                        raise ApiError(
+                            3001, "撤销重放未确认当前目标仍为恢复版本", data={
+                                "target_restore": readback, "incident": incident,
+                            }, http_status=409,
+                        )
+                    self._reopen_event(identifier)
+                    self._connection.commit()
                     return success({
                         "chg_id": identifier, "action": "revoke", "run_code": receipt_ref,
                         "status": record.rollback_status.value, "replayed": True,
@@ -557,6 +700,9 @@ class FormalManagementService(ManagementService):
                         "retest": {"status": "ROLLED_BACK_ARCHIVED", "task_id": recovery.get("task_id"),
                                    "cycle_id": recovery.get("cycle_id"), "archive": recovery, "replayed": True},
                         "retest_error": None,
+                        "retest_error_code": None,
+                        "retest_retryable": False,
+                        "target_restore": readback,
                     }, message="撤销已完成（重放，原归档不变）", meta=meta)
             request_id = f"revoke:{identifier}"
             history = _rollback_events(record, request_id)
@@ -609,8 +755,38 @@ class FormalManagementService(ManagementService):
             current = self._formal_store.get(identifier)
             if current is None or current.rollback_status.value not in ("SUCCEEDED", "ROLLED_BACK"):
                 raise ApiError(3001, "撤销未成功，请核验目标后重试", http_status=409)
+            latest_receipt = (
+                (history[-1].detail or {}).get("receipt")
+                if history and history[-1].detail else None
+            )
+            readback = (
+                self._target_restore_readback(identifier, latest_receipt)
+                if latest_receipt is not None else None
+            )
+            if readback is not None and readback.get("matches") is False:
+                incident = self._record_recovery_issue(
+                    identifier,
+                    f"撤销回执已登记，但目标恢复读数不一致：{readback}",
+                    "ROLLBACK_RESTORE_READBACK_MISMATCH", request_id=request_id,
+                    state="ROLLBACK_TARGET_READBACK_MISMATCH",
+                    allowed_actions=["inspect_runtime_issue", "restore_trusted_snapshot"],
+                )
+                raise ApiError(
+                    3001, "撤销未确认目标恢复读数，不进入复测", data={
+                        "target_restore": readback, "incident": incident,
+                    }, http_status=409,
+                )
+            # A previously closed event must return to observation when its
+            # confirmed change is actually rolled back.  The base management
+            # service does this for its revoke paths; the formal service must
+            # keep the same invariant, otherwise a closed event stays closed
+            # with a stale verification_run_id and a replay ack returns 200.
+            self._reopen_event(identifier)
+            self._connection.commit()
             retest_result: dict[str, Any] | None = None
             retest_error: str | None = None
+            retest_error_code: str | None = None
+            retest_retryable = False
             retest_state = "NOT_CONFIGURED"
             if self._retest_coordinator is not None:
                 retest_state = "PENDING"
@@ -619,13 +795,41 @@ class FormalManagementService(ManagementService):
                         identifier, reason=reason,
                     )
                     self._connection.commit()
-                    retest_state = (
-                        "ARCHIVED" if retest_result.get("status") == "ROLLED_BACK_ARCHIVED"
-                        else "PENDING"
-                    )
+                    status = retest_result.get("status")
+                    if status == "ROLLED_BACK_ARCHIVED":
+                        retest_state = "ARCHIVED"
+                    elif status == "RETEST_BLOCKED":
+                        retest_state = "BLOCKED"
+                        issues = retest_result.get("issues") or []
+                        retest_error_code = "RETEST_OBSERVATION_NOT_COMPARABLE"
+                        retest_error = "复测终态不可比（未归档）：" + ", ".join(
+                            str(item) for item in issues
+                        )
+                        try:
+                            self._record_recovery_issue(
+                                identifier, retest_error, "RETEST_BLOCKED",
+                                request_id=f"retest:{identifier}",
+                                state="ROLLBACK_SUCCEEDED_RETEST_BLOCKED",
+                                allowed_actions=[
+                                    "inspect_retest_result",
+                                    "reconfigure_formal_baseline",
+                                    "manual_retest",
+                                ],
+                            )
+                        except Exception:
+                            self._connection.rollback()
+                    else:
+                        retest_state = "PENDING"
                 except Exception as exc:
                     self._connection.rollback()
                     retest_error = f"{type(exc).__name__}: {exc}"
+                    retest_error_code = getattr(exc, "error_code", None) or type(exc).__name__
+                    retest_retryable = isinstance(exc, (TimeoutError, ConnectionError)) or (
+                        retest_error_code in {
+                            "METRIC_BASELINE_UNAVAILABLE", "METRIC_QUERY_UNAVAILABLE",
+                            "METRIC_SUBMISSION_UNAVAILABLE",
+                        }
+                    )
                     retest_state = "ERROR"
                     try:
                         self._record_recovery_issue(
@@ -638,7 +842,10 @@ class FormalManagementService(ManagementService):
             return success({"chg_id": identifier, "action": "revoke",
                             "run_code": receipt_ref, "status": current.rollback_status.value,
                             "replayed": replayed, "retest_state": retest_state,
-                            "retest": retest_result, "retest_error": retest_error},
+                            "retest": retest_result, "retest_error": retest_error,
+                            "retest_error_code": retest_error_code,
+                            "retest_retryable": retest_retryable,
+                            "target_restore": readback},
                            message="撤销已完成（重放）" if replayed else "已执行真实撤销并登记回执",
                            meta=meta)
 
@@ -670,15 +877,244 @@ class FormalManagementService(ManagementService):
                 self._connection.commit()
             except ProposalLifecycleError as exc:
                 self._connection.rollback()
-                raise ApiError(3001, f"复测未完成：{exc}", http_status=409) from exc
+                code = getattr(exc, "error_code", None) or "RETEST_FAILED"
+                retryable = code in {
+                    "METRIC_BASELINE_UNAVAILABLE", "METRIC_QUERY_UNAVAILABLE",
+                    "METRIC_SUBMISSION_UNAVAILABLE",
+                }
+                raise ApiError(
+                    3001, f"复测未完成：{exc}",
+                    data={"retest_error_code": code, "retest_retryable": retryable},
+                    http_status=409,
+                ) from exc
             except Exception as exc:
                 self._connection.rollback()
-                raise ApiError(3001, f"复测未完成：{type(exc).__name__}: {exc}") from exc
+                retryable = isinstance(exc, (TimeoutError, ConnectionError))
+                raise ApiError(
+                    3001, f"复测未完成：{type(exc).__name__}: {exc}",
+                    data={
+                        "retest_error_code": type(exc).__name__,
+                        "retest_retryable": retryable,
+                    },
+                ) from exc
+            if result.get("status") == "RETEST_BLOCKED":
+                issues = result.get("issues") or []
+                message = "复测终态不可比，未归档：" + ", ".join(str(item) for item in issues)
+                try:
+                    self._record_recovery_issue(
+                        identifier, message, "RETEST_BLOCKED",
+                        request_id=f"retest:{identifier}",
+                        state="ROLLBACK_SUCCEEDED_RETEST_BLOCKED",
+                        allowed_actions=[
+                            "inspect_retest_result",
+                            "reconfigure_formal_baseline",
+                            "manual_retest",
+                        ],
+                    )
+                except Exception:
+                    self._connection.rollback()
+                raise ApiError(
+                    3001, message,
+                    data={
+                        "retest": result,
+                        "retest_error_code": "RETEST_OBSERVATION_NOT_COMPARABLE",
+                        "retest_retryable": False,
+                    },
+                    http_status=409,
+                )
             return success({
                 "chg_id": identifier, "action": "retest", "run_code": result.get("task_id"),
                 "status": result.get("status"), "retest": result,
             }, message="复测已归档" if result.get("status") == "ROLLED_BACK_ARCHIVED" else "复测已派发",
                meta=meta)
+
+    # -- post-apply gain observation / verdict (real, two-period) -----------
+
+    def _gain_coordinator_or_503(self) -> Any:
+        coordinator = self._retest_coordinator
+        if coordinator is None or not hasattr(coordinator, "advance_gain_observation"):
+            raise ApiError(
+                3001,
+                "尚未接入收益观察与真实复测执行器（需要配置含 gain_policy 的 retest 配置）",
+                http_status=503,
+            )
+        return coordinator
+
+    def _gain_operator(self, meta: Any, action: str) -> str:
+        actor = self._require_actor(meta)
+        if self._formal_roster.role_of(actor) is None:
+            raise ApiError(1004, f"当前身份无权执行{action}", http_status=403)
+        return actor
+
+    def _gain_call(self, identifier: str, action: str, call: Any) -> dict[str, Any]:
+        """Run one durable gain-verification step under the service write lock."""
+        with self._lock:
+            try:
+                result = call()
+                self._connection.commit()
+            except ProposalLifecycleError as exc:
+                self._connection.rollback()
+                code = getattr(exc, "error_code", None) or "GAIN_VERIFICATION_FAILED"
+                retryable = code in {
+                    "METRIC_BASELINE_UNAVAILABLE", "METRIC_QUERY_UNAVAILABLE",
+                    "METRIC_SUBMISSION_UNAVAILABLE",
+                }
+                raise ApiError(
+                    3001, f"{action}未完成：{exc}",
+                    data={"gain_error_code": code, "gain_retryable": retryable},
+                    http_status=409,
+                ) from exc
+            except (TimeoutError, ConnectionError) as exc:
+                self._connection.rollback()
+                raise ApiError(
+                    3001, f"{action}结果暂时未知：{type(exc).__name__}: {exc}",
+                    data={"gain_error_code": type(exc).__name__, "gain_retryable": True},
+                ) from exc
+            except Exception as exc:
+                self._connection.rollback()
+                raise ApiError(
+                    3001, f"{action}未完成：{type(exc).__name__}: {exc}",
+                    data={"gain_error_code": type(exc).__name__, "gain_retryable": False},
+                ) from exc
+        return result
+
+    def start_gain_verification(self, identifier: str, payload: Any, meta: Any) -> Any:
+        """Start a policy-locked, two-period observation after APPLIED."""
+        self._gain_operator(meta, "启动收益观察")
+        body = require_object(payload or {})
+        reason = body.get("reason")
+        if reason is not None and (not isinstance(reason, str) or len(reason) > 2000):
+            raise ApiError(1002, "reason 须为不超过 2000 字的文本")
+        coordinator = self._gain_coordinator_or_503()
+        result = self._gain_call(
+            identifier, "启动收益观察", lambda: coordinator.start_gain_observation(identifier),
+        )
+        return success({
+            "chg_id": identifier, "action": "start_gain_verification",
+            "gain_verification": result,
+        }, message="收益观察已归档" if result.get("state") == "ARCHIVED" else "收益观察已启动",
+           meta=meta)
+
+    def advance_gain_observation(self, identifier: str, payload: Any, meta: Any) -> Any:
+        """Idempotent scheduler/manual tick; auto-verdicts after both periods close."""
+        self._gain_operator(meta, "推进收益观察")
+        require_object(payload or {})
+        coordinator = self._gain_coordinator_or_503()
+        result = self._gain_call(
+            identifier, "推进收益观察", lambda: coordinator.advance_gain_observation(identifier),
+        )
+        return success({
+            "chg_id": identifier, "action": "advance_gain_observation",
+            "gain_verification": result,
+        }, message="收益观察已归档" if result.get("state") == "ARCHIVED" else "收益观察进行中",
+           meta=meta)
+
+    def record_gain_verdict(self, identifier: str, payload: Any, meta: Any) -> Any:
+        """Authorized manual verdict fallback after closed, comparable periods."""
+        actor = self._gain_operator(meta, "记录收益判定")
+        body = require_object(payload)
+        raw_verdict = body.get("verdict")
+        reason = body.get("reason")
+        if not isinstance(raw_verdict, str) or not raw_verdict.strip():
+            raise ApiError(1002, "verdict 必填（CONFIRMED 或 EXPIRED）")
+        if not isinstance(reason, str) or not reason.strip() or len(reason) > 2000:
+            raise ApiError(1002, "reason 必填，且不超过 2000 字")
+        coordinator = self._gain_coordinator_or_503()
+        result = self._gain_call(
+            identifier, "记录收益判定",
+            lambda: coordinator.record_gain_verdict(
+                identifier, actor_id=actor, verdict=raw_verdict, reason=reason.strip(),
+            ),
+        )
+        return success({
+            "chg_id": identifier, "action": "record_gain_verdict",
+            "gain_verification": result,
+        }, message="收益判定已归档", meta=meta)
+
+    def _retest_progress(self, record: Any, recovery: dict[str, Any] | None) -> dict[str, Any]:
+        """Derive an explicit retest state from durable events/archive only."""
+        if recovery is not None:
+            return {
+                "state": "ARCHIVED", "retryable": False,
+                "task_id": recovery.get("task_id"), "cycle_id": recovery.get("cycle_id"),
+                "archive": recovery, "issues": [], "request_id": recovery.get("rollback_ref"),
+                "note": "恢复归档不可等同于收益确认",
+            }
+        rollback = next((
+            event for event in reversed(record.later_events)
+            if event.event_type == "ROLLBACK" and event.detail
+            and event.detail.get("rollback_status") in ("SUCCEEDED", "ROLLED_BACK")
+        ), None)
+        if rollback is None:
+            return {"state": "NOT_REQUIRED", "retryable": False, "issues": [], "note": "尚未成功撤销"}
+        verification_events = [
+            event for event in record.later_events
+            if event.event_type == "VERIFICATION" and event.detail
+            and str(event.detail.get("cycle_id") or "").startswith("rollback:")
+        ]
+        request_event = next((
+            event for event in verification_events
+            if event.detail.get("phase") == "REQUEST"
+        ), None)
+        task_event = next((
+            event for event in reversed(verification_events)
+            if event.detail.get("phase") == "TASK"
+        ), None)
+        observation = next((
+            event for event in reversed(verification_events)
+            if event.detail.get("phase") == "OBSERVATION"
+        ), None)
+        pending_issues = {"RESULT_PENDING", "SUBMISSION_UNKNOWN", "RESULT_QUERY_UNKNOWN"}
+        if observation is not None:
+            detail = observation.detail or {}
+            issues = [str(item) for item in (detail.get("issues") or [])]
+            batch = detail.get("batch")
+            terminal = bool(
+                isinstance(batch, dict) and issues
+            ) or bool(
+                batch is None and any(issue not in pending_issues for issue in issues)
+            )
+            if terminal:
+                return {
+                    "state": "BLOCKED", "retryable": False,
+                    "task_id": (batch or {}).get("task_id") or detail.get("task_id"),
+                    "cycle_id": detail.get("cycle_id"), "issues": issues,
+                    "request_id": (request_event.detail if request_event else {}).get("request_id"),
+                    "note": "终态不可比，未归档；同一不可恢复结果不再重复提交",
+                    "error_code": "RETEST_OBSERVATION_NOT_COMPARABLE",
+                }
+            if not issues and isinstance(batch, dict):
+                return {
+                    "state": "OBSERVED", "retryable": False,
+                    "task_id": batch.get("task_id"), "cycle_id": detail.get("cycle_id"),
+                    "issues": [], "batch_id": batch.get("batch_id"),
+                    "request_id": (request_event.detail if request_event else {}).get("request_id"),
+                    "note": "已观测但尚未形成归档",
+                }
+            return {
+                "state": "PENDING", "retryable": True,
+                "task_id": (batch or {}).get("task_id") or (task_event.detail if task_event else {}).get("task_id"),
+                "cycle_id": detail.get("cycle_id"), "issues": issues,
+                "request_id": (request_event.detail if request_event else {}).get("request_id"),
+            }
+        if task_event is not None:
+            return {
+                "state": "PENDING", "retryable": True,
+                "task_id": (task_event.detail or {}).get("task_id"),
+                "cycle_id": (task_event.detail or {}).get("cycle_id"), "issues": [],
+                "request_id": (request_event.detail if request_event else {}).get("request_id"),
+            }
+        if request_event is not None:
+            return {
+                "state": "PENDING", "retryable": True, "task_id": None,
+                "cycle_id": (request_event.detail or {}).get("cycle_id"), "issues": [],
+                "request_id": (request_event.detail or {}).get("request_id"),
+            }
+        return {
+            "state": "NOT_CONFIGURED" if self._retest_coordinator is None else "PENDING",
+            "retryable": self._retest_coordinator is not None, "issues": [],
+            "note": "尚无复测请求",
+        }
 
     def get_change_request(self, identifier: str, meta: Any) -> Any:
         response = super().get_change_request(identifier, meta)
@@ -686,8 +1122,58 @@ class FormalManagementService(ManagementService):
         record = self._formal_store.get(identifier)
         if isinstance(data, dict) and record is not None:
             data["rollback_recovery"] = self._formal_store.get_rollback_recovery(identifier)
+            retest_progress = self._retest_progress(record, data["rollback_recovery"])
+            data["retest_state"] = retest_progress["state"]
+            data["retest"] = retest_progress
+            data["retest_error"] = retest_progress.get("note") if retest_progress["state"] == "BLOCKED" else None
+            data["retest_error_code"] = retest_progress.get("error_code")
+            data["retest_retryable"] = retest_progress.get("retryable", False)
+            data["baseline_precheck"] = self._get_baseline_precheck(identifier)
+            if self._retest_coordinator is not None and hasattr(
+                self._retest_coordinator, "gain_status"
+            ):
+                try:
+                    data["gain_verification"] = self._retest_coordinator.gain_status(identifier)
+                except Exception as exc:  # noqa: BLE001 - readback must remain available
+                    data["gain_verification"] = {
+                        "state": "UNREADABLE",
+                        "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+                    }
+            history_reader = getattr(self._formal_store, "get_approval_floor_history", None)
+            audit_reader = getattr(self._formal_store, "get_risk_audit", None)
+            data["approval_floor_history"] = history_reader(identifier) if callable(history_reader) else []
+            data["risk_audit"] = audit_reader(identifier) if callable(audit_reader) else None
             capability = assess_proposal_capability(self._formal_router, record.submission)
             data["execution_capability"] = capability
+            # Project the *effective* requirement, not only the frozen/DB
+            # column.  A pre-D-1 snapshot may still say medium/1 while the
+            # current policy (and the execution gate) require high/2.
+            required_effective = approval_requirement(
+                record.submission.proposal, snapshot=record.risk_snapshot, floor=1,
+            )
+            current_risk = evaluate_risk(record.submission.proposal).effective
+            snapshot_risk = str((record.risk_snapshot or {}).get("effective") or "").upper()
+            risk_effective = current_risk
+            risk_rank = {RiskLevel.HIGH: 2, RiskLevel.MEDIUM: 1, RiskLevel.LOW: 0}
+            if snapshot_risk in {risk.value for risk in RiskLevel}:
+                stored_risk = RiskLevel(snapshot_risk)
+                if risk_rank[stored_risk] > risk_rank[risk_effective]:
+                    risk_effective = stored_risk
+            data["risk_level"] = risk_effective.value.lower()
+            required_effective = max(
+                required_effective, int(data.get("required_approvals") or 0),
+            )
+            data["required_approvals"] = required_effective
+            review = data.get("review_requirement")
+            if isinstance(review, dict):
+                review["required_count"] = required_effective
+                review["remaining_count"] = max(
+                    required_effective - int(data.get("current_approvals") or 0), 0,
+                )
+                review["description"] = (
+                    "高风险提案需两名不同角色会签"
+                    if required_effective >= 2 else "需一名审批人批准"
+                )
             if record.status is ProposalStatus.PENDING:
                 signing_preflight = self._signature_preflight(identifier, record)
                 data["signing_preflight"] = signing_preflight
@@ -697,7 +1183,34 @@ class FormalManagementService(ManagementService):
             approval_role = self._formal_roster.role_of(actor) if actor else None
             approvals = data.get("approvals") or []
             signed = {str(item.get("user")) for item in approvals if item.get("status") == "approved"}
+            has_signed = actor in signed
+            is_proposer = bool(actor and actor == record.submission.proposal.proposer)
+            approved_roles = {
+                str((event.detail or {}).get("role"))
+                for event in record.later_events
+                if event.event_type == "APPROVAL" and event.detail
+                and event.detail.get("decision") == "APPROVE"
+            }
             allowed = [action for action in data.get("allowed_actions", []) if approval_role is not None]
+            if record.status is ProposalStatus.PENDING:
+                if approval_role is None or is_proposer or has_signed:
+                    # The lifecycle rejects self-approval, signed-actor repeat
+                    # decisions (including a different decision) and outsiders.
+                    # Do not advertise actions that can only fail.
+                    allowed = []
+                elif (
+                    "approve" in allowed
+                    and required_effective >= 2
+                    and approval_role in approved_roles
+                ):
+                    # High-risk co-signature requires a different role.
+                    allowed = [action for action in allowed if action != "approve"]
+            approval_fact_invalid: ProposalLifecycleError | None = None
+            if record.status is ProposalStatus.APPROVED:
+                try:
+                    self._assert_approved_fact(identifier, record)
+                except ProposalLifecycleError as exc:
+                    approval_fact_invalid = exc
             if self._retest_coordinator is None:
                 # No real recovery-retest provider configured: restoring the
                 # target is complete, but do not offer a retest action that
@@ -713,19 +1226,38 @@ class FormalManagementService(ManagementService):
             if data.get("rollback_recovery") is not None:
                 allowed = []
             if data.get("status") == "approved":
-                allowed = ["resume"] if capability["supported"] else []
-                data["pending_disposition"] = (
-                    "AWAITING_AUTHORIZED_RESUME"
-                    if capability["supported"] else
-                    "APPROVED_UNSUPPORTED_PENDING_DISPOSITION: 保留原签名、原请求与证据；"
-                    "缺少受控目标执行器，禁止重复签署或伪造 APPLIED。需 A/检索侧确认归属并提供受控"
-                    "配置读写、实际消费与回滚接口后另行走变更/续办流程。"
-                )
+                if approval_fact_invalid is not None:
+                    allowed = []
+                    data["approval_fact"] = {
+                        "valid": False,
+                        "error_code": approval_fact_invalid.error_code,
+                        "reason": str(approval_fact_invalid),
+                    }
+                    data["pending_disposition"] = (
+                        "APPROVAL_FACT_INVALID: 策略升级前的会签人数不足，禁止续办/自动实施；"
+                        "保留原签名与证据，需补足签署或重新发起审批。"
+                    )
+                elif capability["supported"]:
+                    allowed = ["resume"]
+                    data["pending_disposition"] = "AWAITING_AUTHORIZED_RESUME"
+                else:
+                    allowed = []
+                    data["pending_disposition"] = (
+                        "APPROVED_UNSUPPORTED_PENDING_DISPOSITION: 保留原签名、原请求与证据；"
+                        "缺少受控目标执行器，禁止重复签署或伪造 APPLIED。需 A/检索侧确认归属并提供受控"
+                        "配置读写、实际消费与回滚接口后另行走变更/续办流程。"
+                    )
             data["allowed_actions"] = allowed
             data["signed_by_viewer"] = actor in signed
             data["viewer"] = {
                 "username": actor, "approval_role": approval_role,
-                "authenticated": bool(actor), "can_sign": approval_role is not None,
+                "authenticated": bool(actor),
+                "can_sign": bool(
+                    approval_role is not None
+                    and record.status is ProposalStatus.PENDING
+                    and not is_proposer and not has_signed
+                    and "approve" in allowed
+                ),
                 "can_execute_governed_actions": approval_role is not None,
                 "role": "approver" if approval_role is not None else "readonly",
             }
@@ -801,6 +1333,18 @@ class FormalManagementService(ManagementService):
                         state="ROLLBACK_SUCCEEDED_RETEST_PENDING",
                         allowed_actions=["restart_to_resume", "manual_retest"],
                     )
+                elif result.get("status") == "RETEST_BLOCKED":
+                    issues = result.get("issues") or []
+                    self._record_recovery_issue(
+                        str(result.get("proposal_ref")),
+                        "复测终态不可比（未归档）：" + ", ".join(str(item) for item in issues),
+                        "RETEST_BLOCKED", request_id=f"retest:{result.get('proposal_ref')}",
+                        state="ROLLBACK_SUCCEEDED_RETEST_BLOCKED",
+                        allowed_actions=[
+                            "inspect_retest_result", "reconfigure_formal_baseline",
+                            "manual_retest",
+                        ],
+                    )
             return results
 
 
@@ -810,16 +1354,21 @@ def main() -> None:
     parser.add_argument("--accounts", required=True, type=Path, help="JSON accounts file (service-side secret)")
     parser.add_argument("--calibration", type=Path, default=None, help="judge calibration JSON target")
     parser.add_argument("--redteam-dir", type=Path, default=None, help="SEC-D cases directory target")
-    parser.add_argument("--retrieval-config", type=Path, default=None,
-                        help="retrieval config JSON target (wiki retrieval_config 提案的真实实施对象)")
-    parser.add_argument("--evidence-dir", type=Path, default=None,
-                        help="受控证据根目录（默认 ROOT/results/evidence，对齐 serve_agent；证据 payload_ref 必须落在此根内）")
-    parser.add_argument("--target-id", default="hnu_grad")
+    parser.add_argument("--target-id", default=None, help="被测目标；默认取 agent 配置 services.target")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8122)
     parser.add_argument("--profile", choices=("isolated", "formal"), default="isolated",
                         help="isolated keeps prior local acceptance; formal requires all live capabilities")
-    parser.add_argument("--config", type=Path, default=None, help="agent.yaml path for formal profile/capabilities")
+    parser.add_argument("--config", type=Path, default=None,
+                        help="agent.yaml 路径（默认 data/wiki_e2e/agent.wiki.yaml）")
+    parser.add_argument("--retrieval-config", type=Path, default=None,
+                        help="检索配置受控目标（默认 OPENKB_RETRIEVAL_CONFIG 或 results/wiki_retrieval_config.json）")
+    parser.add_argument("--shared-path", type=Path, default=None, help="共享输入库；默认取 config/history 或 data/wiki_e2e/shared_v13.sqlite3")
+    parser.add_argument("--shared-run", default=None, help="共享输入锚点 RUN；默认取 config/history 或内置默认锚点")
+    parser.add_argument("--rules-path", type=Path, default=None, help="规则文件；默认取 agent 配置 perception.rules_path")
+    parser.add_argument("--max-rounds", type=int, default=3, help="真实五阶段最大补查轮次")
+    parser.add_argument("--evidence-dir", type=Path, default=None,
+                        help="受控证据/运行期 incident 目录；默认 <db>.evidence")
     parser.add_argument("--judge-consumer-url", default=None, help="calibration consumer service base URL")
     parser.add_argument("--retest-config", type=Path, default=None,
                         help="覆盖默认 config/retest.wiki.json 的真实恢复复测配置（无密钥）")
@@ -836,16 +1385,67 @@ def main() -> None:
     if (args.calibration is None) == (args.redteam_dir is None):
         raise SystemExit("exactly one of --calibration or --redteam-dir is required")
     accounts, roster = load_accounts(args.accounts)
-    # 开箱幂等初始化（对齐 serve_agent）：确保执行器目标文件存在，避免干净环境首次启动缺文件。
+    config_path = (args.config or (ROOT / "data" / "wiki_e2e" / "agent.wiki.yaml")).resolve()
+    evidence_dir = (args.evidence_dir or (args.db.parent / (args.db.name + ".evidence"))).resolve()
+    evidence_dir.mkdir(parents=True, exist_ok=True)
+    # 开箱幂等初始化（A 侧）：确保执行器目标文件存在，避免干净环境首次启动缺文件。
     if args.calibration is not None:
         _ensure_calibration(args.calibration)
     if args.retrieval_config is not None:
         _ensure_retrieval_config(args.retrieval_config)
-    capabilities = inspect_formal_capabilities(
-        config_path=args.config, handoff_db=args.db, accounts=accounts,
-        approvers=tuple(roster.approvers), calibration_path=args.calibration,
-        judge_consumer_url=args.judge_consumer_url,
+    if not config_path.is_file():
+        capability_report = inspect_formal_capabilities(
+            config_path=None, handoff_db=args.db, accounts=accounts,
+            approvers=tuple(roster.approvers), calibration_path=args.calibration,
+            judge_consumer_url=args.judge_consumer_url,
+        )
+        if args.print_capabilities:
+            print(json.dumps(capability_report, ensure_ascii=False, indent=2))
+        else:
+            print(f"FORMAL_CAPABILITIES_NOT_READY: agent config not found: {config_path}", file=sys.stderr)
+        raise SystemExit(2 if not args.print_capabilities else 1)
+
+    binding = resolve_runtime_binding(
+        config_path, root=ROOT, target_id=args.target_id,
+        retrieval_config_path=args.retrieval_config, shared_path=args.shared_path,
+        shared_run=args.shared_run, rules_path=args.rules_path, max_rounds=args.max_rounds,
     )
+    runner = build_live_runner(binding)
+    router = build_formal_router(
+        binding, calibration_path=args.calibration, redteam_dir=args.redteam_dir,
+    )
+    executor_names = tuple(sorted(router._executors))
+
+    retest_path: Path | None = None
+    if not args.no_retest:
+        retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")
+        if args.retest_config is not None and not retest_path.is_file():
+            raise SystemExit(f"retest config not found: {retest_path}")
+        if not retest_path.is_file():
+            retest_path = None
+
+    def _capabilities(*, write_audit: bool = False) -> dict[str, Any]:
+        baseline_report: dict[str, Any] | None = None
+        if retest_path is not None:
+            audit_path = (
+                evidence_dir / "baseline-prechecks" / "capability-precheck.json"
+                if write_audit else None
+            )
+            baseline_report = qualify_configured_baseline(retest_path, audit_path=audit_path)
+        return inspect_formal_capabilities(
+            config_path=config_path, handoff_db=args.db, accounts=accounts,
+            approvers=tuple(roster.approvers), calibration_path=args.calibration,
+            judge_consumer_url=args.judge_consumer_url,
+            target_id=str(binding["target_id"]),
+            retrieval_config_path=str(binding["retrieval_config_path"]),
+            shared_path=str(binding["shared_path"]), shared_run=str(binding["shared_run"]),
+            rules_path=str(binding["rules_path"]), max_rounds=int(binding["max_rounds"]),
+            runner=runner, executor_names=executor_names, async_diagnostics=True,
+            retest_config_path=str(retest_path) if retest_path else None,
+            baseline_report=baseline_report,
+        )
+
+    capabilities = _capabilities(write_audit=False)
     if args.print_capabilities:
         print(json.dumps(capabilities, ensure_ascii=False, indent=2))
         if args.profile == "formal" and not capabilities["ready"]:
@@ -854,30 +1454,35 @@ def main() -> None:
     if args.profile == "formal" and not capabilities["ready"]:
         print("FORMAL_CAPABILITIES_NOT_READY: " + ", ".join(capabilities["missing"]), file=sys.stderr)
         raise SystemExit(2)
-    router = build_change_executor_router(
-        target_id=args.target_id,
-        calibration_path=args.calibration,
-        redteam_dir=args.redteam_dir,
-        retrieval_config_path=args.retrieval_config,
-    )
-    evidence_dir = args.evidence_dir or (ROOT / "results" / "evidence")
-    # 注入真实共享库 runner：让 formal 入口也能在网页「发起评测」时真实跑五阶段
-    # （真实三服务 + 真实 LLM），与 serve_agent(8001) 对齐；否则回退默认 Mock 合成场景。
+
     service = FormalManagementService(
         args.db, roster=roster, router=router, evidence_dir=evidence_dir,
-        runner=run_shared_diagnostics, async_diagnostics=True,
+        runner=runner, async_diagnostics=True,
     )
-    retest_path: Path | None = None
-    if not args.no_retest:
-        retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")
-        if args.retest_config is not None and not retest_path.is_file():
-            raise SystemExit(f"retest config not found: {retest_path}")
-        if not retest_path.is_file():
-            retest_path = None
+    ensure_runtime_catalog(service.connection, root=ROOT, config_path=config_path)
     if retest_path is not None:
         service._retest_coordinator = build_retest_coordinator(
             service._formal_store, retest_path,
         )
+        if hasattr(service._retest_coordinator, "set_gain_authorizers"):
+            gain_actor = getattr(service._retest_coordinator, "gain_actor_id", None)
+            executor_actor = getattr(service._retest_coordinator, "actor_id", None)
+
+            def _can_drive_gain(actor: str, _source: Any) -> bool:
+                return actor in {gain_actor, executor_actor} or roster.role_of(actor) is not None
+
+            service._retest_coordinator.set_gain_authorizers(
+                authorize_verification=_can_drive_gain,
+                authorize_judgment=_can_drive_gain,
+            )
+    if args.profile == "formal" and retest_path is not None:
+        def _lock_baseline(current_service: Any, code: str, record: Any) -> Any:
+            return preimplementation_baseline_lock(
+                current_service, code, record,
+                config_path=retest_path, evidence_dir=evidence_dir,
+            )
+
+        service._preimplementation_baseline_precheck = _lock_baseline
     # Recovery is itself a durable writer.  Taking the same cross-process gate
     # at process startup guarantees a concurrent backup cannot observe half of
     # a recovered target write or retest closure.
@@ -889,6 +1494,20 @@ def main() -> None:
     sessions: dict[str, tuple[str, float]] = {}
     identity = make_identity(accounts, sessions, roster)
     app = create_management_app(service, web_dir=str(ROOT / "web"), identity=identity)
+
+    # Capability probing talks to Probe/Dataset/Metric/LLM and can take several
+    # seconds (measured 7.62 s on a cold probe).  Process liveness must never be
+    # conflated with that dependency check: /api/v1/health serves the startup
+    # result from a short-lived cache and refreshes it only when stale/asked.
+    # The release controller therefore reads *liveness* quickly while still
+    # seeing an honest live_ready/missing_capabilities pair.
+    capability_state: dict[str, Any] = {
+        "data": capabilities, "checked_at": time.time(), "source": "startup",
+    }
+    capability_lock = threading.Lock()
+    capability_ttl = max(
+        1.0, float(os.environ.get("OPENKB_EVAL_HEALTH_CACHE_TTL_S", "30") or 30),
+    )
 
     _PUBLIC_API = {
         "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me",
@@ -920,24 +1539,42 @@ def main() -> None:
                     }, headers={"Retry-After": "2"})
         return await call_next(request)
 
-    def _current_capabilities() -> dict:
-        return inspect_formal_capabilities(
-            config_path=args.config, handoff_db=args.db, accounts=accounts,
-            approvers=tuple(roster.approvers), calibration_path=args.calibration,
-            judge_consumer_url=args.judge_consumer_url,
-        )
+    def _current_capabilities(*, refresh: bool = False) -> dict:
+        now = time.time()
+        with capability_lock:
+            cached = capability_state["data"]
+            age = now - float(capability_state["checked_at"])
+            if not refresh and cached is not None and age <= capability_ttl:
+                return cached
+            fresh = _capabilities(write_audit=False)
+            capability_state.update({
+                "data": fresh, "checked_at": time.time(),
+                "source": "refresh" if refresh else "ttl",
+            })
+            return fresh
 
     @app.get("/api/v1/health")
-    def health() -> dict:
-        current = _current_capabilities()
-        return {"code": 0, "status": "ok", "version": __version__,
-                "service": "formal-management", "profile": args.profile,
-                "live_ready": bool(current["ready"]),
-                "missing_capabilities": current["missing"]}
+    def health(refresh: bool = False) -> dict:
+        current = _current_capabilities(refresh=refresh)
+        ready = bool(current["ready"])
+        checked_at = float(capability_state["checked_at"])
+        return {
+            # status=ok means the HTTP process is alive.  Dependency readiness
+            # is reported separately and is never implied by liveness.
+            "code": 0, "status": "ok", "health_kind": "liveness",
+            "readiness": "ready" if ready else "not_ready",
+            "version": __version__, "service": "formal-management",
+            "profile": args.profile, "live_ready": ready,
+            "missing_capabilities": current["missing"],
+            "capability_source": capability_state["source"],
+            "capability_checked_at": checked_at,
+            "capability_age_s": round(max(0.0, time.time() - checked_at), 3),
+            "capability_cache_ttl_s": capability_ttl,
+        }
 
     @app.get("/api/v1/capabilities")
-    def capabilities_view() -> dict:
-        return {"code": 0, "data": _current_capabilities()}
+    def capabilities_view(refresh: bool = False) -> dict:
+        return {"code": 0, "data": _current_capabilities(refresh=refresh)}
 
     @app.post("/api/v1/auth/login")
     def login(response: Response, body: dict) -> Any:

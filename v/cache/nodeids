@@ -1,0 +1,4 @@
+[
+  "tests/unit/evolve/test_retest_mode_isolation.py::test_formal_mode_rejects_allow_unreportable",
+  "tests/unit/evolve/test_retest_mode_isolation.py::test_mechanism_mode_requires_explicit_formal_false"
+]

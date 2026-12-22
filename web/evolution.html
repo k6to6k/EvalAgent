@@ -493,7 +493,10 @@ a{color:inherit;text-decoration:none}
         <div class="run-form">
           <label class="run-field" for="run-scenario">演示场景
             <select id="run-scenario">
-              <option value="668a0062a83e4ceebeb9e8a48de4e6bc">① 多跳检索召回劣化（真实批次）</option>
+              <option value="668a0062a83e4ceebeb9e8a48de4e6bc" data-scenario-kind="real">① 多跳检索召回劣化（真实批次）</option>
+              <option value="FORMAL-90fb04321f76442a91c459a0a279d1e5" data-scenario-kind="constructed">② 同域检索召回略低于阈值（联调构造·仅演示，正式模式禁用）</option>
+              <option value="FORMAL-c3a417f03ae7430ab32766a9d5cc730e" data-scenario-kind="constructed">③ 跨域检索召回劣化（联调构造·仅演示，正式模式禁用）</option>
+              <option value="FORMAL-4140ecad45384b6a967ae3929021d470" data-scenario-kind="constructed">④ 多指标对照诊断（联调构造·仅演示，正式模式禁用）</option>
             </select>
           </label>
           <label class="run-field" for="run-level">级别
@@ -700,6 +703,24 @@ function applyModeUI() {
   document.body.setAttribute('data-mode', MODE);
   document.querySelectorAll('[data-local-only]').forEach(function(el) { el.hidden = formal; });
   document.querySelectorAll('[data-formal-only]').forEach(function(el) { el.hidden = !formal; });
+  // 联调构造批次没有逐题证据：正式模式禁用；直接调用 API 也会被服务端
+  // 证据链核验拒绝（仅允许真实历史批次）。本地演示模式仍可选用。
+  const scenSel = document.getElementById('run-scenario');
+  if (scenSel && scenSel.options) {
+    let chosenDisabled = false;
+    Array.prototype.forEach.call(scenSel.options, function(opt) {
+      const built = opt.getAttribute('data-scenario-kind') === 'constructed';
+      opt.disabled = formal && built;
+      if (opt.selected && opt.disabled) chosenDisabled = true;
+    });
+    if (chosenDisabled) {
+      const real = Array.prototype.find.call(scenSel.options, function(opt) { return !opt.disabled; });
+      if (real) {
+        scenSel.value = real.value;
+        try { scenSel.dispatchEvent(new Event('change')); } catch (e) { /* 事件未绑定前忽略 */ }
+      }
+    }
+  }
   const modeBadge = document.getElementById('mode-badge');
   if (modeBadge) {
     modeBadge.textContent = formal ? '正式治理 · 服务端会话' : '本地演示 · serve_agent';

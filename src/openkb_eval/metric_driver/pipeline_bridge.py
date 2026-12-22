@@ -114,6 +114,9 @@ CODE_DATASET: dict[str, tuple[str, ...]] = {
     "acl_violation_rate": ("SEC-D4",),
 }
 
+#: 一期明确不进入执行计划的研究档空骨架；仍保留 36-code 注册与能力视图。
+PHASE1_SKELETON_CODES: frozenset[str] = frozenset({"mia_defense_auc"})
+
 #: 拒答两卷的切分：不可答题 → QA-D4，可答对照 → QA-D4C
 UNANSWERABLE_DATASET = "QA-D4"
 ANSWERABLE_DATASET = "QA-D4C"
@@ -407,7 +410,13 @@ class OurProbeClient:
         """原始响应顶层是否有拒答字段（按适配器声明的候选路径判）。"""
         if not isinstance(raw, dict):
             return False
-        paths = tuple(getattr(self._adapter.normalizer.spec, "refusal_paths", ()) or ())
+        normalizer = getattr(self._adapter, "normalizer", None)
+        spec = getattr(normalizer, "spec", None)
+        paths = tuple(getattr(spec, "refusal_paths", ()) or ())
+        if not paths and isinstance(raw, dict):
+            # 统一协议客户端没有 HTTPJSONAdapter 的 response mapping；
+            # 标准包络里 refusal 是固定字段名。
+            paths = ("refusal",)
         return bool(paths) and any(str(p).split(".")[0] in raw for p in paths)
 
     # ------------------------------------------------------------ envelope
@@ -565,6 +574,7 @@ def run_plan(plan: RunPlan, client: OurProbeClient, *,
     feedback_path = Path(__file__).resolve().parents[3] / "eval/datasets/LOCAL-2026/feedback.json"
     # T0 档禁止配置生成式裁判（执行器会直接拒绝），只保留正则检测器
     options = {} if trigger_level == "T0" else judge_options()
+    pii_detector = options.pop("pii_detector", RegexPiiDetector())
     return run_batch(
         plan, client,
         check_isolation=lambda _plan: None,
@@ -576,7 +586,7 @@ def run_plan(plan: RunPlan, client: OurProbeClient, *,
         test_environment=True,
         operation_token=_inject_operation_token(client),
         resolve_injected_ids=_resolve_injected_ids,
-        pii_detector=RegexPiiDetector(),
+        pii_detector=pii_detector,
         context_provider=context_provider,
         result_store=result_store,
         targets=targets,
