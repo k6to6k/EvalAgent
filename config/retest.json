@@ -16,6 +16,7 @@
   "dataset_id": "QA-D1",
   "target_id": "fastgpt",
   "adapter_id": "fg_whitebox",
+  "transport": "fg_whitebox",
   "track": "PUBLIC",
   "metric_ids": ["recall_in_domain"],
   "retests_dir": "results/retests",

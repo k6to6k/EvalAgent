@@ -63,7 +63,7 @@ def _gold(row: Mapping[str, Any], key: str) -> set[str]:
     return {str(item).strip() for item in value if str(item).strip()}
 
 
-def _iter_payloads(store: Path) -> tuple[list[dict[str, Any]], list[str]]:
+def _iter_payloads(store: Path, *, batch_id: str = "") -> tuple[list[dict[str, Any]], list[str]]:
     problems: list[str] = []
     if not store.is_file():
         return [], [f"BASELINE_STORE_MISSING:{store}"]
@@ -76,9 +76,26 @@ def _iter_payloads(store: Path) -> tuple[list[dict[str, Any]], list[str]]:
         tables = {str(r[0]) for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'"
         )}
+        payloads: list[dict[str, Any]] = []
+        if batch_id:
+            # 精确到基线批次：eval_batches.payload.evidence 只含该批次的检索/审计证据，
+            # 不会把其它批次（含历史 wiki 残留）的 case 混进比对。
+            row = conn.execute(
+                "SELECT payload FROM eval_batches WHERE batch_id = ?", (batch_id,)
+            ).fetchone()
+            if row is None:
+                return [], [f"BASELINE_BATCH_MISSING:{batch_id}"]
+            try:
+                envelope = json.loads(row[0])
+            except (TypeError, ValueError):
+                return [], ["BASELINE_EVIDENCE_INVALID_JSON"]
+            evidence = envelope.get("evidence") if isinstance(envelope, dict) else None
+            if isinstance(evidence, list):
+                return [e for e in evidence if isinstance(e, dict)], problems
+            # 批次未内嵌 evidence（旧格式/单测）→ 回退到证据中心表。
+        # 未指定批次或批次无内嵌 evidence 时回退到证据中心（历史兼容/单测路径）。
         if "eval_evidence" not in tables:
             return [], ["BASELINE_EVIDENCE_TABLE_MISSING"]
-        payloads: list[dict[str, Any]] = []
         for (raw,) in conn.execute("SELECT payload FROM eval_evidence"):
             try:
                 payload = json.loads(raw)
@@ -109,6 +126,10 @@ def assess_qa_baseline_mapping(
     store = Path(baseline_store)
     reasons: list[str] = []
     rows, qa_problems = _load_qa(qa_file)
+    if dataset_id:
+        # 复测配置通常指向合并题卷（LOCAL-2026-EXPANDED 751 题）；只取本数据集的题参与比对，
+        # 不改原始 QA 文件、不改版本指纹（指纹仍按整卷 sha256 计算）。
+        rows = [r for r in rows if str(r.get("dataset_id") or "").strip() == dataset_id]
     reasons.extend(qa_problems)
     checks: dict[str, bool] = {"qa_readable": not qa_problems}
 
@@ -166,7 +187,7 @@ def assess_qa_baseline_mapping(
         }
         return result
 
-    payloads, store_problems = _iter_payloads(store)
+    payloads, store_problems = _iter_payloads(store, batch_id=batch_id)
     if store_problems and "BASELINE_EVIDENCE_TABLE_MISSING" in store_problems and not require_evidence:
         # Legacy/unit baseline stores may contain only eval_batches.  Precheck
         # (require_evidence=True) still rejects them as empty coverage; a

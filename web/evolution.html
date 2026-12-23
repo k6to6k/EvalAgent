@@ -1245,25 +1245,29 @@ function bindDatasetPicker() {
   const panel = document.getElementById('ds-panel');
   const summary = document.getElementById('ds-summary');
   if (summary && panel) {
-    summary.addEventListener('click', function() {
+    // 用 onclick（赋值覆盖）而非 addEventListener：populateRunForm 每次 loadAll 都会重建
+    // 数据集并重新 bindDatasetPicker，addEventListener 会累积监听器 → 点击一次 toggle 偶数次
+    // → 展开又立即收起，看起来「选不了」。
+    summary.onclick = function() {
       const willOpen = panel.hidden;
       panel.hidden = !panel.hidden;
-      summary.querySelector('.ds-caret').textContent = willOpen ? '▴' : '▾';
-    });
+      const caret = summary.querySelector('.ds-caret');
+      if (caret) caret.textContent = willOpen ? '▴' : '▾';
+    };
     // 点击面板外关闭（简单处理：点击其它区域不自动关，避免误操作）
   }
   const allBtn = document.querySelector('#ds-panel [data-ds-all]');
   const clearBtn = document.querySelector('#ds-panel [data-ds-clear]');
-  if (allBtn) allBtn.addEventListener('click', function() {
+  if (allBtn) allBtn.onclick = function() {
     document.querySelectorAll('#run-datasets input[data-ds]').forEach(function(c) { c.checked = true; });
     document.querySelectorAll('#run-datasets input[data-group-check]').forEach(function(c) { c.checked = true; });
     updateDsSummary();
-  });
-  if (clearBtn) clearBtn.addEventListener('click', function() {
+  };
+  if (clearBtn) clearBtn.onclick = function() {
     document.querySelectorAll('#run-datasets input[data-ds]').forEach(function(c) { c.checked = false; });
     document.querySelectorAll('#run-datasets input[data-group-check]').forEach(function(c) { c.checked = false; });
     updateDsSummary();
-  });
+  };
   // 组级全选
   document.querySelectorAll('#run-datasets [data-group-check]').forEach(function(gc) {
     gc.addEventListener('change', function() {

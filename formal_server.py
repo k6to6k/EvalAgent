@@ -1439,7 +1439,7 @@ def main() -> None:
 
     retest_path: Path | None = None
     if not args.no_retest:
-        retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")
+        retest_path = args.retest_config or (ROOT / "config" / "retest.json")
         if args.retest_config is not None and not retest_path.is_file():
             raise SystemExit(f"retest config not found: {retest_path}")
         if not retest_path.is_file():
@@ -1668,7 +1668,7 @@ def main() -> None:
                 db.row_factory = sqlite3.Row
                 for row in db.execute(
                     "SELECT r.id, r.run_code, r.status, r.level, r.started_at "
-                    "FROM run r WHERE r.adapter_code_snapshot = ? AND r.status = 'completed' "
+                    "FROM run r WHERE r.adapter_code_snapshot = ? AND r.status IN ('completed', 'partial') "
                     "ORDER BY r.started_at DESC",
                     (svc.adapter_id,),
                 ):

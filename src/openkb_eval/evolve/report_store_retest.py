@@ -182,8 +182,8 @@ class ReportStoreRetestProvider:
             runner_script or self.dependency_root / "scripts" / "metrics_run_adapter.py"
         ).resolve()
         self.transport = str(transport or "httpjson").strip().lower()
-        if self.transport not in {"httpjson", "probe"}:
-            raise ValueError("复测传输须为 httpjson 或 probe")
+        if self.transport not in {"httpjson", "probe", "fg_whitebox"}:
+            raise ValueError("复测传输须为 httpjson / probe / fg_whitebox")
         self.adapter_config = Path(adapter_config).resolve() if adapter_config else None
         if self.transport == "httpjson" and self.adapter_config is None:
             raise ValueError("httpjson 复测需要 adapter 配置")
@@ -943,15 +943,14 @@ class ReportStoreRetestProvider:
             self.python_executable, "-B", str(self.runner_script),
             "--adapter", self.transport, "--qa", str(self.qa_path),
             "--base-url", self.base_url,
-            "--adapter-id", self.adapter_id, "--target-id", self.target_id,
             "--trigger-level", self.level, "--quiet",
             "--out", str(runs_dir), "--store", str(store_path),
             "--no-live",
         ]
-        if self.transport == "probe":
-            # 8110 /probe/v1/*: transport adapter is "probe"; kb stays empty
-            # unless an operator explicitly configured one.  Logical report
-            # identity is carried by --adapter-id/--target-id above.
+        if self.transport in ("probe", "fg_whitebox"):
+            # 经评测侧统一探针服务（8110）：fg_whitebox 分支由 metrics_run_adapter
+            # 读 OPENKB_EVAL_PROBE_SERVICE_URL 环境变量并以 name=fg_whitebox 构造
+            # ProbeServiceClient（report 的 adapter_id/tested_system 才正确对齐基线）。
             if self.kb:
                 command += ["--kb", self.kb]
         else:
