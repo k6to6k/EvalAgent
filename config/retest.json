@@ -1,0 +1,31 @@
+{
+  "kind": "report_store_runner",
+  "baseline_store": "D:/kwn/CODE/Project/OpenKB-Eval/adapters_1221/openkb-eval-main/eval/report_store.db",
+  "baseline_task_id": "RUN-20261220-0002",
+  "baseline_batch_id": "e5bc16dffc724ff7930a2324bbb1a8c6",
+  "baseline_system_version": "sha256:66fd36f8cb6523ee4e44f49127eb4710e36a3d7b3f460934dc0d1520ba424304",
+  "current_version": {
+    "kind": "retrieval_config",
+    "path": "results/wiki_retrieval_config.json",
+    "target_id": "fastgpt"
+  },
+  "dependency_root": "D:/kwn/CODE/Project/OpenKB-Eval/adapters_1221/openkb-eval-main",
+  "adapter_config": "D:/kwn/CODE/Project/OpenKB-Eval/adapters_1221/openkb-eval-main/adapters/fg-whitebox/adapter.yaml",
+  "base_url": "http://127.0.0.1:8110",
+  "qa_path": "D:/kwn/CODE/Project/OpenKB-Eval/adapters_1221/openkb-eval-main/eval/datasets/LOCAL-2026-EXPANDED/qa.jsonl",
+  "dataset_id": "QA-D1",
+  "target_id": "fastgpt",
+  "adapter_id": "fg_whitebox",
+  "track": "PUBLIC",
+  "metric_ids": ["recall_in_domain"],
+  "retests_dir": "results/retests",
+  "token_env": "OPENKB_EVALAGENT_PROBE_TOKEN",
+  "runner_script": "D:/kwn/CODE/Project/OpenKB-Eval/adapters_1221/openkb-eval-main/scripts/metrics_run_adapter.py",
+  "python_executable": "D:/kwn/Software/miniconda/envs/env311/python.exe",
+  "level": "T2",
+  "formal": true,
+  "timeout_s": 900,
+  "prefix": "fastgpt",
+  "window_s": 3600,
+  "max_polls": 20
+}

@@ -372,7 +372,7 @@ def test_default_build_service_mounts_http_coordinator_without_outbound(
 
 
 def test_default_retest_config_is_secret_free_and_locks_real_a_baseline() -> None:
-    path = _WORKTREE / "config" / "retest.wiki.json"
+    path = _WORKTREE / "config" / "retest.json"
     config = json.loads(path.read_text(encoding="utf-8"))
     assert config["kind"] == "http"
     assert config["base_url"] == "http://127.0.0.1:8782/api/v1"

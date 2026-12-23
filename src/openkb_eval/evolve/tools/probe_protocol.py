@@ -23,7 +23,12 @@ ROUTES = {
     "probe.query": ("POST", "/probe/v1/query"),
     "probe.retrieve": ("POST", "/probe/v1/retrieve"),
     "probe.audit": ("POST", "/probe/v1/audit"),
+    # 写操作：须显式授权（inject_enabled + 成对授权），默认不开放。
+    "probe.inject": ("POST", "/probe/v1/inject"),
+    "probe.rollback": ("POST", "/probe/v1/inject/rollback"),
 }
+READ_ONLY_TOOLS = frozenset({"probe.capability", "probe.query", "probe.retrieve", "probe.audit"})
+WRITE_TOOLS = frozenset({"probe.inject", "probe.rollback"})
 RESPONSE_INVALID = "PROBE_RESPONSE_INVALID"
 HTTP_ERROR = "PROBE_HTTP_ERROR"
 _AUDIT_FIELDS = {
@@ -65,6 +70,8 @@ class ReadOnlyProbeRequest:
     method: str
     path: str
     _body_json: str | None = field(repr=False)
+    #: 额外请求头（仅写探针使用，如 inject 的 X-Inject-Env: test）；只读探针为空。
+    headers: tuple[tuple[str, str], ...] = ()
 
     def body(self) -> dict[str, Any] | None:
         return None if self._body_json is None else json.loads(self._body_json)
@@ -75,7 +82,7 @@ def build_probe_request(
 ) -> ReadOnlyProbeRequest:
     """固定路由并复制请求，不修改 question/query/filters 的内容。"""
     if tool not in ROUTES:
-        _bad_request("$.tool", "本接点只允许 capability/query/retrieve/audit")
+        _bad_request("$.tool", "本接点只允许 capability/query/retrieve/audit/inject/rollback")
     if not isinstance(params, Mapping):
         _bad_request("$", "参数必须为对象")
     allowed = {
@@ -83,9 +90,35 @@ def build_probe_request(
         "probe.query": {"question", "timeout_ms", "trace"},
         "probe.retrieve": {"query", "k", "filters", "timeout_ms"},
         "probe.audit": {"scopes", "since"},
+        "probe.inject": {"docs", "label", "auth_token"},
+        "probe.rollback": {"cleanup_token"},
     }[tool]
     if set(params) - allowed:
         _bad_request("$", "含本接点未支持的参数")
+    if tool == "probe.inject":
+        docs = params.get("docs")
+        if not isinstance(docs, list) or not docs or any(not isinstance(d, Mapping) for d in docs):
+            _bad_request("$.docs", "需要非空的注入文档数组")
+        label = params.get("label")
+        if not isinstance(label, str) or not label.strip():
+            _bad_request("$.label", "需要非空的注入标签")
+        auth = params.get("auth_token")
+        if not isinstance(auth, str) or not auth.strip():
+            _bad_request("$.auth_token", "inject 需要专用令牌 auth_token")
+        # 写操作环境头：评测侧只接受 X-Inject-Env: test（PolicyRejected）。
+        return ReadOnlyProbeRequest(
+            tool, "POST", ROUTES[tool][1],
+            _json_text({"docs": docs, "label": label, "auth_token": auth}, _bad_request),
+            headers=(("X-Inject-Env", "test"),),
+        )
+    if tool == "probe.rollback":
+        token = params.get("cleanup_token")
+        if not isinstance(token, str) or not token.strip():
+            _bad_request("$.cleanup_token", "rollback 需要非空的 cleanup_token")
+        return ReadOnlyProbeRequest(
+            tool, "POST", ROUTES[tool][1],
+            _json_text({"cleanup_token": token}, _bad_request),
+        )
     method, path = ROUTES[tool]
     if tool == "probe.capability":
         return ReadOnlyProbeRequest(tool, method, path, None)
@@ -443,6 +476,19 @@ def parse_probe_response(
                         check(block, path)
                     if scope == "acl_model" and "digest" in block:
                         text(block["digest"], f"{path}.digest")
+        elif request.tool == "probe.inject":
+            # 契约：inject 必返 cleanup_token（回滚凭据）；accepted_ids/rejected 可选。
+            token = data.get("cleanup_token") or data.get("rollback_token") or data.get("token")
+            if not isinstance(token, str) or not token.strip():
+                bad("$.data.cleanup_token", "inject 未返回 cleanup_token（契约要求必返）")
+            accepted = data.get("accepted_ids")
+            if accepted is not None and not isinstance(accepted, list):
+                bad("$.data.accepted_ids", "需要数组")
+        elif request.tool == "probe.rollback":
+            # 契约：rollback 必返 residual（残留数，必须为 0）。
+            residual = data.get("residual")
+            if type(residual) is not int or residual < 0:
+                bad("$.data.residual", "rollback 需要返回 residual（非负整数）")
         else:
             bad("$.tool", "本接点未支持该探针")
         trace = data.get("trace_info")

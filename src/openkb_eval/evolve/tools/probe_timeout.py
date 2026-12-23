@@ -25,13 +25,13 @@ class TimedReadOnlyProbeTool:
     ) -> None:
         if (
             spec.layer is not ToolLayer.PROBE
-            or spec.side_effects is not ToolSideEffect.READ_ONLY
+            or spec.side_effects not in (ToolSideEffect.READ_ONLY, ToolSideEffect.INJECT)
             or spec.timeout_ms <= 0
             or str(ProbeErrorCode.TIMEOUT) not in spec.error_semantics
             or not callable(invoke_once)
         ):
             raise ConfigError(
-                "只读 Probe 缺少正数超时或 1001 错误语义",
+                "Probe 工具缺少正数超时或 1001 错误语义",
                 error_code="PROBE_TIMEOUT_CONTRACT_INCOMPLETE",
                 detail={"tool": spec.name},
             )

@@ -369,12 +369,12 @@ def changelog_summary_for_attribution(
 def _authorized_tools(settings: AgentSettings | None) -> frozenset[str]:
     """按配置给出本次运行显式授权的工具名。
 
-    REQ-SEC-03：``inject`` 默认关闭，只有授权测试环境才开启。这里不做「配置了就连带
-    放行 rollback」的推断——注入与回滚各自都需要独立授权，因此当前只放行 inject。
+    REQ-SEC-03：``inject`` 默认关闭，只有授权测试环境才开启。inject 与 rollback
+    必须成对授权——只放行 inject 不放行 rollback 会在校验层拒绝注入（避免无法清理）。
     """
     if settings is None or not settings.action.inject_enabled:
         return frozenset()
-    return frozenset({"probe.inject"})
+    return frozenset({"probe.inject", "probe.rollback"})
 
 
 def _action_policy(settings: AgentSettings | None) -> ActionExecutionPolicy | None:

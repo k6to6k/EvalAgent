@@ -54,24 +54,22 @@ paths:
   run_db: ''
   results_dir: ./results
 services:
-  target: wiki_zh
-  adapter_id: openkb-probe
+  # target 不写死：由 formal_server --target-id 注入（默认 fastgpt），同一份配置可指向不同被测系统。
+  target: ''
+  adapter_id: fg_whitebox
   workspace_id: '1'
-  track: PRIVATE
+  track: PUBLIC
   adapter_mode: whitebox
   probe_evidence_dir: results/evidence/wiki
   sampling:
     strategy: all
   probe:
-    base_url: http://127.0.0.1:8120
     token_env: OPENKB_EVALAGENT_PROBE_TOKEN
     timeout_s: 60
   dataset:
-    base_url: http://127.0.0.1:8790
     token_env: ''
     timeout_s: 10
   metric:
-    base_url: http://127.0.0.1:8782/api/v1
     token_env: OPENKB_EVALAGENT_METRIC_TOKEN
     timeout_s: 30
     poll_start_s: 2
@@ -81,10 +79,10 @@ services:
     max_retries: 3
     registry_path: data/wiki_e2e/metric_registry.json
   history:
-    database_path: data/wiki_e2e/shared_v13.sqlite3
+    database_path: D:/kwn/CODE/Project/OpenKB-Eval/adapters_1221/openkb-eval-main/eval/agent_input/shared_v13.sqlite3
     run_code: 120a9f3545704658981e2bca67eeb66e
   authorized_targets:
     - proposal_type: retrieval_config
-      target_component: wiki_zh.retrieval
+      target_component: fastgpt.retrieval
     - proposal_type: target_data
-      target_component: wiki_zh.corpus
+      target_component: fastgpt.corpus

@@ -57,7 +57,7 @@ python serve.py
 - Metric：`http://127.0.0.1:8782/api/v1`
 - Dataset Catalog：`http://127.0.0.1:8790`
 
-最新仓库的 `openkb_eval.evolve.demo` 使用 `data/wiki_e2e/agent.wiki.yaml`、`wiki_multi_hop_rules.yaml` 与 QA-D3 回放输入验证了真实联调：
+最新仓库的 `openkb_eval.evolve.demo` 使用 `data/wiki_e2e/agent.yaml`、`wiki_multi_hop_rules.yaml` 与 QA-D3 回放输入验证了真实联调：
 
 - 切换到最新 facade 探针之前的 `RUN-WIKI-LIVE-010`（使用 A 侧旧探针）终态 `COMPLETED`，五个阶段全部完成，产生 `PENDING` 提案（只登记，不执行变更）。
 - 探针切换到最新 `openkb-facade` 后重新运行 `RUN-WIKI-LIVE-011`：依赖来源仍为 `llm=online / probe=live / metric=live / dataset=live`，完成到 `PERCEIVING/PLANNING/ACTING/ATTRIBUTING`，终态为合法结果 `INSUFFICIENT_EVIDENCE`（没有接口错误）。
@@ -277,7 +277,7 @@ python -m openkb_eval.evolve.demo --mock `
 
 1. **旧 SUT/0-EvalAgent 联调栈不再作为当前项目的启动或验收依据。** 当前项目按 `adapters/fg-whitebox/adapter.yaml`、Provider 与 `metrics_run_adapter.py` 的真实联调方式执行；旧目录已归档到工作区之外。
 2. **管理端同步范围是运行与报告视图。** 最新 `report_store.db` 的批次/指标/报告已可见；智能体自产的 `event`、`change_request`、`attribution`、进化记录仍由真实诊断调用写入，当前为空。
-3. **真实联调当前使用 wiki_zh 配置。** `config/agent.yaml` 的 `hnu_grad` 目标与 8106/8774/8002 服务当前不在线；已验证的 live 路径是 `data/wiki_e2e/agent.wiki.yaml`（8120/8782/8790，`adapter_mode=whitebox`）。
+3. **真实联调当前使用 wiki_zh 配置。** `config/agent.yaml` 的 `hnu_grad` 目标与 8106/8774/8002 服务当前不在线；已验证的 live 路径是 `data/wiki_e2e/agent.yaml`（8120/8782/8790，`adapter_mode=whitebox`）。
 4. **密钥不进入仓库。** 模型密钥与本地服务 token 只通过未跟踪的本地文件或用户环境变量提供；`app.py` 只做 Mock 预览，不连接这些外部服务。
 
 ## 相关环境变量

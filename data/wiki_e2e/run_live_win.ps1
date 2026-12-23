@@ -1,4 +1,4 @@
-﻿# 【已脱敏】原件含明文令牌（探针 / 指标两个服务令牌），发布副本已改为占位符。
+# 【已脱敏】原件含明文令牌（探针 / 指标两个服务令牌），发布副本已改为占位符。
 # 【已脱敏】运行前请先设置 $env:OPENKB_EVALAGENT_PROBE_TOKEN 与 $env:OPENKB_EVALAGENT_METRIC_TOKEN。
 # 【已脱敏】除上述令牌外，脚本逻辑与原件逐字一致。
 # wiki_zh 五阶段真实联调（Windows 版）：真实模型 + 真实 Probe + 真实 Dataset + 真实 Metric
@@ -104,14 +104,14 @@ if ($ActualQuestionsSha256 -ne $ExpectedQuestionsSha256) {
 $ResultJson = "results/$RunId.json"
 
 Write-Output '=== COMMAND ==='
-Write-Output ("{0} -m openkb_eval demo --config data/wiki_e2e/agent.wiki.yaml " +
+Write-Output ("{0} -m openkb_eval demo --config data/wiki_e2e/agent.yaml " +
     "--rules data/wiki_e2e/wiki_multi_hop_rules.yaml --run-id {1} " +
     "--trigger-level {2} --replay-run data/wiki_e2e/RUN-20261215-WIKI-E2E.json " +
     "--replay-questions {3} --replay-metric recall_multi_hop --result-json {4}") -f `
     $Py, $RunId, $TriggerLevel, $Questions, $ResultJson
 
 & $Py -m openkb_eval demo `
-    --config data/wiki_e2e/agent.wiki.yaml `
+    --config data/wiki_e2e/agent.yaml `
     --rules data/wiki_e2e/wiki_multi_hop_rules.yaml `
     --run-id $RunId `
     --trigger-level $TriggerLevel `

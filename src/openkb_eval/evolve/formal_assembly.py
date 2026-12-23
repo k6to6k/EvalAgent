@@ -10,6 +10,7 @@ import hashlib
 import json
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +43,7 @@ def inspect_formal_capabilities(
     approvers: tuple[Any, ...],
     calibration_path: str | Path | None = None,
     judge_consumer_url: str | None = None,
+    target_id: str | None = None,
 ) -> dict[str, Any]:
     """Inspect configuration and reachable services without returning secrets."""
     capabilities: list[dict[str, Any]] = []
@@ -122,6 +124,8 @@ def inspect_formal_capabilities(
 
     try:
         settings: AgentSettings = load_agent_settings(str(config_path))
+        if target_id:
+            settings = replace(settings, services=replace(settings.services, target=target_id))
     except Exception as exc:
         capabilities.append(_cap("agent_config", False, f"配置无效：{type(exc).__name__}", detail=str(exc)[:300]))
         return _summary(capabilities)

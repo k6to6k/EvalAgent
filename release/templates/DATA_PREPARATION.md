@@ -2,7 +2,7 @@
 
 ## 1. A 布局的数据/资产位置
 
-- `data/wiki_e2e/agent.wiki.yaml`：默认 wiki agent profile（`target=wiki_zh`；探针 8120 / 指标 8782 / 目录 8790 与 `scripts/start_services.ps1` 一致）；`config/agent.yaml` 为通用样例；`config/retest.wiki.json` 为存在时默认恢复复测配置。
+- `data/wiki_e2e/agent.yaml`：默认 wiki agent profile（`target=wiki_zh`；探针 8120 / 指标 8782 / 目录 8790 与 `scripts/start_services.ps1` 一致）；`config/agent.yaml` 为通用样例；`config/retest.json` 为存在时默认恢复复测配置。
 - `data/wiki_e2e/`：共享库、目录服务脚本、指标注册表、回放夹具与说明；`data/replay/adapter-20261208/eval/datasets/QA-D3/cases.jsonl` 是跟踪的回放题集。
 - `results/`：模型/校准/检索配置与验收证据；默认复测配置引用 `results/wiki_retrieval_config.json`（由 A 真实执行器读写）。
 - `kb/wiki_zh/{chunks.jsonl,vectors.npy,docs.jsonl,meta.json,qa.jsonl}` 与 `models/bge-base-zh-v1.5/*`：Git 忽略的运行资产，由 A 的 `scripts/integration/install_b_assets.py` 按 `scripts/integration/b_assets_manifest.json` 校验 17 项 SHA-256 后安装；**不在 release 备份/恢复范围内**，重新部署时用同一安装脚本准备。
@@ -25,8 +25,8 @@
 
 1. 在 A 根 `.env` 配置真实令牌（`OPENKB_EVALAGENT_PROBE_TOKEN`、`OPENKB_EVALAGENT_METRIC_TOKEN`、`OPENKB_EVALAGENT_LLM_API_KEY` 等；不要提交）。
 2. 按 A 文档运行 `scripts/start_services.ps1`，确认探针/指标/目录可用（`results/_probe_service.*.log` 等）。
-3. 真实恢复复测配置（默认 `config/retest.wiki.json`）需包含不可变基线版本/任务/批次与 `current_version`（如 `retrieval_config` 指向 A 真实检索配置），不能由“当前配置摘要”冒充基线；没有可用配置时不要伪造，撤销应如实返回 `NOT_CONFIGURED`。
-4. `init_runtime` 自动记录存在的 `config/retest.wiki.json`（或 `--retest-config` 显式路径；`--no-retest-config` 禁用）；`formal_server.py` 收到 `--retest-config` 才装配协调器。构建协调器不发网络请求；只有真实撤销/显式复测才调用指标服务。基线/批次/版本必须来自真实指标数据。
+3. 真实恢复复测配置（默认 `config/retest.json`）需包含不可变基线版本/任务/批次与 `current_version`（如 `retrieval_config` 指向 A 真实检索配置），不能由“当前配置摘要”冒充基线；没有可用配置时不要伪造，撤销应如实返回 `NOT_CONFIGURED`。
+4. `init_runtime` 自动记录存在的 `config/retest.json`（或 `--retest-config` 显式路径；`--no-retest-config` 禁用）；`formal_server.py` 收到 `--retest-config` 才装配协调器。构建协调器不发网络请求；只有真实撤销/显式复测才调用指标服务。基线/批次/版本必须来自真实指标数据。
 5. 备份/恢复边界：`http` 复测配置只备份配置并重定位路径，不备份 A 仓库级目标文件；`report_store_runner` 的基线 report store、题集、适配器配置会随备份放入 `recovery_assets/`，恢复时指向新 runtime 的 `recovery_assets/`。基线必须由真实 Probe + `scripts/metrics_run_adapter.py` 运行生成，不手写数值。
 
 ## 4. 生产替换与边界

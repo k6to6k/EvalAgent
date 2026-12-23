@@ -19,8 +19,8 @@
 param(
     [int]$Port = 8122,
     [string]$Profile = 'isolated',
-    [string]$DbPath = 'results/formal_wiki.sqlite',
-    [string]$ConfigPath = 'data/wiki_e2e/agent.wiki.yaml',
+    [string]$DbPath = 'results/formal.sqlite',
+    [string]$ConfigPath = 'data/wiki_e2e/agent.yaml',
     [string]$TargetId = 'wiki_zh',
     [string]$JudgeConsumerUrl = 'http://127.0.0.1:8123'
 )

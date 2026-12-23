@@ -1,6 +1,6 @@
 """OpenKB-Eval EvalAgent —— Web 管理端统一装配入口（A 基线 + B 正式治理栈）。
 
-默认使用 ``data/wiki_e2e/agent.wiki.yaml``（target=wiki_zh，与
+默认使用 ``data/wiki_e2e/agent.yaml``（target=wiki_zh，与
 ``run_shared_diagnostics``、start_services.ps1 的 8120/8782/8790 同源），
 通过已迁入的 B ``FormalManagementService`` 在同一管理库中完成：
 
@@ -25,7 +25,7 @@ config 校验）；生产环境必须由宿主可信认证替代演示身份。�
 真实恢复复测
 ------------
 默认启用自动恢复复测：未显式传入 ``retest_config`` 时，若存在
-``config/retest.wiki.json`` 就装配 B 迁入的 ``RollbackRetestCoordinator`` +
+``config/retest.json`` 就装配 B 迁入的 ``RollbackRetestCoordinator`` +
 真实指标提供器；显式路径可覆盖，默认配置不存在时撤销只恢复目标并如实返回
 ``retest_state=NOT_CONFIGURED``。基线版本由配置中不可变的
 ``baseline_version``（初始检索配置摘要）锁定；``current_version`` 指向 A 的
@@ -53,12 +53,12 @@ from openkb_eval.evolve.management.service import run_shared_diagnostics  # noqa
 from openkb_eval.version import VERSION  # noqa: E402
 
 WEB = ROOT / "web"
-WIKI_CONFIG = ROOT / "data" / "wiki_e2e" / "agent.wiki.yaml"
+WIKI_CONFIG = ROOT / "data" / "wiki_e2e" / "agent.yaml"
 DEFAULT_CONFIG = WIKI_CONFIG if WIKI_CONFIG.is_file() else ROOT / "config" / "agent.yaml"
 CONFIG = DEFAULT_CONFIG
 CALIBRATION = ROOT / "results" / "_serve_calibration.json"
 RETRIEVAL_CONFIG = ROOT / "results" / "wiki_retrieval_config.json"
-DEFAULT_RETEST_CONFIG = ROOT / "config" / "retest.wiki.json"
+DEFAULT_RETEST_CONFIG = ROOT / "config" / "retest.json"
 
 
 def _ensure_calibration() -> None:
@@ -111,7 +111,7 @@ def _resolve_retest_config(retest_config: Path | str | None) -> Path | None:
 
 
 def configure_retest(service: Any, retest_config: Path | str | None = None) -> Any:
-    """Attach the B retest coordinator, defaulting to config/retest.wiki.json.
+    """Attach the B retest coordinator, defaulting to config/retest.json.
 
     A missing default keeps the service unconfigured so revoke still restores
     the target and reports ``NOT_CONFIGURED`` honestly.  Building the
@@ -211,11 +211,11 @@ def main() -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8001)
     parser.add_argument("--db", default=str(ROOT / "results" / "mgmt.sqlite"))
-    parser.add_argument("--config", default=None, help="目标 profile 配置（默认 data/wiki_e2e/agent.wiki.yaml）")
+    parser.add_argument("--config", default=None, help="目标 profile 配置（默认 data/wiki_e2e/agent.yaml）")
     parser.add_argument("--proposal-db", default=None, help="已废弃：独立提案库不再支持，传入将拒绝启动")
     parser.add_argument(
         "--retest-config", default=None,
-        help="覆盖默认真实恢复复测配置（默认 config/retest.wiki.json；默认不存在则撤销不自动复测）",
+        help="覆盖默认真实恢复复测配置（默认 config/retest.json；默认不存在则撤销不自动复测）",
     )
     args = parser.parse_args()
 

@@ -514,13 +514,16 @@ class ReportStoreRetestProvider:
             "OPENKB_EVAL_ROOT": str(out_dir / "runner_root"),
             "OPENKB_EVAL_AGENT_SHARED_DB": str(out_dir / "agent_shared_v13.sqlite3"),
             "OPENKB_EVAL_AGENT_AUTO_STATE_DIR": str(out_dir / "agent_auto_runs"),
+            # 经评测侧统一探针服务重算（非本机 FastGPT 本体 8091）：
+            # metrics_run_adapter 的 fg_whitebox 分支读取该环境变量作为探针入口。
+            "OPENKB_EVAL_PROBE_SERVICE_URL": self.base_url,
         })
         if token:
             env["OPENKB_EVAL_PROBE_TOKEN"] = token
         command = [
             self.python_executable, "-B", str(self.runner_script),
-            "--adapter", "httpjson", "--config", str(self.adapter_config),
-            "--base-url", self.base_url, "--qa", str(self.qa_path),
+            "--adapter", "fg_whitebox",
+            "--qa", str(self.qa_path),
             "--trigger-level", self.level, "--quiet",
             "--out", str(runs_dir), "--store", str(store_path),
             "--no-live", "--kb", self.prefix,

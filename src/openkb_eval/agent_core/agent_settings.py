@@ -31,6 +31,10 @@ ENV_BASE_URL = "OPENKB_EVALAGENT_LLM_BASE_URL"
 ENV_MODEL = "OPENKB_EVALAGENT_LLM_MODEL"
 ENV_TIMEOUT_S = "OPENKB_EVALAGENT_LLM_TIMEOUT_S"
 ENV_MAX_RETRIES = "OPENKB_EVALAGENT_LLM_MAX_RETRIES"
+#: 服务地址（probe/metric/dataset）可由环境变量注入，不写死 yaml（换评测环境只改 .env）。
+ENV_PROBE_BASE_URL = "OPENKB_EVALAGENT_PROBE_BASE_URL"
+ENV_METRIC_BASE_URL = "OPENKB_EVALAGENT_METRIC_BASE_URL"
+ENV_DATASET_BASE_URL = "OPENKB_EVALAGENT_DATASET_BASE_URL"
 
 #: 环境变量名规则（POSIX 风格）。用于拒绝把真实密钥误写进配置文件。
 _ENV_NAME_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -131,6 +135,8 @@ class ProbeServiceSettings:
     base_url: str = ""
     token_env: str = "OPENKB_EVALAGENT_PROBE_TOKEN"
     timeout_s: float = 30.0
+    #: 注入专用令牌的环境变量名（与普通探针令牌分离；为空或不设值 = 未提供 → 禁止 inject）。
+    inject_token_env: str = "OPENKB_EVAL_INJECT_AUTH_TOKEN"
 
 
 @dataclass(frozen=True)
@@ -389,6 +395,10 @@ def _parse_services(raw: Any) -> ServiceSettings:
         token_env=_as_env_name(
             probe_raw.get("token_env"), "services.probe.token_env",
             "OPENKB_EVALAGENT_PROBE_TOKEN",
+        ),
+        inject_token_env=_as_env_name(
+            probe_raw.get("inject_token_env"), "services.probe.inject_token_env",
+            "OPENKB_EVAL_INJECT_AUTH_TOKEN",
         ),
         timeout_s=_as_float(
             _get(probe_raw, "timeout_s", 30.0, "services.probe.timeout_s"),
@@ -817,6 +827,7 @@ def _apply_env_overrides(settings: AgentSettings, raw: Mapping[str, Any]) -> Age
     """
     llm_raw = _as_mapping(raw.get("llm"), "llm")
     budget_raw = _as_mapping(raw.get("budget"), "budget")
+    services_raw = _as_mapping(raw.get("services"), "services")
 
     llm = settings.llm
     # 连接项同理：文件没写就允许环境变量补位（.env 是现有部署方式）。
@@ -855,7 +866,26 @@ def _apply_env_overrides(settings: AgentSettings, raw: Mapping[str, Any]) -> Age
         if env_plan is not None:
             budget = replace(budget, plan_validation_limit=env_plan)
 
-    return replace(settings, llm=llm, budget=budget)
+    # 服务地址：文件没写就允许环境变量补位（与 LLM 连接项同口径）。
+    # 换评测环境（地址变化）只改 .env，不改 yaml、不重打包（REQ-SEC-02 / 合同第一条）。
+    probe_raw = _as_mapping(services_raw.get("probe"), "services.probe")
+    metric_raw2 = _as_mapping(services_raw.get("metric"), "services.metric")
+    dataset_raw2 = _as_mapping(services_raw.get("dataset"), "services.dataset")
+    services = settings.services
+    if "base_url" not in probe_raw:
+        env_probe = os.environ.get(ENV_PROBE_BASE_URL, "").strip()
+        if env_probe:
+            services = replace(services, probe=replace(services.probe, base_url=env_probe))
+    if "base_url" not in metric_raw2:
+        env_metric = os.environ.get(ENV_METRIC_BASE_URL, "").strip()
+        if env_metric:
+            services = replace(services, metric=replace(services.metric, base_url=env_metric))
+    if "base_url" not in dataset_raw2:
+        env_dataset = os.environ.get(ENV_DATASET_BASE_URL, "").strip()
+        if env_dataset:
+            services = replace(services, dataset=replace(services.dataset, base_url=env_dataset))
+
+    return replace(settings, llm=llm, budget=budget, services=services)
 
 
 def validate_approvers(settings: AgentSettings) -> None:

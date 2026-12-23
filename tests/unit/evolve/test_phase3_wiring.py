@@ -147,7 +147,8 @@ def test_inject_authorization_enabled_only_when_configured() -> None:
     from openkb_eval.evolve.demo import _authorized_tools
 
     settings = AgentSettings(action=ActionSettings(inject_enabled=True))
-    assert _authorized_tools(settings) == frozenset({"probe.inject"})
+    # inject 与 rollback 必须成对授权（只放行 inject 会导致无法清理的残留）。
+    assert _authorized_tools(settings) == frozenset({"probe.inject", "probe.rollback"})
 
 
 # ---------------------------------------------------------------------------

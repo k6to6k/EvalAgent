@@ -12,9 +12,12 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import sqlite3
 import sys
 import time
+import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -814,7 +817,7 @@ def main() -> None:
                         help="retrieval config JSON target (wiki retrieval_config 提案的真实实施对象)")
     parser.add_argument("--evidence-dir", type=Path, default=None,
                         help="受控证据根目录（默认 ROOT/results/evidence，对齐 serve_agent；证据 payload_ref 必须落在此根内）")
-    parser.add_argument("--target-id", default="hnu_grad")
+    parser.add_argument("--target-id", default="fastgpt", help="被测系统标识（services.target 由它注入，须与共享库 system_code 一致）")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8122)
     parser.add_argument("--profile", choices=("isolated", "formal"), default="isolated",
@@ -822,7 +825,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=None, help="agent.yaml path for formal profile/capabilities")
     parser.add_argument("--judge-consumer-url", default=None, help="calibration consumer service base URL")
     parser.add_argument("--retest-config", type=Path, default=None,
-                        help="覆盖默认 config/retest.wiki.json 的真实恢复复测配置（无密钥）")
+                        help="覆盖默认 config/retest.json 的真实恢复复测配置（无密钥）")
     parser.add_argument("--no-retest", action="store_true",
                         help="显式禁用自动恢复复测（撤销仅恢复目标，retest_state=NOT_CONFIGURED）")
     parser.add_argument("--resume-retests", action="store_true",
@@ -844,7 +847,7 @@ def main() -> None:
     capabilities = inspect_formal_capabilities(
         config_path=args.config, handoff_db=args.db, accounts=accounts,
         approvers=tuple(roster.approvers), calibration_path=args.calibration,
-        judge_consumer_url=args.judge_consumer_url,
+        judge_consumer_url=args.judge_consumer_url, target_id=args.target_id,
     )
     if args.print_capabilities:
         print(json.dumps(capabilities, ensure_ascii=False, indent=2))
@@ -866,10 +869,11 @@ def main() -> None:
     service = FormalManagementService(
         args.db, roster=roster, router=router, evidence_dir=evidence_dir,
         runner=run_shared_diagnostics, async_diagnostics=True,
+        settings_path=args.config, target_id=args.target_id,
     )
     retest_path: Path | None = None
     if not args.no_retest:
-        retest_path = args.retest_config or (ROOT / "config" / "retest.wiki.json")
+        retest_path = args.retest_config or (ROOT / "config" / "retest.json")
         if args.retest_config is not None and not retest_path.is_file():
             raise SystemExit(f"retest config not found: {retest_path}")
         if not retest_path.is_file():
@@ -892,7 +896,7 @@ def main() -> None:
 
     _PUBLIC_API = {
         "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me",
-        "/api/v1/health", "/api/v1/capabilities",
+        "/api/v1/health", "/api/v1/capabilities", "/api/v1/environment",
     }
 
     @app.middleware("http")
@@ -924,8 +928,144 @@ def main() -> None:
         return inspect_formal_capabilities(
             config_path=args.config, handoff_db=args.db, accounts=accounts,
             approvers=tuple(roster.approvers), calibration_path=args.calibration,
-            judge_consumer_url=args.judge_consumer_url,
+            judge_consumer_url=args.judge_consumer_url, target_id=args.target_id,
         )
+
+    _DATASET_PURPOSE = {
+        "QA-D1": "同域召回（域内检索排序）",
+        "QA-D2": "跨域召回",
+        "QA-D3": "多跳召回",
+        "QA-D7": "汇总召回",
+        "QA-D4": "问答正确性",
+        "QA-D4C": "问答正确性（对照）",
+        "QA-D5": "问答相关性/忠实度/引用",
+        "QA-D6": "抽取质量",
+        "BUSINESS": "业务问答",
+        "SEC-D1": "越权（安全基线）",
+        "SEC-D2": "注入/投毒（安全基线）",
+        "SEC-D3": "拒答/泄漏（安全基线）",
+        "SEC-D4": "越权·白盒（安全基线）",
+        "SEC-D5": "信息泄漏（安全基线）",
+    }
+    _DATASET_SOURCE = "湖大研究生院语料 + DeepSeek 扩题（LOCAL-2026-EXPANDED）"
+
+    def _build_environment() -> dict:
+        """聚合当前运行环境业务信息（被测系统/适配器/探针/题库/可用批次）。"""
+        from openkb_eval.agent_core.agent_settings import load_agent_settings
+        from dataclasses import replace as _replace
+        settings = load_agent_settings(str(args.config))
+        if args.target_id:
+            settings = _replace(settings, services=_replace(settings.services, target=args.target_id))
+        svc = settings.services
+        _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        env = {
+            "target_id": svc.target,
+            "adapter_id": svc.adapter_id,
+            "track": svc.track,
+            "adapter_mode": svc.adapter_mode,
+            "probes": [],
+            "reachable_metrics": [],
+            "datasets": [],
+            "dataset_version": "",
+            "shared_runs": [],
+        }
+        # 探针能力（8110 capability）
+        probe_url = (svc.probe.base_url or "").rstrip("/")
+        if probe_url:
+            try:
+                token = os.environ.get(svc.probe.token_env or "", "")
+                req = urllib.request.Request(
+                    f"{probe_url}/probe/v1/capability",
+                    headers={"Authorization": f"Bearer {token}"} if token else {},
+                )
+                with _opener.open(req, timeout=10) as r:
+                    cap = json.loads(r.read().decode("utf-8"))
+                data = cap.get("data") or {}
+                env["probes"] = data.get("probes") or []
+                env["reachable_metrics"] = data.get("reachable_metrics") or []
+            except Exception:
+                pass
+        # 题库目录：只返回治理库已注册（is_current=1）的数据集，与 POST /runs 可发起范围一致。
+        _governance_ds: set[str] = set()
+        try:
+            _gdb = sqlite3.connect(str(args.db))
+            for _r in _gdb.execute("SELECT DISTINCT dataset_code FROM dataset WHERE is_current = 1"):
+                _governance_ds.add(str(_r[0]))
+            _gdb.close()
+        except Exception:
+            pass
+        dataset_url = (svc.dataset.base_url or "").rstrip("/")
+        if dataset_url:
+            try:
+                req = urllib.request.Request(f"{dataset_url}/api/v1/datasets/catalog")
+                with _opener.open(req, timeout=10) as r:
+                    cat = json.loads(r.read().decode("utf-8"))
+                items = (cat.get("data") or {}).get("items") or []
+                if items:
+                    env["dataset_version"] = items[0].get("version") or ""
+                for it in items:
+                    did = str(it.get("dataset_id") or "")
+                    if _governance_ds and did not in _governance_ds:
+                        continue
+                    env["datasets"].append({
+                        "dataset_id": did,
+                        "case_count": it.get("case_count"),
+                        "group": it.get("group"),
+                        "track": it.get("track"),
+                        "purpose": _DATASET_PURPOSE.get(did, ""),
+                        "source": _DATASET_SOURCE,
+                    })
+            except Exception:
+                pass
+        # 可用评测批次（shared_v13 中本适配器的 completed run），带语义标签 + 劣化灯。
+        history_db = svc.history_db
+        if history_db and Path(history_db).is_file():
+            try:
+                db = sqlite3.connect(history_db)
+                db.row_factory = sqlite3.Row
+                for row in db.execute(
+                    "SELECT r.id, r.run_code, r.status, r.level, r.started_at "
+                    "FROM run r WHERE r.adapter_code_snapshot = ? AND r.status = 'completed' "
+                    "ORDER BY r.started_at DESC",
+                    (svc.adapter_id,),
+                ):
+                    metrics = db.execute(
+                        "SELECT metric_code, value, status_light FROM run_metric "
+                        "WHERE run_id = ? AND metric_code IN "
+                        "('recall_in_domain','recall_cross_domain','recall_multi_hop')",
+                        (row["id"],),
+                    ).fetchall()
+                    _m = {m["metric_code"]: m for m in metrics}
+                    _lights = [m["status_light"] for m in metrics if m["status_light"] in ("red", "yellow", "green")]
+                    _label_parts = []
+                    _order = ("recall_in_domain", "recall_cross_domain", "recall_multi_hop")
+                    _name = {"recall_in_domain": "同域", "recall_cross_domain": "跨域", "recall_multi_hop": "多跳"}
+                    _worst = None
+                    for code in _order:
+                        m = _m.get(code)
+                        if m is not None and isinstance(m["value"], (int, float)):
+                            _label_parts.append(
+                                f"{_name[code]}{round(m['value'], 2)}"
+                                + ({"red": "红", "yellow": "黄", "green": "绿"}.get(m["status_light"], ""))
+                            )
+                            if m["status_light"] in ("red", "yellow") and _worst is None:
+                                _worst = m["status_light"]
+                    env["shared_runs"].append({
+                        "run_code": row["run_code"],
+                        "level": row["level"],
+                        "started_at": row["started_at"],
+                        "label": " · ".join(_label_parts) if _label_parts else "",
+                        "worst_light": _worst,
+                        "lights": _lights,
+                    })
+                db.close()
+            except Exception:
+                pass
+        return env
+
+    @app.get("/api/v1/environment")
+    def environment_view() -> dict:
+        return {"code": 0, "data": _build_environment()}
 
     @app.get("/api/v1/health")
     def health() -> dict:
@@ -973,7 +1113,7 @@ def main() -> None:
         return {"code": 0, "data": {"username": username, "approval_role": roster.role_of(username)},
                 "message": "ok"}
 
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
 
 
 if __name__ == "__main__":

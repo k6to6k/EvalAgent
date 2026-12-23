@@ -257,6 +257,8 @@ class RunContext:
     proposal_refs: dict[str, str] = field(default_factory=dict)
     original_batch: OriginalReportBatch | None = None
     action_batches: list[ActionBatchLink] = field(default_factory=list)
+    #: 注入回滚关联：本次运行中 inject 成功但尚未 rollback 的记录（step_id + cleanup_token）。
+    pending_cleanup: list[dict[str, Any]] = field(default_factory=list)
 
     # -- 便捷访问 ---------------------------------------------------------
 

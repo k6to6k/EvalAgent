@@ -267,7 +267,7 @@ def _build_payload(
 _LIVE_RUN_JSON = ROOT / "data" / "wiki_e2e" / "RUN-20261215-WIKI-E2E.json"
 _LIVE_QUESTIONS = ROOT / "data" / "replay" / "adapter-20261208" / "eval" / "datasets" / "QA-D3" / "cases.jsonl"
 _LIVE_RULES = ROOT / "data" / "wiki_e2e" / "wiki_multi_hop_rules.yaml"
-_LIVE_CONFIG = ROOT / "data" / "wiki_e2e" / "agent.wiki.yaml"
+_LIVE_CONFIG = ROOT / "data" / "wiki_e2e" / "agent.yaml"
 _LIVE_METRIC = "recall_multi_hop"
 
 # 共享库联调链路的固定输入（--shared 通道，253 题）。

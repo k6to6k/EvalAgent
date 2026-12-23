@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -196,6 +196,7 @@ class ToolRegistry:
         params: dict[str, Any],
         *,
         operation_authorized: bool = False,
+        authorized_tools: Collection[str] | None = None,
     ) -> ToolSpec:
         """执行前的确定性准入检查（v3.0 §3.5.2、§7.6）。
 
@@ -204,6 +205,10 @@ class ToolRegistry:
         ``operation_authorized`` 表示本次任务是否已获得高风险操作授权。框架期没有授权体系，
         因此任何 ``requires_operation_auth`` 或 ``side_effects=INJECT`` 的工具默认被拒绝——
         这与 v3.0 R-8 / D-02 / D-07「未确认前不得自动放行」的保守处理一致。
+
+        ``authorized_tools``（可选）：本次运行显式授权的工具名集合。若给出，则写操作
+        （inject/rollback）必须**成对**出现——只授权 inject 不授权 rollback 视为配对失败，
+        禁止注入（避免无法清理的残留）。
         """
         tool = self.get(name)
         spec = tool.spec
@@ -215,6 +220,16 @@ class ToolRegistry:
                 error_code="INVALID_PARAMS",
                 detail={"tool": name, "errors": validation.errors},
             )
+
+        if authorized_tools is not None and spec.side_effects is ToolSideEffect.INJECT:
+            # 成对校验：写操作必须 inject + rollback 同时授权。
+            paired = {"probe.inject", "probe.rollback"} <= set(authorized_tools)
+            if not paired:
+                raise ToolCallRejected(
+                    f"工具 {name} 的写操作授权不成对（inject/rollback 须同时授权），禁止执行",
+                    error_code="NOT_AUTHORIZED",
+                    detail={"tool": name, "reason": "PAIR_AUTHORIZATION_REQUIRED"},
+                )
 
         if spec.side_effects is ToolSideEffect.INJECT and not operation_authorized:
             raise ToolCallRejected(

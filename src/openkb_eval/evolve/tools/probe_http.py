@@ -15,8 +15,10 @@ from openkb_eval.agent_core.tool_result import ProbeErrorCode, ToolOutput
 from openkb_eval.evolve.tools.mock_tools import (
     AUDIT_SPEC,
     CAPABILITY_SPEC,
+    INJECT_SPEC,
     QUERY_SPEC,
     RETRIEVE_SPEC,
+    ROLLBACK_SPEC,
 )
 from openkb_eval.evolve.tools.probe_protocol import (
     HTTP_ERROR,
@@ -28,7 +30,9 @@ from openkb_eval.evolve.tools.probe_protocol import (
 from openkb_eval.evolve.tools.probe_timeout import TimedReadOnlyProbeTool
 from openkb_eval.evolve.tools.provider_contracts import to_metric_probe_capability
 
-_SPECS = {spec.name: spec for spec in (CAPABILITY_SPEC, QUERY_SPEC, RETRIEVE_SPEC, AUDIT_SPEC)}
+_SPECS = {spec.name: spec for spec in (
+    CAPABILITY_SPEC, QUERY_SPEC, RETRIEVE_SPEC, AUDIT_SPEC, INJECT_SPEC, ROLLBACK_SPEC,
+)}
 
 
 class _ProbeHttpTimeout(TimeoutError):
@@ -173,6 +177,9 @@ class HttpxReadOnlyProbeTransport:
         retrieve_timeout_ms: int = RETRIEVE_SPEC.timeout_ms,
         audit_timeout_ms: int = AUDIT_SPEC.timeout_ms,
         capability_timeout_ms: int = CAPABILITY_SPEC.timeout_ms,
+        inject_timeout_ms: int = INJECT_SPEC.timeout_ms,
+        rollback_timeout_ms: int = ROLLBACK_SPEC.timeout_ms,
+        inject_token: str | None = None,
     ) -> None:
         try:
             if not isinstance(base_url, str) or not base_url.strip():
@@ -198,11 +205,13 @@ class HttpxReadOnlyProbeTransport:
             ) from None
         self._is_mock = is_mock
         self._kb = kb
+        self._inject_token = inject_token
         self._closed = False
         self._catalog: ReadOnlyProbeObservation | None = None
         self._timeouts = {
             "probe.query": query_timeout_ms, "probe.retrieve": retrieve_timeout_ms,
             "probe.audit": audit_timeout_ms, "probe.capability": capability_timeout_ms,
+            "probe.inject": inject_timeout_ms, "probe.rollback": rollback_timeout_ms,
         }
         for timeout_ms in self._timeouts.values():
             _positive_timeout(timeout_ms)
@@ -246,6 +255,8 @@ class HttpxReadOnlyProbeTransport:
         kwargs = {"timeout": timeout_ms / 1000}
         if request.body() is not None:
             kwargs["json"] = request.body()
+        if request.headers:
+            kwargs["headers"] = dict(request.headers)
         self.requests_started += 1
         try:
             response = self._client.request(request.method, request.path.lstrip("/"), **kwargs)
@@ -288,8 +299,9 @@ class HttpxReadOnlyProbeTransport:
         if self._kb is not None and observation.ok:
             data = observation.data()
             # bhtbk 的 capability 必须确认绑定。部分只读结果（例如 audit）没有回显。
+            # 评测侧 fg_whitebox（§C2）kb 可留空，capability 无 default_kb 时不强制校验。
             field = "default_kb" if tool == "probe.capability" else "kb"
-            if (tool == "probe.capability" or field in data) and data.get(field) != self._kb:
+            if field in data and data.get(field) is not None and data.get(field) != self._kb:
                 raise ToolCallFailed(
                     "Probe 回包未确认本次绑定的知识库", probe=tool,
                     error_code="PROBE_TARGET_MISMATCH",
@@ -362,7 +374,19 @@ class HttpxReadOnlyProbeTransport:
                                 "request_started": False,
                             },
                         )
-                    observation = self.call(tool, params, timeout_ms=timeout_ms)
+                    if kind == "inject":
+                        # 注入专用令牌不从 Planner 参数取，只从受控配置读取；缺失则硬性拒绝。
+                        if not self._inject_token:
+                            raise ToolCallFailed(
+                                "缺少注入专用令牌（inject_token），禁止注入", probe=tool,
+                                error_code="INJECT_TOKEN_MISSING",
+                                detail={"retryable": False, "is_mock": self.is_mock,
+                                        "request_started": False},
+                            )
+                        call_params = {**params, "auth_token": self._inject_token}
+                    else:
+                        call_params = dict(params)
+                    observation = self.call(tool, call_params, timeout_ms=timeout_ms)
                     observation.raise_for_error()
             except _ProbeHttpTimeout as exc:
                 raise ToolCallFailed(
@@ -379,7 +403,7 @@ class HttpxReadOnlyProbeTransport:
                 ) from None
             summary = observation.safe_summary()
             data = observation.data() if self.is_mock or kind in {
-                "retrieve", "audit", "capability", "query"
+                "retrieve", "audit", "capability", "query", "inject", "rollback"
             } else {}
             payload = {**data, **summary} if self.is_mock else summary
             payload["request_started"] = request_started
@@ -487,6 +511,27 @@ class HttpxReadOnlyProbeTransport:
                     else "ACL 不可测（握手与检索的探针版本不一致）"
                 )
                 summary_text += f"。{acl_note}"
+            elif kind == "inject":
+                inject_data = observation.data()
+                accepted = inject_data.get("accepted_ids") or []
+                rejected = inject_data.get("rejected") or []
+                # cleanup_token 是回滚凭证，只进 payload 供后续 rollback 关联，不进摘要/日志。
+                payload["cleanup_token"] = inject_data.get("cleanup_token")
+                payload["accepted_ids"] = accepted if isinstance(accepted, list) else []
+                payload["rejected"] = rejected if isinstance(rejected, list) else []
+                summary_text = (
+                    f"probe.inject 已注入：accepted={len(payload['accepted_ids'])}，"
+                    f"rejected={len(payload['rejected'])}，已取得 cleanup_token"
+                )
+            elif kind == "rollback":
+                rollback_data = observation.data()
+                payload["residual"] = rollback_data.get("residual")
+                payload["cleaned_ids"] = rollback_data.get("cleaned_ids") or []
+                payload["already_rolled_back"] = bool(rollback_data.get("already_rolled_back"))
+                summary_text = (
+                    f"probe.rollback 已回滚：residual={rollback_data.get('residual')}，"
+                    f"cleaned={len(payload['cleaned_ids'])}"
+                )
             locator = evidence_writer(observation) if evidence_writer is not None else None
             return ToolOutput(
                 ok=True, payload=payload, summary=summary_text,

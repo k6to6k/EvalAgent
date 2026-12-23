@@ -18,7 +18,7 @@ import threading
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -187,6 +187,7 @@ def run_shared_diagnostics(
     shared_run: str = "668a0062a83e4ceebeb9e8a48de4e6bc",
     max_rounds: int = 3,
     on_stage: Any | None = None,
+    target_id: str | None = None,
 ) -> Any:
     """真实共享库 runner（T2/T3）：共享库感知输入 + 真实三服务 + 真实 LLM 跑五阶段。
 
@@ -211,8 +212,11 @@ def run_shared_diagnostics(
     settings = load_agent_settings(
         Path(settings_path)
         if settings_path is not None
-        else DEFAULT_PROJECT_ROOT / "data/wiki_e2e/agent.wiki.yaml"
+        else DEFAULT_PROJECT_ROOT / "data/wiki_e2e/agent.yaml"
     )
+    # target 不写死在配置里：由 --target-id 注入（同一份通用配置可指向不同被测系统）。
+    if target_id:
+        settings = replace(settings, services=replace(settings.services, target=target_id))
     resolved_rules, default_window = _resolve_rules(rules_path, settings)
     ruleset = FileRuleRepository(resolved_rules, default_window=default_window).load_active()
     if ruleset.is_example:
@@ -309,6 +313,8 @@ class ManagementService:
         proposal_db: str | Path | None = None,
         on_approved: Callable[[str, str], Any] | None = None,
         async_diagnostics: bool = False,
+        settings_path: Path | str | None = None,
+        target_id: str | None = None,
     ) -> None:
         _preflight_proposal_db(database, proposal_db)
         self.database = Path(database)
@@ -317,6 +323,8 @@ class ManagementService:
         self._time_clock = time_clock or (lambda: datetime.now(timezone.utc).timestamp())
         self._runner = runner or run_agent_diagnostics
         self._async_diagnostics = async_diagnostics
+        self._settings_path = settings_path
+        self._target_id = target_id
         self._evidence_dir = (
             Path(evidence_dir)
             if evidence_dir is not None
@@ -828,6 +836,10 @@ class ManagementService:
                     runner_kwargs["shared_run"] = shared_run
                 if "on_stage" in params:
                     runner_kwargs["on_stage"] = _on_stage
+                if "settings_path" in params and self._settings_path is not None:
+                    runner_kwargs["settings_path"] = self._settings_path
+                if "target_id" in params and self._target_id:
+                    runner_kwargs["target_id"] = self._target_id
             except (TypeError, ValueError):
                 pass
             result = self._runner(

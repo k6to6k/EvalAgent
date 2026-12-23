@@ -28,7 +28,7 @@ CONTROL = RELEASE / "control.py"
 ACCEPTANCE = RELEASE / "acceptance.py"
 VERIFY_EVIDENCE = RELEASE / "verify_evidence.py"
 WRAPPERS = sorted((RELEASE / "wrappers").glob("*.ps1"))
-A_WIKI_CONFIG = REPO / "data" / "wiki_e2e" / "agent.wiki.yaml"
+A_WIKI_CONFIG = REPO / "data" / "wiki_e2e" / "agent.yaml"
 
 
 def _free_port() -> int:
@@ -135,7 +135,7 @@ def test_release_sources_use_a_unified_layout():
     control_text = CONTROL.read_text(encoding="utf-8")
     for relative in (
         "formal_server.py", "scripts", "start_agent.ps1", "start_services.ps1",
-        "install_b_assets.py", "data", "wiki_e2e", "agent.wiki.yaml",
+        "install_b_assets.py", "data", "wiki_e2e", "agent.yaml",
         "requirements.txt", "pyproject.toml", "release", "runtime",
     ):
         assert relative in control_text
@@ -342,7 +342,7 @@ def test_init_empty_formal_runtime_and_start_dry_run(tmp_path: Path):
     assert config["root"] == str(REPO)
     assert config["runtime"] == str(runtime.resolve())
     assert config["retest_config"] is None
-    assert config["agent_config"] == "data/wiki_e2e/agent.wiki.yaml"
+    assert config["agent_config"] == "data/wiki_e2e/agent.yaml"
     assert config["entrypoints"]["formal_server"] == "formal_server.py"
 
     accounts = json.loads((runtime / "accounts.json").read_text(encoding="utf-8"))

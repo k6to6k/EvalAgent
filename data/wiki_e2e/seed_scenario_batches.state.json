@@ -1,0 +1,13 @@
+{
+  "note": "联调构造批次锚点（非真实评测结果），由 seed_scenario_batches.py 生成",
+  "scenarios": {
+    "2": "FORMAL-90fb04321f76442a91c459a0a279d1e5",
+    "3": "FORMAL-c3a417f03ae7430ab32766a9d5cc730e",
+    "4": "FORMAL-4140ecad45384b6a967ae3929021d470"
+  },
+  "run_codes": [
+    "FORMAL-90fb04321f76442a91c459a0a279d1e5",
+    "FORMAL-c3a417f03ae7430ab32766a9d5cc730e",
+    "FORMAL-4140ecad45384b6a967ae3929021d470"
+  ]
+}

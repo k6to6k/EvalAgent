@@ -4,11 +4,11 @@
 
 | 文件 | 说明 | 关键 A 根依赖 |
 |---|---|---|
-| `control.py` | 运维控制器：`init`（空 formal 库、不 seed）、`start`（A `formal_server.py`）、`stop`、`health`、`backup` v3、`restore`、`repair-snapshot`、`init-accounts`、`doctor` | `formal_server.py`、`src/openkb_eval`、`data/wiki_e2e/agent.wiki.yaml`、`scripts/start_agent.ps1`、`scripts/start_services.ps1`、`scripts/integration/install_b_assets.py`、`requirements.txt`、`pyproject.toml`、`results/` |
+| `control.py` | 运维控制器：`init`（空 formal 库、不 seed）、`start`（A `formal_server.py`）、`stop`、`health`、`backup` v3、`restore`、`repair-snapshot`、`init-accounts`、`doctor` | `formal_server.py`、`src/openkb_eval`、`data/wiki_e2e/agent.yaml`、`scripts/start_agent.ps1`、`scripts/start_services.ps1`、`scripts/integration/install_b_assets.py`、`requirements.txt`、`pyproject.toml`、`results/` |
 | `acceptance.py` | 旧 W5 验收驱动已退役；显式拒绝（退出 2），不启动服务、不写证据 | — |
 | `verify_evidence.py` | 旧发布 ZIP 证据核验已退役；显式拒绝（退出 2） | — |
 | `wrappers/install.ps1` | 创建/复用 `.venv`，`pip install -e <A 根>`（可选 `[llama,sut]`），调用 A 资产安装脚本 | `pyproject.toml`、`scripts/integration/install_b_assets.py`、`b_assets_manifest.json` |
-| `wrappers/init_runtime.ps1` | 初始化 runtime（默认 formal 空库）；`-DryRun` 仅计划 | `control.py`、`data/wiki_e2e/agent.wiki.yaml` |
+| `wrappers/init_runtime.ps1` | 初始化 runtime（默认 formal 空库）；`-DryRun` 仅计划 | `control.py`、`data/wiki_e2e/agent.yaml` |
 | `wrappers/start.ps1` | 默认 `-Mode formal` → `control.py start`（A `formal_server.py --profile formal`）；`-Mode demo` → A `scripts/start_agent.ps1`；`-DryRun` 仅打印命令 | `formal_server.py`、`scripts/start_agent.ps1` |
 | `wrappers/stop.ps1` / `healthcheck.ps1` | 仅管理本 layer runtime 的 formal 进程与健康 | `control.py` |
 | `wrappers/backup.ps1` / `restore.ps1` | v3 一致性备份与异目录预检恢复 | `control.py`、`src/openkb_eval` |

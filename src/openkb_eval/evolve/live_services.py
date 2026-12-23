@@ -4,7 +4,8 @@
 - 本模块只解析配置、构造 HTTP 客户端和工具注册表，不把密钥写入日志或返回值；
 - 真实联调要求显式配置目标系统、适配器、题库空间和三服务地址；缺配置直接报错，
   不允许静默退回 Mock；
-- ``probe.inject`` / ``probe.rollback`` 不在真实只读工具集合内，默认不注册。
+- ``probe.inject`` / ``probe.rollback`` 是写操作：随 capability 声明注册进 registry，但执行
+  受 ``action.inject_enabled`` + 成对授权 + 注入专用令牌三重门禁，默认关闭。
 """
 
 from __future__ import annotations
@@ -220,6 +221,7 @@ def build_live_tools(
             retrieve_timeout_ms=int(services.probe.timeout_s * 1000),
             audit_timeout_ms=int(services.probe.timeout_s * 1000),
             capability_timeout_ms=int(services.probe.timeout_s * 1000),
+            inject_token=_resolve_secret(services.probe.inject_token_env, required=False),
         )
         metric_tool = HttpDiagnosticMetricRunTool(
             metric_client,

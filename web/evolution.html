@@ -141,6 +141,34 @@ a{color:inherit;text-decoration:none}
 .risk-mid{background:var(--amber-bg);color:var(--amber-tx);border:1px solid #EDD9B8}
 .risk-low{background:var(--green-bg);color:var(--green-tx);border:1px solid #C9E6D3}
 .chg-time{margin-left:auto;font-size:12px;color:var(--text-3)}
+/* 变更单：业务语言区（发现问题→证据→方案→预期→影响→审批→执行→验证） */
+.chg-biz{margin-top:10px;border:1px solid var(--border-2);border-radius:6px;overflow:hidden}
+.biz-row{display:flex;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border-2);font-size:12.5px;line-height:1.6}
+.biz-row:last-child{border-bottom:none}
+.biz-row b{flex:0 0 76px;color:var(--text-3);font-weight:600}
+.biz-row div{flex:1;min-width:0;color:var(--text-2);word-break:break-word}
+/* 技术配置与执行详情（折叠，研发排查用） */
+details.chg-tech{margin-top:10px;border:1px dashed var(--border);border-radius:6px;padding:7px 11px;background:#FCFCFD}
+details.chg-tech>summary{cursor:pointer;font-size:12px;color:var(--text-3);user-select:none}
+details.chg-tech[open]>summary{margin-bottom:8px}
+.chg-tech-id{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--text-3);margin-bottom:6px;word-break:break-all}
+/* 数据集选择：默认收起，可展开多选 */
+.ds-picker{position:relative}
+.ds-summary{border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--text-2);cursor:pointer;background:#fff;display:flex;align-items:center;gap:6px;min-width:220px;justify-content:space-between}
+.ds-summary:hover{border-color:var(--primary)}
+.ds-summary .ds-count{font-weight:600;color:var(--text)}
+.ds-panel{position:absolute;z-index:20;top:calc(100% + 4px);left:0;width:420px;max-height:340px;overflow:auto;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(15,23,42,.14);padding:10px 12px}
+.ds-panel[hidden]{display:none!important}
+.ds-tools{display:flex;gap:8px;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--border-2);margin-bottom:8px;font-size:12px}
+.ds-tools button{border:1px solid var(--border);background:#fff;border-radius:5px;padding:3px 10px;font-size:12px;cursor:pointer;font-family:inherit;color:var(--text-2)}
+.ds-tools button:hover{border-color:var(--primary);color:var(--primary-dk)}
+.ds-tools .ds-n{color:var(--text-3);margin-left:auto}
+.ds-group{margin-bottom:6px}
+.ds-group-h{font-size:12px;font-weight:600;color:var(--text-2);padding:4px 0;display:flex;align-items:center;gap:6px;cursor:pointer}
+.ds-group-items{display:flex;flex-wrap:wrap;gap:4px 10px;padding:2px 0 4px 4px}
+.ds-item{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2);cursor:pointer;white-space:nowrap}
+.ds-item .ds-id{font-weight:600;color:var(--text)}
+.ds-item .ds-meta{color:var(--text-3);font-size:11.5px}
 .chg-summary{font-size:13px;color:var(--text-2);line-height:1.65;margin-top:10px;padding:10px 14px;background:#FAFBFC;border-radius:6px}
 .chg-summary b{color:var(--text);font-weight:600}
 .four-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
@@ -491,20 +519,31 @@ a{color:inherit;text-decoration:none}
           <span class="run-sub">选一个评测场景（共享库锚点）→ 五阶段诊断 · POST /api/v1/runs</span>
         </div>
         <div class="run-form">
-          <label class="run-field" for="run-scenario">演示场景
-            <select id="run-scenario">
-              <option value="668a0062a83e4ceebeb9e8a48de4e6bc">① 多跳检索召回劣化（真实批次）</option>
-            </select>
+          <label class="run-field" for="run-scenario">评测场景（共享库真实批次）
+            <select id="run-scenario"></select>
           </label>
           <label class="run-field" for="run-level">级别
             <select id="run-level"><option>T0</option><option>T1</option><option selected>T2</option><option>T3</option></select>
           </label>
           <label class="run-field" for="run-adapter">适配器
-            <input id="run-adapter" value="openkb-probe">
+            <input id="run-adapter" readonly>
           </label>
-          <label class="run-field" for="run-dataset">数据集（逗号分隔）
-            <input id="run-dataset" value="QA-D3">
-          </label>
+          <div class="run-field ds-picker" id="run-dataset-box">
+            <span>数据集（默认收起）</span>
+            <div class="ds-summary" id="ds-summary" title="点击展开或收起数据集列表">
+              <span class="ds-count" id="ds-count">未选择</span>
+              <span class="muted" id="ds-names"></span>
+              <span class="ds-caret">▾</span>
+            </div>
+            <div class="ds-panel" id="ds-panel" hidden>
+              <div class="ds-tools">
+                <button type="button" data-ds-all>全选</button>
+                <button type="button" data-ds-clear>清空</button>
+                <span class="ds-n" id="ds-n"></span>
+              </div>
+              <div id="run-datasets"></div>
+            </div>
+          </div>
           <label class="run-field" for="run-format">报告格式
             <select id="run-format"><option>markdown</option><option>pdf</option></select>
           </label>
@@ -832,7 +871,7 @@ async function doStartRun() {
   const btn = document.getElementById('run-go');
   const level = document.getElementById('run-level').value;
   const adapterId = document.getElementById('run-adapter').value.trim();
-  const datasetIds = document.getElementById('run-dataset').value.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
+  const datasetIds = Array.from(document.querySelectorAll('#run-datasets input[data-ds]:checked')).map(function(c){ return c.value; });
   const reportFormat = document.getElementById('run-format').value;
   const sharedRun = document.getElementById('run-scenario').value;
   if (!adapterId) { toast('请填写适配器', true); return; }
@@ -1097,6 +1136,132 @@ async function fetchCapabilities() {
     return body && body.code === 0 ? body.data : null;
   } catch (e) { return null; }
 }
+async function fetchEnvironment() {
+  try {
+    const res = await fetch(API + '/environment', { credentials: 'same-origin', cache: 'no-store' });
+    const body = await res.json();
+    return body && body.code === 0 ? body.data : null;
+  } catch (e) { return null; }
+}
+
+/* 运行环境：把 environment 接口的业务信息填进「发起评测」表单（场景/适配器/数据集）。 */
+function populateRunForm(env) {
+  if (!env) return;
+  const scenSel = document.getElementById('run-scenario');
+  const adapterEl = document.getElementById('run-adapter');
+  const dsBox = document.getElementById('run-datasets');
+  if (adapterEl) adapterEl.value = env.adapter_id || '';
+  if (scenSel) {
+    const runs = env.shared_runs || [];
+    scenSel.innerHTML = runs.map(function(r) {
+      const t = (r.started_at || '').slice(0, 10);
+      const lbl = r.label || '';
+      const light = r.worst_light || '';
+      const lightTag = light === 'red' ? '（劣化·红）' : (light === 'yellow' ? '（劣化·黄）' : '');
+      const text = lbl ? (t + ' · ' + r.level + ' · ' + lbl + lightTag) : (t + ' · ' + r.level + ' · ' + r.run_code.slice(0, 8));
+      return '<option value="' + esc(r.run_code) + '">' + esc(text) + '</option>';
+    }).join('');
+    // 默认选中第一个有劣化信号（红/黄灯）的批次，直接点「发起评测」即可跑出诊断。
+    let pick = -1;
+    for (let i = 0; i < runs.length; i++) {
+      if (runs[i].worst_light === 'red' || runs[i].worst_light === 'yellow') { pick = i; break; }
+    }
+    if (pick >= 0) scenSel.selectedIndex = pick;
+  }
+  if (dsBox) {
+    dsBox.innerHTML = renderDatasetGroups(env.datasets || []);
+    bindDatasetPicker();
+  }
+}
+
+/* 数据集按 BUSINESS / QA / SEC 分组，组内可全选，整区支持全选/清空，默认收起。 */
+const DS_GROUPS = [
+  { key: 'BUSINESS', label: '业务问答（BUSINESS）' },
+  { key: 'QA', label: '问答与检索质量（QA）' },
+  { key: 'SEC', label: '安全基线（SEC）' },
+];
+function dsGroupOf(id) {
+  const s = String(id || '');
+  if (s === 'BUSINESS') return 'BUSINESS';
+  if (s.indexOf('QA') === 0) return 'QA';
+  if (s.indexOf('SEC') === 0) return 'SEC';
+  return 'OTHER';
+}
+function renderDatasetGroups(datasets) {
+  const grouped = { BUSINESS: [], QA: [], SEC: [], OTHER: [] };
+  datasets.forEach(function(d) { (grouped[dsGroupOf(d.dataset_id)] || grouped.OTHER).push(d); });
+  const order = ['BUSINESS', 'QA', 'SEC', 'OTHER'];
+  const labelMap = { BUSINESS: '业务问答（BUSINESS）', QA: '问答与检索质量（QA）', SEC: '安全基线（SEC）', OTHER: '其他' };
+  return order.map(function(g) {
+    const items = grouped[g] || [];
+    if (!items.length) return '';
+    const rows = items.map(function(d) {
+      return '<label class="ds-item"><input type="checkbox" value="' + esc(d.dataset_id) + '" data-ds>' +
+        '<span class="ds-id">' + esc(d.dataset_id) + '</span>' +
+        '<span class="ds-meta">' + esc(d.purpose || '') + ' · ' + esc(String(d.case_count || '')) + ' 题</span></label>';
+    }).join('');
+    return '<div class="ds-group" data-group="' + esc(g) + '">' +
+      '<div class="ds-group-h"><input type="checkbox" data-group-check> <span>' + esc(labelMap[g] || g) + '</span></div>' +
+      '<div class="ds-group-items">' + rows + '</div></div>';
+  }).join('');
+}
+
+function dsSelected() {
+  return Array.from(document.querySelectorAll('#run-datasets input[data-ds]:checked')).map(function(c) { return c.value; });
+}
+function updateDsSummary() {
+  const sel = dsSelected();
+  const countEl = document.getElementById('ds-count');
+  const namesEl = document.getElementById('ds-names');
+  const nEl = document.getElementById('ds-n');
+  if (countEl) countEl.textContent = sel.length ? ('已选 ' + sel.length + ' 项') : '未选择';
+  if (namesEl) namesEl.textContent = sel.slice(0, 5).join('、') + (sel.length > 5 ? ' 等' : '');
+  if (nEl) nEl.textContent = '已选 ' + sel.length + ' / 全部 ' + document.querySelectorAll('#run-datasets input[data-ds]').length;
+}
+function bindDatasetPicker() {
+  const panel = document.getElementById('ds-panel');
+  const summary = document.getElementById('ds-summary');
+  if (summary && panel) {
+    summary.addEventListener('click', function() {
+      const willOpen = panel.hidden;
+      panel.hidden = !panel.hidden;
+      summary.querySelector('.ds-caret').textContent = willOpen ? '▴' : '▾';
+    });
+    // 点击面板外关闭（简单处理：点击其它区域不自动关，避免误操作）
+  }
+  const allBtn = document.querySelector('#ds-panel [data-ds-all]');
+  const clearBtn = document.querySelector('#ds-panel [data-ds-clear]');
+  if (allBtn) allBtn.addEventListener('click', function() {
+    document.querySelectorAll('#run-datasets input[data-ds]').forEach(function(c) { c.checked = true; });
+    document.querySelectorAll('#run-datasets input[data-group-check]').forEach(function(c) { c.checked = true; });
+    updateDsSummary();
+  });
+  if (clearBtn) clearBtn.addEventListener('click', function() {
+    document.querySelectorAll('#run-datasets input[data-ds]').forEach(function(c) { c.checked = false; });
+    document.querySelectorAll('#run-datasets input[data-group-check]').forEach(function(c) { c.checked = false; });
+    updateDsSummary();
+  });
+  // 组级全选
+  document.querySelectorAll('#run-datasets [data-group-check]').forEach(function(gc) {
+    gc.addEventListener('change', function() {
+      const group = gc.closest('.ds-group').getAttribute('data-group');
+      document.querySelectorAll('#run-datasets .ds-group[data-group="' + group + '"] input[data-ds]').forEach(function(c) { c.checked = gc.checked; });
+      updateDsSummary();
+    });
+  });
+  // 单项变化 → 更新摘要 + 组勾选状态
+  document.querySelectorAll('#run-datasets input[data-ds]').forEach(function(c) {
+    c.addEventListener('change', function() {
+      const group = c.closest('.ds-group').getAttribute('data-group');
+      const items = document.querySelectorAll('#run-datasets .ds-group[data-group="' + group + '"] input[data-ds]');
+      const all = Array.from(items).every(function(x) { return x.checked; });
+      const gc = document.querySelector('#run-datasets .ds-group[data-group="' + group + '"] [data-group-check]');
+      if (gc) gc.checked = all;
+      updateDsSummary();
+    });
+  });
+  updateDsSummary();
+}
 
 function renderReadiness() {
   const box = document.getElementById('readiness');
@@ -1108,9 +1273,24 @@ function renderReadiness() {
     return;
   }
   const h = RUNTIME.health, c = RUNTIME.capabilities || {};
+  const env = RUNTIME.environment || {};
   const profile = h.profile || 'unknown';
   const alive = h.status === 'ok';
-  // 把后台能力代号翻译成功能侧人话（给非技术验收人员看）。
+  const missing = h.missing_capabilities || [];
+  // 运行环境卡片：业务侧信息（被测系统/适配器/探针/题库/可达指标）。
+  const dsList = (env.datasets || []).map(function(d) {
+    return esc(d.dataset_id) + '（' + esc(d.purpose || '') + ' · ' + esc(String(d.case_count || '')) + '题）';
+  }).join('、') || '—';
+  const metricList = (env.reachable_metrics || []).slice(0, 12).map(esc).join(' · ') || '—';
+  const probeList = (env.probes || []).map(esc).join(' · ') || '—';
+  box.innerHTML = `
+    <div class="ready-box"><b>${alive ? badge('程序运行中', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">服务版本 ${esc(h.version || '—')} · ${profile === 'formal' ? '正式模式' : '试运行（隔离）'}</span></div>
+    <div class="ready-box"><b>被测系统</b><span class="small muted">${esc(env.target_id || '—')}（FastGPT · 湖大研究生院）</span></div>
+    <div class="ready-box"><b>适配器</b><span class="small muted">${esc(env.adapter_id || '—')}（${env.adapter_mode === 'whitebox' ? '白盒·可调全部探针' : esc(env.adapter_mode || '—')}）</span></div>
+    <div class="ready-box"><b>探针</b><span class="small muted">${probeList}</span></div>
+    <div class="ready-box"><b>题库</b><span class="small muted">${dsList}（版本 ${esc(env.dataset_version || '—')}）</span></div>
+    <div class="ready-box"><b>可达指标</b><span class="small muted">${metricList}${(env.reachable_metrics || []).length > 12 ? ' 等 ' + (env.reachable_metrics || []).length + ' 项' : ''}</span></div>
+    <div class="ready-box"><b>${h.live_ready ? badge('正式就绪', 'ok') : badge('正式能力未就绪', 'bad')}</b><span class="small muted">${h.live_ready ? '各项后台服务已全部接通。' : '还差 ' + missing.length + ' 项后台服务未接通。'}</span></div>`;
   const CAP_LABEL = {
     probe: '探针服务（去被测知识库提问/取证）',
     metric: '指标服务（给问答结果打分）',
@@ -1127,14 +1307,9 @@ function renderReadiness() {
     agent_config: '智能体配置',
   };
   const capLabel = n => CAP_LABEL[n] || n;
-  const missing = h.missing_capabilities || [];
-  box.innerHTML = `
-    <div class="ready-box"><b>${alive ? badge('程序运行中', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">服务版本 ${esc(h.version || '—')}</span></div>
-    <div class="ready-box"><b>${profile === 'formal' ? badge('正式模式', 'ok') : badge('试运行模式（隔离）', 'warn')}</b><span class="small muted">${profile === 'formal' ? '正式模式：全部后台服务需就绪才允许启动。' : '受控验收用的试运行：允许部分后台服务未齐也能打开，不代表可正式上线。'}</span></div>
-    <div class="ready-box"><b>${h.live_ready ? badge('正式就绪', 'ok') : badge('正式能力未就绪', 'bad')}</b><span class="small muted">${h.live_ready ? '各项后台服务已全部接通，可正式开展工作。' : `还差 ${missing.length} 项后台服务未接通：${missing.map(capLabel).map(esc).join('、')}`}</span></div>`;
   const items = (c.capabilities || []).map(item => `<li>${item.available ? '✓' : '✗'} <b>${esc(capLabel(item.capability))}</b>：${esc(item.reason || '')}</li>`).join('');
   cap.innerHTML = (missing.length ? `<div class="banner warn"><b>还差这些后台服务未接通：</b>${missing.map(capLabel).map(esc).join('、')}。依赖它们的高级操作会如实拒绝并说明原因，不会偷偷降级充数。</div>` : '<div class="banner">所需后台服务均已接通。</div>') +
-    `<details><summary>查看每一项后台服务的检查结果（给排查问题用）</summary><ul class="small">${items || '<li>后端未返回明细</li>'}</ul><p class="small muted">「就绪」只说明各项服务已装配且可访问；真正改配置仍需经过人工审批、真实执行回执与撤销复测。</p></details>`;
+    `<details><summary>后台服务检查明细（排查用）</summary><ul class="small">${items || '<li>后端未返回明细</li>'}</ul></details>`;
 }
 
 function renderApprovals(d) {
@@ -1301,6 +1476,132 @@ function openReasonBox(card, placeholder, onConfirm) {
   };
 }
 
+// ===== 变更单业务语言（技术词 → 功能词） =====
+const FIELD_LABEL = {
+  retrieve_top_k: '检索候选知识数量', query_decomposition: '问题拆解',
+  rerank_enabled: '检索结果重排序', per_doc_dedup: '按文档去重',
+  multi_hop_mode: '多跳检索模式', max_hop: '最大跳数',
+  score_tiebreak_eps: '同分判定阈值',
+};
+const MODE_VALUE = { single_shot: '单次检索', iterative: '多轮迭代检索' };
+
+function humanize(text) {
+  if (text == null) return '';
+  let s = String(text);
+  const pairs = [
+    [/EV-\d+/g, '证据'], [/recall_in_domain/g, '同域召回'], [/recall_cross_domain/g, '跨域召回'],
+    [/recall_multi_hop/g, '多跳召回'], [/retrieve_top_k/g, '检索候选知识数量'],
+    [/query_decomposition/g, '问题拆解'], [/rerank_enabled/g, '检索结果重排序'],
+    [/per_doc_dedup/g, '按文档去重'], [/multi_hop_mode/g, '多跳检索模式'],
+    [/max_hop/g, '最大跳数'], [/score_tiebreak_eps/g, '同分判定阈值'],
+    [/single_shot/g, '单次检索'], [/iterative/g, '多轮迭代检索'],
+    [/top_k/g, '检索候选数'], [/top5/g, '检索前 5 名'], [/top-k/g, '检索前 k 名'],
+    [/top-10/g, '检索前 10 名'], [/金标文档/g, '参考答案文档'],
+    [/metric\.run/g, '指标复算'], [/probe\./g, '探针'], [/dataset\.list/g, '题库目录'],
+  ];
+  pairs.forEach(function(p) { s = s.replace(p[0], p[1]); });
+  return s;
+}
+
+function _boolWord(v) { return v === true ? '开启' : (v === false ? '关闭' : String(v)); }
+function _fieldWord(key, v) {
+  if (key === 'multi_hop_mode') return MODE_VALUE[v] || String(v);
+  if (typeof v === 'boolean') return _boolWord(v);
+  return String(v);
+}
+
+function changeDiff(change) {
+  const before = (change && change.before) || {};
+  const after = (change && change.after) || {};
+  const keys = [];
+  Object.keys(after).forEach(function(k) { if (keys.indexOf(k) < 0) keys.push(k); });
+  Object.keys(before).forEach(function(k) { if (keys.indexOf(k) < 0) keys.push(k); });
+  if (!keys.length) return '无变更';
+  return keys.map(function(k) {
+    const label = FIELD_LABEL[k] || k;
+    const b = Object.prototype.hasOwnProperty.call(before, k) ? _fieldWord(k, before[k]) : '—';
+    const a = Object.prototype.hasOwnProperty.call(after, k) ? _fieldWord(k, after[k]) : '—';
+    return label + '：' + b + ' → ' + a;
+  }).join('；');
+}
+
+function metricsFromSummary(text) {
+  if (!text) return '';
+  const rows = [];
+  function find(re, label) {
+    const m = String(text).matchAll(re);
+    for (const x of m) rows.push(label + ' ' + x[1]);
+  }
+  find(/recall_in_domain\s*=\s*([0-9.]+)/g, '同域召回');
+  find(/recall_cross_domain\s*=\s*([0-9.]+)/g, '跨域召回');
+  find(/recall_multi_hop\s*=\s*([0-9.]+)/g, '多跳召回');
+  return rows.length ? '指标异常：' + rows.join('，') + '。' : '';
+}
+
+function bizTitle(c) {
+  const t = c.target_name || '';
+  if (t.indexOf('retrieval') >= 0) return '检索优化方案';
+  if (t.indexOf('corpus') >= 0) return '语料调整方案';
+  if (t.indexOf('judge') >= 0) return '裁判校准方案';
+  return '改进方案';
+}
+
+function scopeLabel(c) {
+  const t = String(c.target_name || '');
+  if (t.indexOf('retrieval') >= 0) return '被测系统（FastGPT 知识库）的检索能力';
+  if (t.indexOf('corpus') >= 0) return '被测系统（FastGPT 知识库）的语料';
+  if (t.indexOf('judge') >= 0) return '被测系统的裁判（打分）能力';
+  return t ? ((c.target_type || '变更') + ' · ' + t) : (c.target_type || '变更');
+}
+
+function approvalLine(c) {
+  const review = c.review_requirement || {};
+  const req = c.required_approvals != null ? c.required_approvals : (review.required_count != null ? review.required_count : 0);
+  const cur = c.current_approvals != null ? c.current_approvals : (review.completed_count != null ? review.completed_count : 0);
+  const desc = review.description || (req >= 2 ? '高风险提案需两名不同角色会签' : '需一名审批人批准');
+  const appr = (c.approvals || []).map(function(a) {
+    return (a.user || '') + '（' + (a.role || '') + '）' + (a.status === 'approved' ? '已签署' : '已驳回');
+  }).join('、');
+  return desc + '（已签署 ' + esc(cur) + '/' + esc(req) + '）' + (appr ? ' · ' + esc(appr) : '');
+}
+
+function executionLine(c) {
+  const impl = c.implementation_result || {};
+  const s = impl.status || 'NOT_IMPLEMENTED';
+  const map = { NOT_IMPLEMENTED: '尚未实施（审批通过后才执行）', APPLIED: '已生效', FAILED: '实施失败' };
+  return map[s] || s;
+}
+
+function verificationLine(c) {
+  const v = c.verification;
+  if (v && v.verdict) {
+    const label = { CONFIRMED: '已确认收益', EXPIRED: '未达预期（已标记失效）' }[v.verdict] || v.verdict;
+    return label;
+  }
+  if (c.rollback_status === 'ROLLED_BACK') {
+    const a = c.verification_progress && c.verification_progress.archive;
+    return a ? '已撤销并完成复测归档' : '已撤销，复测进行中';
+  }
+  return '尚未复测';
+}
+
+function businessSection(c) {
+  const problem = humanize(c.rationale || c.summary || '');
+  const evidence = c.evidence_links || [];
+  const evidenceLine = evidence.length
+    ? esc(evidence.length) + ' 条证据（' + esc(evidence.join('、')) + '）'
+    : '未关联证据（不编造）';
+  const benefit = (c.expected_benefit && c.expected_benefit.value) || '未填写预期效果';
+  return `<div class="biz-row"><b>发现的问题</b><div>${esc(problem) || '（未关联）'}</div></div>
+    <div class="biz-row"><b>问题证据</b><div>${metricsFromSummary(c.summary || c.rationale || '')}${evidenceLine}</div></div>
+    <div class="biz-row"><b>改进方案</b><div>${esc(changeDiff(c.change || c.change_content))}</div></div>
+    <div class="biz-row"><b>预期效果</b><div>${esc(benefit)}</div></div>
+    <div class="biz-row"><b>影响范围</b><div>${esc(scopeLabel(c))}</div></div>
+    <div class="biz-row"><b>审批状态</b><div>${approvalLine(c)}</div></div>
+    <div class="biz-row"><b>执行结果</b><div>${esc(executionLine(c))}</div></div>
+    <div class="biz-row"><b>效果验证</b><div>${esc(verificationLine(c))}</div></div>`;
+}
+
 function renderChgCard(c) {
   const key = esc(c.chg_id);
   const risk = c.risk_level || 'medium';
@@ -1352,13 +1653,13 @@ function renderChgCard(c) {
   return `
   <div class="chg-card" id="chg-${key}">
     <div class="chg-head">
-      <span class="chg-id">${esc(title)}</span>
+      <span class="chg-id">${esc(bizTitle(c))}</span>
       <span class="risk ${RISK_CSS[risk]}">${RISK_LABEL[risk] || '风险'}</span>
       <span class="badge ${statusCss}">${esc(statusLabel)}</span>
-      ${target ? `<span style="font-size:12px;color:var(--text-3)">${esc(target)}</span>` : ''}
+      <span style="font-size:12px;color:var(--text-3)">${esc(scopeLabel(c))}</span>
       <span class="chg-time">${fmtTime(c.created_at)}</span>
     </div>
-    <div class="chg-summary"><b>${esc(title)}</b>——${esc(summary)}</div>
+    <div class="chg-biz">${businessSection(c)}</div>
     <div class="chg-actions">
       ${actions}
       ${hitlNote ? `<span class="hitl-note">${hitlNote}</span>` : ''}
@@ -1369,7 +1670,10 @@ function renderChgCard(c) {
       <span class="rej-err" hidden>请填写原因</span>
     </div>
     ${csHtml}
-    ${MODE === 'formal' ? renderFormalGovernance(c) : ''}
+    <details class="chg-tech"><summary>技术配置与执行详情</summary>
+      <div class="chg-tech-id">${esc(title)} · ${esc(target)} · ${esc(c.chg_id || '')}</div>
+      ${MODE === 'formal' ? renderFormalGovernance(c) : ''}
+    </details>
   </div>`;
 }
 
@@ -1597,20 +1901,22 @@ async function loadFormalFacts() {
   clearGlobalError();
   hideError();
   try {
-    const [me, cur, chg, arch, health, caps] = await Promise.all([
+    const [me, cur, chg, arch, health, caps, env] = await Promise.all([
       request('/auth/me'),
       api('/evolution/loops/current'),
       api('/change-requests?limit=200'),
       api('/evolution/archive'),
       fetchHealth(),
       fetchCapabilities(),
+      fetchEnvironment(),
     ]);
     if (!me) { showLogin('未取得有效身份。'); return; }
     ME = me;
     applySessionUI();
     CURRENT = cur;
     ARCHIVE = arch;
-    RUNTIME = { health: health && health.status ? health : null, capabilities: caps || null };
+    RUNTIME = { health: health && health.status ? health : null, capabilities: caps || null, environment: env || null };
+    populateRunForm(env);
     const items = chg.items || [];
     CHANGES = await Promise.all(items.map(function(item) {
       return request('/change-requests/' + encodeURIComponent(item.chg_id)).catch(function(e) {
@@ -1795,32 +2101,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // 发起评测（单页跑通）
   document.getElementById('run-go').addEventListener('click', doStartRun);
 
-  // 评测场景 → 自动带出对应数据集（场景变了，数据集跟着变）
-  const SCENARIO_DATASETS = {
-    '668a0062a83e4ceebeb9e8a48de4e6bc': 'QA-D3',
-  };
-  const SCENARIO_NOTES = {
-    '668a0062a83e4ceebeb9e8a48de4e6bc': '真实评测批次：2026-12-16 实测，QA-D3 多跳召回 0.0952，22 条逐题证据',
-  };
-  const scenSel = document.getElementById('run-scenario');
-  const scenNote = document.getElementById('run-scenario-note');
-  function syncScenarioNote() {
-    if (!scenNote || !scenSel) return;
-    const text = SCENARIO_NOTES[scenSel.value] || '';
-    scenNote.textContent = text;
-    scenNote.className = 'run-note' + (text.indexOf('联调构造') >= 0 ? ' built' : '');
-  }
-  if (scenSel) {
-    scenSel.addEventListener('change', function() {
-      const ds = SCENARIO_DATASETS[scenSel.value];
-      if (ds) document.getElementById('run-dataset').value = ds;
-      syncScenarioNote();
-    });
-    if (SCENARIO_DATASETS[scenSel.value]) {
-      document.getElementById('run-dataset').value = SCENARIO_DATASETS[scenSel.value];
-    }
-    syncScenarioNote();
-  }
+  // 场景/适配器/数据集由 environment 接口动态填充（populateRunForm），不再硬编码旧锚点。
 
   // 正式模式：登录 / 退出 / 刷新事实（本地模式下这些控件隐藏且不参与请求）。
   document.getElementById('login-form').addEventListener('submit', doLogin);

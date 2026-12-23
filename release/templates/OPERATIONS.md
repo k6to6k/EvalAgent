@@ -44,7 +44,7 @@
 
 1. 按 A 文档配置 A 根 `.env`（`OPENKB_EVALAGENT_LLM_API_KEY`、`OPENKB_EVALAGENT_PROBE_TOKEN`、`OPENKB_EVALAGENT_METRIC_TOKEN` 等；模板见 `.env.example`，不入库）。
 2. 运行 A 的 `scripts/start_services.ps1` 启动探针/指标/目录（需要 `kb/`、`models/` 与可选依赖 `[llama,sut]`）。
-3. 准备真实 `agent_config`（默认 `data/wiki_e2e/agent.wiki.yaml`；formal profile 还要求非示例规则、真实历史库/锚点、可达的 judge_consumer 等）与真实指标环境。
+3. 准备真实 `agent_config`（默认 `data/wiki_e2e/agent.yaml`；formal profile 还要求非示例规则、真实历史库/锚点、可达的 judge_consumer 等）与真实指标环境。
 4. `init_runtime.ps1` 后 `start.ps1`；若能力缺失，`formal_server.py` 明确报告 `FORMAL_CAPABILITIES_NOT_READY`，本层如实失败。真实 LLM/指标外呼与 G7 不在本轮声明范围。
 
 ## 5. 故障排查

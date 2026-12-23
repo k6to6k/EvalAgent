@@ -1,9 +1,0 @@
-[DEMO] 依赖来源={"llm":"online","perception_input":"shared","probe":"live","metric":"live","dataset":"live","persistence":"local_sqlite"}，不写入正式评测结果。
-[DEMO] run_id=RUN-WIKI-SHARED-011 terminal_state=INSUFFICIENT_EVIDENCE
-[DEMO] 发起模型请求=2
-规则版本=wiki-e2e-1.0  completed_scope=PERCEIVING/PLANNING/ACTING/ATTRIBUTING
-阶段：
-  - PERCEIVING   executor=DETERMINISTIC status=INCIDENT           llm=0 probe=0
-  - PLANNING     executor=LLM           status=PLAN_OK            llm=1 probe=0
-  - ACTING       executor=DETERMINISTIC status=ACTION_OK          llm=0 probe=4
-  - ATTRIBUTING  executor=LLM           status=INSUFFICIENT_EVIDENCE llm=1 probe=0

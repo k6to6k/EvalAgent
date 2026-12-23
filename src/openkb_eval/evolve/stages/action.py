@@ -222,6 +222,7 @@ class ActionStage:
 
     def _invoke_with_retries(
         self, tool: Tool, spec: ToolSpec, step: RecipeStep, ctx: RunContext,
+        *, call_params: dict[str, Any] | None = None,
     ) -> _Invocation:
         """执行工具并捕获实际 Probe 尝试，不为未实现工具生成往返记录。"""
         probe_calls = 0
@@ -231,6 +232,7 @@ class ActionStage:
             self.step_observer is not None and is_probe and not isinstance(tool, UnimplementedTool)
         )
         invoke_for_step = getattr(tool, "invoke_for_step", None)
+        effective_params = call_params if call_params is not None else step.params
         for attempt in range(self.policy.max_attempts):
             if attempt:
                 time.sleep(self.policy.delay_for_retry_ms(attempt) / 1000)
@@ -248,9 +250,9 @@ class ActionStage:
             retryable = False
             try:
                 if spec.layer is ToolLayer.METRIC and callable(invoke_for_step):
-                    output = invoke_for_step(ctx, step, step.params)
+                    output = invoke_for_step(ctx, step, effective_params)
                 else:
-                    output = tool.invoke(step.params)
+                    output = tool.invoke(effective_params)
             except ToolCallRejected as exc:
                 # HTTP 请求也有本地校验。该拒绝不代表发出请求。
                 return _Invocation(None, exc, attempt, probe_calls, tuple(attempts))
@@ -428,12 +430,18 @@ class ActionStage:
 
         for step in sorted(ctx.recipe.steps, key=lambda s: s.step_id):
             started = time.perf_counter()
+            # 注入回滚关联：rollback 若未显式给 cleanup_token，则复用本运行最近一次 inject 的凭证。
+            call_params = dict(step.params)
+            if step.tool == "probe.rollback" and not str(call_params.get("cleanup_token") or "").strip():
+                if ctx.pending_cleanup:
+                    call_params["cleanup_token"] = ctx.pending_cleanup[-1]["cleanup_token"]
             # 执行前准入：未注册 / 参数非法 / 需授权 → 硬性拒绝并记录，不执行
             try:
                 spec = self.registry.check_callable(
                     step.tool,
-                    step.params,
+                    call_params,
                     operation_authorized=self._is_operation_authorized(step.tool),
+                    authorized_tools=self.operation_authorized_tools,
                 )
                 tool = self.registry.get(step.tool)
             except ToolCallRejected as exc:
@@ -457,7 +465,7 @@ class ActionStage:
                 continue
 
             retries_before = ctx.budget.tool_retries
-            invocation = self._invoke_with_retries(tool, spec, step, ctx)
+            invocation = self._invoke_with_retries(tool, spec, step, ctx, call_params=call_params)
             output, failure, retry_count = (
                 invocation.output, invocation.failure, invocation.retry_count,
             )
@@ -566,6 +574,20 @@ class ActionStage:
 
             # 路径 C（成功）：保留证据引用（每步都产出可回查证据）
             assert isinstance(output, ToolOutput)
+            # 注入回滚关联：inject 成功保存 cleanup_token（供后续 rollback 复用）；
+            # rollback 成功则从待清理列表移除该凭证（已清理）。
+            if step.tool == "probe.inject" and isinstance(output.payload, dict):
+                token = str(output.payload.get("cleanup_token") or "")
+                if token:
+                    ctx.pending_cleanup.append(
+                        {"step_id": step.step_id, "cleanup_token": token}
+                    )
+            elif step.tool == "probe.rollback":
+                done_token = str(call_params.get("cleanup_token") or "")
+                ctx.pending_cleanup = [
+                    item for item in ctx.pending_cleanup
+                    if str(item.get("cleanup_token") or "") != done_token
+                ]
             evidence_ref = self._make_evidence(step, spec, output)
             evidence.append(evidence_ref)
             save(

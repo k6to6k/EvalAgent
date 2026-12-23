@@ -19,7 +19,7 @@ def test_default_entry_uses_single_formal_store_and_wiki_profile(tmp_path: Path)
         assert set(service._formal_router._executors) == {"judge", "retrieval"}
         retrieval = service._formal_router._executors["retrieval"]
         assert retrieval.target_id == "wiki_zh"
-        assert serve_agent.DEFAULT_CONFIG.name == "agent.wiki.yaml"
+        assert serve_agent.DEFAULT_CONFIG.name == "agent.yaml"
         app = create_management_app(service, web_dir=str(serve_agent.WEB), identity=lambda _r: ("reviewer_a", "operator"))
         assert app is not None
     finally:

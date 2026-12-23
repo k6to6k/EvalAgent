@@ -8,7 +8,7 @@
 
 | release 文件 | 作用 | 依赖的 A 根路径 |
 |---|---|---|
-| `release/control.py` | 运维控制器：`init/start/stop/health/backup/restore/repair-snapshot/init-accounts/doctor` | `formal_server.py`、`src/openkb_eval`、`data/wiki_e2e/agent.wiki.yaml`、`results/` |
+| `release/control.py` | 运维控制器：`init/start/stop/health/backup/restore/repair-snapshot/init-accounts/doctor` | `formal_server.py`、`src/openkb_eval`、`data/wiki_e2e/agent.yaml`、`results/` |
 | `release/wrappers/*.ps1` | 一键入口（UTF-8 BOM）；统一用 `-Root` 指定 A 仓库根，默认从脚本位置上两级推导 | 同上；`scripts/`、`pyproject.toml`、`requirements.txt`、`scripts/integration/install_b_assets.py` |
 | `release/acceptance.py` | **已退役**的旧 W5 验收驱动；明确拒绝（退出 2），不启动服务/不写证据 | — |
 | `release/verify_evidence.py` | **已退役**的旧发布 ZIP 证据核验器；明确拒绝（退出 2） | — |
@@ -16,7 +16,7 @@
 | `release/templates/*.md` | 本层说明：账号、备份恢复、数据/资产、运维 | — |
 | `release/MANIFEST.md` | 本层文件清单与支持/不支持边界 | — |
 
-A 根关键路径：`formal_server.py`（认证正式入口）、`serve_agent.py`（本地演示入口）、`scripts/start_agent.ps1`（A 主启动入口）、`scripts/start_services.ps1`（探针 8120 / 指标 8782 / 目录 8790 三服务）、`scripts/integration/install_b_assets.py`（17 项语料/模型资产安装与核验）、`config/agent.yaml`、`data/wiki_e2e/agent.wiki.yaml`、`config/retest.wiki.json`（存在时默认恢复复测配置）、`results/`、`.venv/`。
+A 根关键路径：`formal_server.py`（认证正式入口）、`serve_agent.py`（本地演示入口）、`scripts/start_agent.ps1`（A 主启动入口）、`scripts/start_services.ps1`（探针 8120 / 指标 8782 / 目录 8790 三服务）、`scripts/integration/install_b_assets.py`（17 项语料/模型资产安装与核验）、`config/agent.yaml`、`data/wiki_e2e/agent.yaml`、`config/retest.json`（存在时默认恢复复测配置）、`results/`、`.venv/`。
 
 ## 2. 安装（A pyproject + 资产）
 
@@ -41,7 +41,7 @@ A 根关键路径：`formal_server.py`（认证正式入口）、`serve_agent.py
 .\release\wrappers\init_runtime.ps1 -DryRun
 .\release\wrappers\init_runtime.ps1        # 默认 formal：空业务库、随机账号、校准目标；不 seed 任何提案/证据
 .\release\wrappers\start.ps1 -DryRun       # 只打印将启动的 A formal_server.py 命令，不启动进程
-.\release\wrappers\start.ps1               # 启动 A 根 formal_server.py --profile formal --config data/wiki_e2e/agent.wiki.yaml
+.\release\wrappers\start.ps1               # 启动 A 根 formal_server.py --profile formal --config data/wiki_e2e/agent.yaml
 .\release\wrappers\healthcheck.ps1
 .\release\wrappers\stop.ps1
 ```

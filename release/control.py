@@ -8,7 +8,7 @@ controller resolves every code path from one explicit A repository root:
 * ``formal_server.py`` / ``serve_agent.py`` at the repository root;
 * ``scripts/start_agent.ps1``, ``scripts/start_services.ps1`` and
   ``scripts/integration/install_b_assets.py`` for A's main entry points;
-* ``src/openkb_eval`` for the Python package, ``data/wiki_e2e/agent.wiki.yaml``
+* ``src/openkb_eval`` for the Python package, ``data/wiki_e2e/agent.yaml``
   (or ``config/agent.yaml``) for the agent profile and ``results/`` for the
   shared model/evaluation state;
 * an optional repository-root ``.venv`` (wrappers prefer it, otherwise
@@ -72,9 +72,9 @@ RUNTIME_SCHEMA = "evalagent-release-runtime/v2"
 RUNTIME_LAYOUT = "a-unified"
 BACKUP_SCHEMA = "evalagent-release-backup/v3"
 RESTORE_RECEIPT_SCHEMA = "evalagent-release-restore-receipt/v2"
-DEFAULT_AGENT_CONFIG_REL = Path("data") / "wiki_e2e" / "agent.wiki.yaml"
+DEFAULT_AGENT_CONFIG_REL = Path("data") / "wiki_e2e" / "agent.yaml"
 FALLBACK_AGENT_CONFIG_REL = Path("config") / "agent.yaml"
-DEFAULT_RETEST_CONFIG_REL = Path("config") / "retest.wiki.json"
+DEFAULT_RETEST_CONFIG_REL = Path("config") / "retest.json"
 DEFAULT_FORMAL_PORT = 8122  # formal_server.py default; init uses a free port unless asked
 
 
@@ -227,7 +227,7 @@ _LAYOUT_DESCRIPTIONS = {
     "start_services": "scripts/start_services.ps1（A 探针/指标/目录三服务入口）",
     "install_assets": "scripts/integration/install_b_assets.py（A 资产安装脚本）",
     "asset_manifest": "scripts/integration/b_assets_manifest.json（资产清单）",
-    "agent_config": "data/wiki_e2e/agent.wiki.yaml（默认 wiki profile）",
+    "agent_config": "data/wiki_e2e/agent.yaml（默认 wiki profile）",
     "fallback_config": "config/agent.yaml（通用 agent 配置）",
     "pyproject": "pyproject.toml（A 依赖声明）",
     "requirements": "requirements.txt（A 部署依赖）",
@@ -1855,9 +1855,9 @@ def _build_parser() -> argparse.ArgumentParser:
     p_init.add_argument("--acceptance-mode", choices=("formal", "isolated"), default="formal",
                         help="formal=空业务库（唯一支持）；isolated=旧 W5 夹具，明确拒绝且不 seed")
     p_init.add_argument("--agent-config", type=Path, default=None,
-                        help="A 仓库根内的 agent YAML（默认 data/wiki_e2e/agent.wiki.yaml）")
+                        help="A 仓库根内的 agent YAML（默认 data/wiki_e2e/agent.yaml）")
     p_init.add_argument("--retest-config", type=Path, default=None,
-                        help="显式恢复复测配置；默认自动使用 config/retest.wiki.json（若存在）")
+                        help="显式恢复复测配置；默认自动使用 config/retest.json（若存在）")
     p_init.add_argument("--no-retest-config", action="store_true",
                         help="不装配恢复复测（撤销后如实 NOT_CONFIGURED）")
     p_init.add_argument("--judge-consumer-url", default=None,
