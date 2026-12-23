@@ -16,6 +16,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import pytest
+
 from openkb_eval.agent_core.models import ProposalStatus
 from openkb_eval.evolve.management.service import ManagementService
 from openkb_eval.evolve.report_store_retest import ReportStoreRetestProvider
@@ -85,7 +87,8 @@ a = p.parse_args()
 now = datetime.now(timezone.utc).isoformat()
 batch_id = uuid.uuid4().hex
 run_id = "RUN-20261223-0001"  # intentionally same local RUN id in both cycles
-val = float(os.environ.get("N2_LAB_VALUE", "0.95"))
+DEFAULT_VAL = 0.96
+val = DEFAULT_VAL
 payload = {
   "batch_id": batch_id,
   "scope": {"task_id": "openkb-eval", "adapter_id": "httpjson", "tested_system": "s4_candidates", "track": "PRIVATE"},
@@ -113,12 +116,12 @@ out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
 '''
 
 
-def _provider(tmp_path: Path) -> ReportStoreRetestProvider:
+def _provider(tmp_path: Path, lab_value: str = "0.96") -> ReportStoreRetestProvider:
     baseline = tmp_path / "baseline.db"
     _write_store(baseline, BASELINE_RUN, BASELINE_BATCH, _baseline_payload())
     runner = tmp_path / "runner_root" / "scripts" / "metrics_run_adapter.py"
     runner.parent.mkdir(parents=True)
-    runner.write_text(FAKE_RUNNER, encoding="utf-8")
+    runner.write_text(FAKE_RUNNER.replace("DEFAULT_VAL = 0.96", f"DEFAULT_VAL = {lab_value}"), encoding="utf-8")
     return ReportStoreRetestProvider(
         baseline_store=baseline, baseline_task_id=BASELINE_RUN, baseline_batch_id=BASELINE_BATCH,
         baseline_system_version=BASELINE_SYSTEM_VERSION,
@@ -132,13 +135,20 @@ def _provider(tmp_path: Path) -> ReportStoreRetestProvider:
     )
 
 
-def test_two_gain_cycles_same_local_run_auto_sync_and_bind_distinct_management_runs(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("lab_value", "expected_status", "expected_verdict"),
+    [("0.96", "CONFIRMED", "gain_confirmed"), ("0.805", "EXPIRED", "falsified")],
+)
+def test_two_gain_cycles_same_local_run_auto_sync_and_bind_distinct_management_runs(
+    tmp_path: Path, lab_value: str,
+    expected_status: str, expected_verdict: str,
+) -> None:
     conn, store, _ = _formal(tmp_path)
     conn.row_factory = sqlite3.Row
     svc = ManagementService(str(tmp_path / "formal.sqlite"))
     try:
         ref, _ = _seed_applied(conn, store, tmp_path)
-        provider = _provider(tmp_path)
+        provider = _provider(tmp_path, lab_value=lab_value)
         coordinator = RollbackRetestCoordinator(
             store, provider, gain_policy=_gain_policy(), gain_period=timedelta(seconds=0.7),
             gain_actor_id="scheduler", auto_sync_reports=True,
@@ -150,8 +160,8 @@ def test_two_gain_cycles_same_local_run_auto_sync_and_bind_distinct_management_r
         assert second["state"] == "PENDING" and len(second["observations"]) == 2
         time.sleep(0.85)
         final = coordinator.advance_gain_observation(ref)
-        assert final["state"] == "ARCHIVED" and final["status"] == "CONFIRMED"
-        assert store.get(ref).status is ProposalStatus.CONFIRMED
+        assert final["state"] == "ARCHIVED" and final["status"] == expected_status
+        assert store.get(ref).status is ProposalStatus(expected_status)
         assert len(coordinator.report_syncs) == 2
 
         runs = conn.execute(
@@ -198,7 +208,7 @@ def test_two_gain_cycles_same_local_run_auto_sync_and_bind_distinct_management_r
         assert [item["cycle_id"] for item in bound] == ["observation-1", "observation-2"]
         # Confirm archive row exists; replay does not duplicate provider calls/runs.
         archive = conn.execute("SELECT verdict FROM evolution_archive").fetchall()
-        assert [str(a[0]) for a in archive] == ["gain_confirmed"]
+        assert [str(a[0]) for a in archive] == [expected_verdict]
         replay = coordinator.advance_gain_observation(ref)
         assert replay["state"] == "ARCHIVED"
         assert conn.execute("SELECT COUNT(*) FROM run").fetchone()[0] == 2

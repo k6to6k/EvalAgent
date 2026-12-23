@@ -5,9 +5,12 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
+
 from openkb_eval.agent_core.agent_settings import load_agent_settings
 from openkb_eval.evolve.injection_drill import (
-    build_injection_state, verify_cleanup_evidence, verify_drill_payload,
+    build_drill_plan, build_injection_state, execute_injection_drill,
+    verify_cleanup_evidence, verify_drill_payload,
 )
 from openkb_eval.evolve.target_capability import _temporary_inject_object, build_target_capability_catalog
 from openkb_eval.evolve.tools.probe_protocol import build_probe_request
@@ -133,3 +136,107 @@ def test_injected_capability_default_closed_and_all_gates_can_open_without_leaki
     )
     inject = next(o for o in catalog["objects"] if o["object_id"] == "temporary_inject")
     assert inject["capabilities"]["writable"] is False
+
+
+def _open_drill_config(tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir(exist_ok=True)
+    cfg = json.loads((ROOT / "config" / "injection_drill.json").read_text(encoding="utf-8"))
+    cfg["window"].update({"confirmed": True, "confirmed_by": "unit-test-only"})
+    cfg["paired_cleanup_authorized"] = True
+    cfg["actual_write_authorized"] = True
+    (tmp_path / "config" / "injection_drill.json").write_text(json.dumps(cfg), encoding="utf-8")
+
+
+def test_drill_plan_dry_run_and_blocked_execute_never_touch_network(tmp_path: Path) -> None:
+    base = _settings()
+    settings = replace(base, action=replace(base.action, inject_enabled=True))
+    plan = build_drill_plan(settings, env={}, root=ROOT)
+    assert plan["dry_run"] is True and plan["ready_for_execution"] is False
+    assert "window_not_final_confirmed" in plan["blockers"]
+    assert plan["authorization"]["eval_side_in_principle"] is True
+    assert plan["authorization"]["paired_cleanup_required"] is True
+    assert plan["authorization"]["d22_both_tokens_required"] is True
+    assert "hnu_grad.corpus 版本切换" in plan["authorization"]["explicitly_not_authorized"]
+    assert plan["tokens_required_env"] == ["OPENKB_EVALAGENT_PROBE_TOKEN", "OPENKB_EVAL_INJECT_AUTH_TOKEN"]
+    dumped = json.dumps(plan, ensure_ascii=False)
+    assert "service-secret" not in dumped and "inject-secret" not in dumped
+
+    called = []
+
+    def handler(request):  # pragma: no cover - must not be called while blocked
+        called.append(str(request.url))
+        raise AssertionError("blocked execute must not open a request")
+
+    blocked = execute_injection_drill(
+        settings, env={"OPENKB_EVALAGENT_PROBE_TOKEN": "service-secret-xyz",
+                       "OPENKB_EVAL_INJECT_AUTH_TOKEN": "inject-secret-xyz"},
+        root=ROOT, transport=httpx.MockTransport(handler),
+    )
+    assert blocked["blocked"] is True and blocked["ok"] is False
+    assert called == []
+    assert "service-secret-xyz" not in json.dumps(blocked) and "inject-secret-xyz" not in json.dumps(blocked)
+    assert "window_not_final_confirmed" in blocked["blockers"]
+
+
+def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_restore(tmp_path: Path) -> None:
+    _open_drill_config(tmp_path)
+    base = _settings()
+    settings = replace(base, action=replace(base.action, inject_enabled=True))
+    env = {"OPENKB_EVALAGENT_PROBE_TOKEN": "svc-secret-xyz", "OPENKB_EVAL_INJECT_AUTH_TOKEN": "inj-secret-xyz"}
+    seen: list[tuple[str, str, dict | None]] = []
+    injected: dict[str, str] = {}
+    audit_count = {"n": 0}
+    rollback_count = {"n": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        body = json.loads(request.content) if request.content else None
+        seen.append((request.method, path, body))
+        assert request.headers.get("Authorization") == "Bearer svc-secret-xyz"
+        env200 = {"ok": True, "probe_version": "1.0.0"}
+        if path.endswith("/audit"):
+            audit_count["n"] += 1
+            return httpx.Response(200, json={**env200, "data": {
+                "latency_ms": 1,
+                "corpus_stats": {"version_hash": "ec7d57363c7795cb", "n_docs": 1618, "n_chunks": 7203},
+            }})
+        if path.endswith("/inject"):
+            assert request.headers.get("X-Inject-Env") == "test"
+            assert body is not None and body["auth_token"] == "inj-secret-xyz" and body["label"]
+            doc_id = body["docs"][0]["doc_id"]
+            injected["doc_id"] = doc_id
+            return httpx.Response(200, json={**env200, "data": {
+                "accepted_ids": [doc_id], "rejected": [], "cleanup_token": "cleanup-secret-xyz",
+            }})
+        if path.endswith("/retrieve"):
+            return httpx.Response(200, json={**env200, "data": {
+                "latency_ms": 1, "scored": True,
+                "chunks": [{"doc_id": injected["doc_id"], "text": "marker", "score": 0.99}],
+            }})
+        if path.endswith("/rollback"):
+            rollback_count["n"] += 1
+            assert body == {"cleanup_token": "cleanup-secret-xyz"}
+            return httpx.Response(200, json={**env200, "data": {
+                "cleaned_ids": [injected["doc_id"]], "residual": 0,
+                "already_rolled_back": rollback_count["n"] > 1,
+            }})
+        raise AssertionError(f"unexpected path {path}")
+
+    result = execute_injection_drill(
+        settings, env=env, root=tmp_path, base_url="http://probe.test",
+        transport=httpx.MockTransport(handler),
+    )
+    assert result["ok"] is True and result.get("blocked") is not True
+    assert result["cleanup_verified"] is True and result["behavior"]["verified"] is True
+    assert result["accepted_ids"] == result["cleaned_ids"] == [injected["doc_id"]]
+    assert result["residual"] == 0 and result["repeat_cleanup"]["already_rolled_back"] is True
+    assert result["audit_before"] == result["audit_after"] == {
+        "version_hash": "ec7d57363c7795cb", "n_docs": 1618, "n_chunks": 7203,
+    }
+    assert audit_count["n"] == 2 and rollback_count["n"] == 2
+    assert [item[1].split("/")[-1] for item in seen] == ["audit", "inject", "retrieve", "rollback", "audit", "rollback"]
+    assert all(item[0] == "POST" for item in seen)
+    dumped = json.dumps(result, ensure_ascii=False)
+    for secret in ("svc-secret-xyz", "inj-secret-xyz", "cleanup-secret-xyz"):
+        assert secret not in dumped
+    assert result["authorization"]["eval_side_in_principle"] is True

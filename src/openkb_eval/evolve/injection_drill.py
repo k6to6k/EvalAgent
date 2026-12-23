@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Mapping
 import json
 import os
+import uuid
 
 DRILL_SCHEMA = "openkb.injection-drill.v1"
 STATE_SCHEMA = "openkb.injection-drill-state.v1"
@@ -110,13 +111,30 @@ def build_injection_state(
         gates["window_confirmed"] and credentials and paired_authorized
         and gates["scope"] == DEFAULT_SCOPE
     )
+    execution_blockers: list[str] = []
+    if gates["scope"] != DEFAULT_SCOPE:
+        execution_blockers.append("scope_not_isolated")
+    if not window_confirmed:
+        execution_blockers.append("window_not_final_confirmed")
+    if not server_token_present:
+        execution_blockers.append("server_bearer_token_not_configured")
+    if not inject_token_present:
+        execution_blockers.append("inject_auth_token_not_configured")
+    if not action_enabled:
+        execution_blockers.append("action.inject_enabled_false")
+    if not paired:
+        execution_blockers.append("paired_cleanup_authorized_false")
+    if not actual_write:
+        execution_blockers.append("actual_write_authorized_false")
     return {
         "schema": STATE_SCHEMA,
         "config_file": str(config_file),
         "config_loaded": not bool(cfg.get("_error")),
         "config_error": cfg.get("_error"),
         "authority": cfg.get("authority"),
+        "authorization": dict(cfg.get("authorization") or {}),
         "gates": gates,
+        "execution_blockers": execution_blockers,
         "drill_evidence": {
             "path": str(evidence_path),
             "exists": drill is not None,
@@ -264,8 +282,225 @@ def verify_drill_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _audit_snapshot(client: Any, timeout_ms: int) -> dict[str, Any]:
+    """Read only corpus_stats via /probe/v1/audit; never stores changelog text."""
+    observation = client.call("probe.audit", {"scopes": ["corpus_stats"]}, timeout_ms=timeout_ms)
+    data = observation.data() if hasattr(observation, "data") else {}
+    stats = data.get("corpus_stats") if isinstance(data, Mapping) else {}
+    if not isinstance(stats, Mapping):
+        return {}
+    return {
+        key: stats.get(key)
+        for key in ("version_hash", "corpus_version", "corpus_sha256", "n_docs", "n_chunks")
+        if key in stats
+    }
+
+
+def build_drill_plan(
+    settings: Any, *, env: Mapping[str, str] | None = None,
+    root: str | Path | None = None, config_path: str | Path | None = None,
+    base_url: str | None = None,
+) -> dict[str, Any]:
+    """Dry-run plan: reads config/env presence only; **never opens a network socket**."""
+    environment = os.environ if env is None else env
+    state = build_injection_state(settings, env=environment, root=root, config_path=config_path)
+    gates = state["gates"]
+    resolved_base = str(
+        base_url
+        or environment.get("OPENKB_EVALAGENT_PROBE_BASE_URL")
+        or getattr(getattr(settings, "services", None), "probe", None).base_url
+        or "http://127.0.0.1:8110"
+    )
+    return {
+        "schema": "openkb.injection-drill-plan.v1",
+        "dry_run": True,
+        "at": datetime.now(timezone.utc).isoformat(),
+        "scope": gates["scope"],
+        "base_url": resolved_base,
+        "endpoints": dict(ROUTES),
+        "environment_header": dict(gates["environment_header"]),
+        "window": {
+            "start": gates["window_start"], "end": gates["window_end"],
+            "timezone": gates["window_timezone"], "confirmed": gates["window_confirmed"],
+        },
+        "ready_for_execution": gates["ready_for_execution"],
+        "blockers": list(state["execution_blockers"]),
+        "gates": gates,
+        "authority": state["authority"],
+        "authorization": state["authorization"],
+        "tokens_required_env": [gates["server_bearer_env"], gates["inject_token_env"]],
+        "eval_requirements": {
+            "d22_both_tokens": "服务 Bearer（所有 /probe/v1/*）+ 注入专用 auth_token（仅 inject）+ X-Inject-Env: test",
+            "paired_cleanup": "同一 cleanup_token 回滚；accepted_ids==cleaned_ids；residual=0；audit.corpus_stats 恢复；重复清理幂等",
+            "behavior_check": "inject 后用 /probe/v1/retrieve 验证唯一 doc_id 进入结果；只证明隔离测试文档行为，不证明长期能力/收益",
+            "explicitly_out_of_scope": "hnu_grad.corpus 版本切换、正式语料/检索配置/重排策略变更",
+        },
+        "steps": list(CLEANUP_STEPS),
+        "cleanup": state["paired_cleanup"],
+        "forbidden": list(FORBIDDEN),
+        "note": "dry-run 只读配置/环境变量存在性，不连接网络、不输出 token；execute_injection_drill 仅在 ready_for_execution=true 时才会发起真实请求。",
+    }
+
+
+def _safe_error(exc: BaseException) -> str:
+    code = getattr(exc, "error_code", None)
+    return f"{type(exc).__name__}" + (f": {code}" if code else "")
+
+
+def execute_injection_drill(
+    settings: Any, *, env: Mapping[str, str] | None = None,
+    root: str | Path | None = None, config_path: str | Path | None = None,
+    base_url: str | None = None, transport: Any = None,
+    timeout_ms: int = 30000, now: datetime | None = None,
+    label_prefix: str = "b-side-injection-drill",
+    doc_text: str | None = None,
+) -> dict[str, Any]:
+    """Run one guarded inject → retrieve-behavior check → rollback → audit drill.
+
+    Default-closed: when any gate is open/credential missing this returns a
+    blocked plan result **without creating a client or opening a socket**.
+    The inject token and cleanup token only live in memory; returned evidence
+    contains IDs/aggregates only.  This never performs a formal corpus/config
+    change and never yields a long-term capability or gain conclusion.
+    """
+    environment = os.environ if env is None else env
+    state = build_injection_state(settings, env=environment, root=root, config_path=config_path)
+    gates = state["gates"]
+    if not gates["ready_for_execution"]:
+        return {
+            "schema": DRILL_SCHEMA, "ok": False, "blocked": True,
+            "at": (now or datetime.now(timezone.utc)).isoformat(),
+            "scope": gates["scope"], "gates": gates,
+            "blockers": list(state["execution_blockers"]),
+            "execution_blockers": list(state["execution_blockers"]),
+            "authorization": state["authorization"],
+            "note": "门禁未全部打开：未创建网络客户端、未发起任何 inject/rollback。",
+        }
+    server_token = str(environment.get(gates["server_bearer_env"], "") or "").strip()
+    inject_token = str(environment.get(gates["inject_token_env"], "") or "").strip()
+    if not server_token or not inject_token:
+        return {
+            "schema": DRILL_SCHEMA, "ok": False, "blocked": True,
+            "at": (now or datetime.now(timezone.utc)).isoformat(),
+            "scope": gates["scope"], "gates": gates,
+            "blockers": ["credentials_missing_at_execute"],
+            "note": "凭证在读取时缺失：未创建网络客户端。",
+        }
+    resolved_base = str(
+        base_url
+        or environment.get("OPENKB_EVALAGENT_PROBE_BASE_URL")
+        or getattr(getattr(settings, "services", None), "probe", None).base_url
+        or "http://127.0.0.1:8110"
+    )
+    started = now or datetime.now(timezone.utc)
+    nonce = uuid.uuid4().hex
+    doc_id = f"{label_prefix}-doc-{nonce[:20]}"
+    label = f"{label_prefix}-{started.strftime('%Y%m%dT%H%M%SZ')}-{nonce[:8]}"
+    text = doc_text or f"isolated injection drill {nonce[:12]} marker"
+    docs = [{"doc_id": doc_id, "text": text}]
+    from openkb_eval.evolve.tools.probe_http import HttpxReadOnlyProbeTransport
+
+    client = HttpxReadOnlyProbeTransport(
+        resolved_base, server_token, is_mock=False, transport=transport,
+        inject_token=inject_token, audit_timeout_ms=timeout_ms,
+        inject_timeout_ms=timeout_ms, rollback_timeout_ms=timeout_ms,
+        retrieve_timeout_ms=timeout_ms,
+    )
+    evidence: dict[str, Any] = {
+        "schema": DRILL_SCHEMA, "at": started.isoformat(), "scope": gates["scope"],
+        "label": label, "doc_id": doc_id,
+        "accepted_ids": [], "cleaned_ids": [], "rejected": [],
+        "residual": None, "audit_before": {}, "audit_after": {},
+        "repeat_cleanup": {}, "behavior": {}, "checks": {}, "reasons": [],
+        "ok": False, "stage": "init",
+        "authorization": {
+            "eval_side_in_principle": bool(state["authorization"].get("eval_side_in_principle")),
+            "scope": gates["scope"], "out_of_scope": list(state["authorization"].get("explicitly_not_authorized") or []),
+        },
+        "note": "隔离测试文档注入演练：不修改正式语料/检索配置；不用于长期能力/收益结论；返回不含任何 token。",
+    }
+    cleanup_token: str | None = None
+    try:
+        evidence["stage"] = "audit_before"
+        evidence["audit_before"] = _audit_snapshot(client, timeout_ms)
+        evidence["stage"] = "inject"
+        inject_obs = client.call(
+            "probe.inject", {"docs": docs, "label": label, "auth_token": inject_token}, timeout_ms=timeout_ms,
+        )
+        inject_data = inject_obs.data()
+        cleanup_token = str(
+            inject_data.get("cleanup_token") or inject_data.get("rollback_token") or inject_data.get("token") or ""
+        ).strip()
+        evidence["accepted_ids"] = [str(x) for x in (inject_data.get("accepted_ids") or [])]
+        evidence["rejected"] = list(inject_data.get("rejected") or [])
+        if not cleanup_token:
+            raise RuntimeError("inject response missing cleanup_token")
+        evidence["stage"] = "behavior_check"
+        behavior = {"attempted": True, "verified": False, "query": text, "top_doc_ids": [], "doc_id": doc_id}
+        try:
+            retrieve = client.call("probe.retrieve", {"query": text, "k": 5, "timeout_ms": timeout_ms}, timeout_ms=timeout_ms)
+            chunks = retrieve.data().get("chunks") or []
+            top = [str(c.get("doc_id")) for c in chunks if isinstance(c, Mapping) and c.get("doc_id")]
+            behavior.update({"top_doc_ids": top, "verified": doc_id in top})
+        except Exception as exc:  # noqa: BLE001 - behavior check failure still triggers cleanup
+            behavior["error"] = _safe_error(exc)
+        evidence["behavior"] = behavior
+        evidence["stage"] = "rollback"
+        rollback = client.call("probe.rollback", {"cleanup_token": cleanup_token}, timeout_ms=timeout_ms)
+        rb = rollback.data()
+        evidence["cleaned_ids"] = [str(x) for x in (rb.get("cleaned_ids") or [])]
+        evidence["residual"] = rb.get("residual")
+        evidence["already_rolled_back_first"] = bool(rb.get("already_rolled_back"))
+        evidence["stage"] = "audit_after"
+        evidence["audit_after"] = _audit_snapshot(client, timeout_ms)
+        evidence["stage"] = "repeat_cleanup"
+        repeat = client.call("probe.rollback", {"cleanup_token": cleanup_token}, timeout_ms=timeout_ms)
+        repeat_data = repeat.data()
+        evidence["repeat_cleanup"] = {
+            "residual": repeat_data.get("residual"),
+            "already_rolled_back": bool(repeat_data.get("already_rolled_back")),
+        }
+        verification = verify_cleanup_evidence(
+            accepted_ids=evidence["accepted_ids"], cleaned_ids=evidence["cleaned_ids"],
+            residual=evidence["residual"], audit_before=evidence["audit_before"],
+            audit_after=evidence["audit_after"], repeat_cleanup=evidence["repeat_cleanup"],
+        )
+        evidence["checks"] = verification["checks"]
+        evidence["reasons"] = list(verification["reasons"])
+        if not behavior["verified"]:
+            evidence["reasons"].append("行为验证未确认注入 doc_id 进入 /probe/v1/retrieve 前 5 条")
+        evidence["ok"] = bool(verification["ok"] and behavior["verified"] and not evidence["rejected"])
+        evidence["stage"] = "completed" if evidence["ok"] else "cleanup_unverified_or_behavior_missing"
+        evidence["cleanup_verified"] = bool(verification["ok"])
+    except Exception as exc:  # noqa: BLE001 - never leak tokens; cleanup attempt below
+        evidence["stage"] = f"error:{evidence['stage']}"
+        evidence["error"] = _safe_error(exc)
+        evidence["ok"] = False
+        if cleanup_token:
+            # Best-effort paired cleanup; keep failures in evidence, never claim success.
+            try:
+                rollback = client.call(
+                    "probe.rollback", {"cleanup_token": cleanup_token}, timeout_ms=timeout_ms,
+                )
+                rb = rollback.data()
+                evidence["cleaned_ids"] = [str(x) for x in (rb.get("cleaned_ids") or [])]
+                evidence["residual"] = rb.get("residual")
+                evidence["cleanup_attempted_after_error"] = True
+                evidence["cleanup_verified"] = bool(
+                    isinstance(evidence["residual"], int) and evidence["residual"] == 0
+                    and sorted(evidence["accepted_ids"]) == sorted(evidence["cleaned_ids"])
+                )
+            except Exception as cleanup_exc:  # noqa: BLE001
+                evidence["cleanup_attempted_after_error"] = True
+                evidence["cleanup_verified"] = False
+                evidence["cleanup_error"] = _safe_error(cleanup_exc)
+    finally:
+        client.close()
+    return evidence
+
+
 __all__ = [
     "CLEANUP_STEPS", "DEFAULT_HEADER", "DEFAULT_SCOPE", "DRILL_SCHEMA",
-    "FORBIDDEN", "ROUTES", "build_injection_state", "verify_cleanup_evidence",
-    "verify_drill_payload",
+    "FORBIDDEN", "ROUTES", "build_drill_plan", "build_injection_state",
+    "execute_injection_drill", "verify_cleanup_evidence", "verify_drill_payload",
 ]

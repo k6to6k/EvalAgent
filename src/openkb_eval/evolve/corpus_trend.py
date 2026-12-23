@@ -1703,6 +1703,7 @@ def build_trend_report(
         "local_allowed_metric_ids": sorted(COMPARISON_SERIES_ALLOWED_METRICS),
         "out_of_scope_declared_metric_ids": sorted(out_of_scope_declared),
         "declared_metrics_on_scopes": declared_metrics,
+        "declared_metrics_on_scopes_note": "带 comparison_series 声明的 scope 清单；其他指标 scope 可复用同一三项声明，但不因此获得跨语料授权",
         "invalid_declarations": declared_invalid,
         "controlled_metrics": controlled_metrics,
         "strict_metrics": strict_metrics,

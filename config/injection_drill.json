@@ -1,6 +1,21 @@
 {
   "schema": "openkb.injection-drill.v1",
-  "authority": "评测侧 2026-12-23 回复：开放 FastGPT __eval_inject__ 隔离集合注入/回滚；未开放正式语料/检索配置变更",
+  "authority": "评测侧 2026-12-23 回复 L7/L17/L15/L99-L107：原则授权 FastGPT __eval_inject__ 隔离集合注入/回滚并给成对清理/D-22；明确不选择 hnu_grad.corpus 版本切换/不改正式语料与检索策略",
+  "authorization": {
+    "source": "01_评测侧对接_回复_20261223.md（17:10 回复稿；L3/L7/L9/L15/L17/L96-L107）",
+    "eval_side_in_principle": true,
+    "scope": "__eval_inject__",
+    "operation": "测试文档 inject + 同一 cleanup_token rollback（成对）",
+    "paired_cleanup_required": true,
+    "d22_both_tokens_required": true,
+    "explicitly_not_authorized": ["hnu_grad.corpus 版本切换", "正式语料变更", "检索配置/重排策略变更", "长期能力/收益结论"],
+    "pending": [
+      "最终负责人姓名与最终窗口（回复稿 L3/L9 待填；建议 2026-12-24 14:00-17:00 +08 可协商）",
+      "注入演练另开独立时段（L96）",
+      "凭证轮换与安全通道发放（L97）",
+      "B 负责人/用户对真实写入的明确执行批准"
+    ]
+  },
   "scope": "__eval_inject__",
   "environment_header": {"name": "X-Inject-Env", "value": "test"},
   "server_bearer_env": "OPENKB_EVALAGENT_PROBE_TOKEN",
@@ -15,5 +30,5 @@
   "paired_cleanup_authorized": false,
   "actual_write_authorized": false,
   "drill_evidence": "results/injection_drill/latest.json",
-  "note": "仅建议窗口与协议已明确；负责人/最终窗口/凭证轮换/用户实际写入授权尚未确认，故默认关闭。凭证只从环境变量读取，不写配置/文档/日志。注入清理不替代正式知识库变更或收益。"
+  "note": "评测侧已原则授权 __eval_inject__ 隔离注入/回滚并给成对清理/D-22、建议窗口与凭证轮换流程；最终负责人/窗口、注入独立时段、凭证发放、用户执行批准未落地，故 B 本地门禁默认关闭。凭证只从环境变量读取，不写配置/文档/日志。注入清理不替代正式知识库变更或收益。"
 }

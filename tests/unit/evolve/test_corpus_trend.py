@@ -120,6 +120,33 @@ def test_ndcg_only_declaration_never_authorizes_cross_corpus_comparison() -> Non
     assert a.comparison_series_authorized is False
 
 
+def test_eval_reply_declaration_draft_is_exact_contract_and_all_three_are_effective() -> None:
+    # Exactly the JSON draft in the evaluation-side 2026-12-23 reply L133-L147.
+    draft = {
+        "series_id": "fastgpt-local-growth-202610",
+        "policy": "controlled_corpus_drift",
+        "version": 1,
+        "corpus_axis": "snapshot_version",
+        "metric_ids": ["recall_in_domain", "recall_cross_domain", "recall_multi_hop"],
+    }
+    built = ct.build_declaration()
+    assert {k: v for k, v in built.items() if k != "metric_ids"} == {
+        k: v for k, v in draft.items() if k != "metric_ids"
+    }
+    # Parser canonicalises metric_ids to sorted order; set equality is the contract.
+    assert set(built["metric_ids"]) == set(draft["metric_ids"])
+    parsed, issue = parse_comparison_series(draft)
+    assert issue is None and parsed is not None
+    assert parsed.effective_metric_ids == ("recall_cross_domain", "recall_in_domain", "recall_multi_hop")
+    assert parsed.out_of_scope_metric_ids == ()
+    for metric in draft["metric_ids"]:
+        first = _point(metric=metric, corpus="a", series=draft)
+        second = _point(metric=metric, corpus="b", series=draft)
+        assert first.comparison_series_authorized is True
+        assert first.comparison_key_kind == "controlled_corpus_drift"
+        assert first.comparison_key == second.comparison_key
+
+
 # ------------------------------------------------------- comparison_key rules
 def test_controlled_series_allows_real_corpus_versions_to_differ() -> None:
     a, b = _point(corpus="22a2ed1f4b586d0b"), _point(corpus="c6390efdbf7851de")

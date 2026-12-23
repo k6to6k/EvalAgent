@@ -57,11 +57,11 @@ def _report_store(path: Path, payload: dict) -> None:
     conn.close()
 
 
-def _request() -> VerificationRequest:
+def _request(cycle_id: str = "observation-1") -> VerificationRequest:
     now = datetime.now(timezone.utc)
     return VerificationRequest(
-        binding=RetestBinding(proposal_ref="proposal:auto-sync", cycle_id="observation-1", request_id="retest:auto-sync"),
-        cycle=VerificationCycle(cycle_id="observation-1", starts_at=now.replace(year=2026, month=12, day=23),
+        binding=RetestBinding(proposal_ref="proposal:auto-sync", cycle_id=cycle_id, request_id="retest:auto-sync"),
+        cycle=VerificationCycle(cycle_id=cycle_id, starts_at=now.replace(year=2026, month=12, day=23),
                                 ends_at=now.replace(year=2027, month=1, day=23)),
         requested_at=now.replace(year=2026, month=12, day=23),
         scope={"target_id": "fastgpt", "adapter_id": "fg_whitebox", "track": "PUBLIC",
@@ -172,5 +172,17 @@ def test_auto_sync_fails_closed_when_request_report_store_missing(tmp_path: Path
         with pytest.raises(ProposalLifecycleError, match="自动同步找不到本请求的独立报告库"):
             coord._lookup(_request())
         assert svc.connection.execute("SELECT COUNT(*) FROM run").fetchone()[0] == 0
+    finally:
+        svc.close()
+
+
+def test_auto_sync_registers_rollback_recovery_purpose(tmp_path: Path) -> None:
+    svc, coord, _out = _management(tmp_path, _payload(status="completed", value=0.8))
+    try:
+        assert coord._lookup(_request("rollback:proposal-event:e8d14c1e")) is not None
+        row = svc.connection.execute("SELECT * FROM management_run_origin").fetchone()
+        assert row is not None and row["purpose"] == "rollback_recovery"
+        assert row["cycle_id"] == "rollback:proposal-event:e8d14c1e"
+        assert row["request_id"] == "retest:auto-sync"
     finally:
         svc.close()

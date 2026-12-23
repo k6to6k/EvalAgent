@@ -1809,6 +1809,8 @@ def _temporary_inject_object(
             "schema": drill_state.get("schema"),
             "config_file": drill_state.get("config_file"),
             "authority": drill_state.get("authority"),
+            "authorization": drill_state.get("authorization"),
+            "execution_blockers": list(drill_state.get("execution_blockers") or []),
             "config_loaded": drill_state.get("config_loaded"),
             "config_error": drill_state.get("config_error"),
             "forbidden": list(drill_state.get("forbidden") or []),

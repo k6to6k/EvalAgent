@@ -1,11 +1,14 @@
 """N1 formal fresh-measurement service contract (without network/runner)."""
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
-from openkb_eval.evolve.fresh_measurement import FreshMeasurementService
+from openkb_eval.evolve.fresh_measurement import (
+    FreshMeasurementService, build_eval_handoff,
+)
 from openkb_eval.evolve.management.common import ApiError, RequestMeta
 from openkb_eval.evolve.report_store_retest import build_fresh_measurement_provider
 
@@ -87,3 +90,47 @@ def test_viewer_cannot_start_measurement_and_unwired_service_fails_closed(servic
     with pytest.raises(ApiError) as exc2:
         service.lookup("does-not-exist")
     assert exc2.value.code == 2001
+
+
+def test_eval_handoff_exposes_required_fields_and_flag_missing_artifact(tmp_path: Path) -> None:
+    out_dir = tmp_path / "req"
+    runs = out_dir / "runs"
+    runs.mkdir(parents=True)
+    (runs / "RUN-X.json").write_text(json.dumps({
+        "run_id": "RUN-X", "formal": True, "trigger_level": "T2",
+        "versions": {"embed_model": "bge-base-zh-v1.5", "dim": 768, "probe_version": "1.0.0"},
+        "dataset": {"sha256": "a" * 64, "n": 751},
+        "corpus": {"n_docs": 1618, "n_chunks": 7203},
+        "kb": {"name": "fg_whitebox"},
+    }), encoding="utf-8")
+    (runs / "RUN-X.cases.jsonl").write_text('{"qid":"q1"}\n{"qid":"q2"}\n', encoding="utf-8")
+    kwargs = dict(
+        out_dir=out_dir, run_id="RUN-X", task_id="MEASURE-X", batch_id="batch-X",
+        metric_ids=["recall_in_domain"], metric_versions={"recall_in_domain": "m-v1"},
+        target_id="fastgpt", adapter_id="fg_whitebox", track="PUBLIC", dataset_id="QA-D1",
+        dataset_version="ed723a175597a21a", qa_sha256="a" * 64, merged_qa_rows=751, k=5,
+        system_version_sentinel="unverified:fastgpt-effective-version-unavailable",
+        source_task_id="RUN-20261220-0002", source_batch_id="e5bc16dffc724ff7930a2324bbb1a8c6",
+    )
+    handoff = build_eval_handoff(**kwargs)
+    assert handoff["schema"] == "openkb.eval-new-measurement-handoff.v1"
+    assert handoff["required_fields_complete"] is True and handoff["missing"] == []
+    required = handoff["required_fields"]
+    assert required["formal"] is True and required["trigger_level"] == "T2"
+    assert required["metric_ids"] == ["recall_in_domain"]
+    assert required["per_case_results"]["rows"] == 2
+    assert len(required["per_case_results"]["sha256"]) == 64
+    assert required["per_case_results"]["content_included"] is False
+    assert required["version_fingerprints"]["probe_version"] == "1.0.0"
+    assert required["version_fingerprints"]["corpus"] == {"kb": "fg_whitebox", "n_docs": 1618, "n_chunks": 7203}
+    assert required["version_fingerprints"]["metric_versions"] == {"recall_in_domain": "m-v1"}
+    assert required["version_fingerprints"]["system_version"]["bound"] is False
+    assert handoff["baseline"]["measurement_only"] is True and handoff["baseline"]["gain_confirmation_eligible"] is False
+    assert "同窗口" in handoff["baseline"]["same_window_baseline_advice"]
+
+    # Missing real RUN evidence must not be silently filled with placeholders.
+    (runs / "RUN-X.cases.jsonl").unlink()
+    (runs / "RUN-X.json").unlink()
+    missing = build_eval_handoff(**kwargs)
+    assert missing["required_fields_complete"] is False
+    assert {"formal", "trigger_level(T2)", "per_case_results", "version_fingerprints.versions"} <= set(missing["missing"])

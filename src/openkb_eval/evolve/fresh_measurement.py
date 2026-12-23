@@ -39,6 +39,12 @@ from openkb_eval.evolve.verification_metric import RetestBinding, VerificationCy
 
 _KEY_RE = re.compile(r"^[A-Za-z0-9_.:-]{1,120}$")
 _MAX_CYCLE_DAYS = 30
+HANDOFF_SCHEMA = "openkb.eval-new-measurement-handoff.v1"
+SAME_WINDOW_BASELINE_ADVICE = (
+    "评测侧 2026-12-23 回复 L55：若窗口内还要做注入/其他写入，建议窗口开始时用同一配置"
+    "再取一份基线作为同窗口对照；RUN-20261220-0002 为历史前测基线。"
+    "本测量只读，沿用历史基线；注入/收益前后对照不得把它当同窗口 before。"
+)
 
 
 def _utcnow() -> datetime:
@@ -65,6 +71,155 @@ def _read_ledger_row(provider: ReportStoreRetestProvider, identifier: str) -> sq
         return row
     finally:
         conn.close()
+
+
+def _file_sha256(path: Path) -> str | None:
+    import hashlib
+
+    try:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def _per_case_summary(out_dir: Path, run_id: str) -> dict[str, Any]:
+    """Metadata only: question text/gold/citations stay in the controlled runtime."""
+    path = out_dir / "runs" / f"{run_id}.cases.jsonl"
+    rows = 0
+    if path.is_file():
+        try:
+            rows = sum(1 for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip())
+        except OSError:
+            rows = 0
+    return {
+        "path": f"runs/{run_id}.cases.jsonl",
+        "rows": rows,
+        "sha256": _file_sha256(path),
+        "content_included": False,
+        "note": "逐题文件在请求独立目录/runtime 内留档；响应与交接包只放路径、行数与 SHA256，不复制题目/答案原文",
+    }
+
+
+def build_eval_handoff(
+    *,
+    out_dir: Path,
+    run_id: str,
+    task_id: str,
+    batch_id: str,
+    metric_ids: Sequence[str],
+    metric_versions: Mapping[str, str] | None,
+    target_id: str,
+    adapter_id: str,
+    track: str,
+    dataset_id: str,
+    dataset_version: str,
+    qa_sha256: str | None,
+    merged_qa_rows: int,
+    k: int,
+    system_version_sentinel: str,
+    source_task_id: str | None,
+    source_batch_id: str | None,
+) -> dict[str, Any]:
+    """Build the handoff block requested by the evaluation-side reply (L68-L90).
+
+    Required at least: task_id, batch_id, adapter_id, target, dataset+version,
+    metric, trigger=T2, formal=true, per-case results, version fingerprints.
+    The block is derived from the real RUN artifact; missing evidence makes
+    ``required_fields_complete`` false instead of filling placeholders.
+    """
+    run_path = out_dir / "runs" / f"{run_id}.json"
+    run: dict[str, Any] = {}
+    try:
+        loaded = json.loads(run_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict):
+            run = loaded
+    except (OSError, ValueError):
+        run = {}
+    formal = run.get("formal") if isinstance(run.get("formal"), bool) else None
+    trigger_level = run.get("trigger_level") if isinstance(run.get("trigger_level"), str) else None
+    versions = run.get("versions") if isinstance(run.get("versions"), dict) else {}
+    dataset = run.get("dataset") if isinstance(run.get("dataset"), dict) else {}
+    corpus = run.get("corpus") if isinstance(run.get("corpus"), dict) else {}
+    kb = run.get("kb") if isinstance(run.get("kb"), dict) else {}
+    cases = _per_case_summary(out_dir, run_id)
+    run_dataset_sha = dataset.get("sha256") if isinstance(dataset.get("sha256"), str) else None
+    version_fingerprints = {
+        "run_versions": versions,
+        "probe_version": versions.get("probe_version"),
+        "dataset_sha256": run_dataset_sha,
+        "dataset_version": dataset_version,
+        "corpus": {
+            "kb": kb.get("name"),
+            "n_docs": corpus.get("n_docs"),
+            "n_chunks": corpus.get("n_chunks"),
+        },
+        "metric_versions": dict(metric_versions or {}),
+        "system_version": {
+            "bound": False,
+            "value": None,
+            "sentinel": system_version_sentinel,
+        },
+        "note": "FastGPT 生效版本未提供；system_version 以 unverified 哨兵记录，不代表生效版本或收益确认",
+    }
+    required = {
+        "task_id": task_id or None,
+        "batch_id": batch_id or None,
+        "adapter_id": adapter_id or None,
+        "target_id": target_id or None,
+        "track": track or None,
+        "dataset": {
+            "dataset_id": dataset_id or None,
+            "dataset_version": dataset_version or None,
+            "sha256": qa_sha256,
+            "merged_qa_rows": merged_qa_rows,
+            "run_dataset_sha256": run_dataset_sha,
+        },
+        "metric_ids": list(metric_ids),
+        "k": k,
+        "trigger_level": trigger_level,
+        "formal": formal,
+        "per_case_results": cases,
+        "version_fingerprints": version_fingerprints,
+    }
+    missing: list[str] = []
+    for field in ("task_id", "batch_id", "adapter_id", "target_id", "dataset_id", "dataset_version", "track"):
+        value = required["dataset"].get(field) if field in {"dataset_id", "dataset_version"} else required.get(field)
+        if not value:
+            missing.append(field)
+    if not required["metric_ids"]:
+        missing.append("metric_ids")
+    if formal is not True:
+        missing.append("formal")
+    if trigger_level != "T2":
+        missing.append("trigger_level(T2)")
+    if not cases.get("rows") or not cases.get("sha256"):
+        missing.append("per_case_results")
+    if not versions or not versions.get("probe_version"):
+        missing.append("version_fingerprints.versions")
+    if not (run_dataset_sha and qa_sha256 and run_dataset_sha == qa_sha256):
+        missing.append("dataset.sha256")
+    if not (corpus.get("n_docs") and corpus.get("n_chunks")):
+        missing.append("corpus.n_docs/n_chunks")
+    return {
+        "schema": HANDOFF_SCHEMA,
+        "requirements_source": "评测侧 2026-12-23 回复 L68-L90（新测量方式被认可；请回传至少这些字段）",
+        "required_fields": required,
+        "required_fields_complete": not missing,
+        "missing": missing,
+        "run_artifact": {"path": f"runs/{run_id}.json", "present": bool(run), "sha256": _file_sha256(run_path)},
+        "baseline": {
+            "source_task_id": source_task_id,
+            "source_batch_id": source_batch_id,
+            "acceptance": "评测侧 2026-12-23 认可 RUN-20261220-0002/e5bc 为 QA-D1 正式前测基线；measurement_only=true",
+            "measurement_only": True,
+            "gain_confirmation_eligible": False,
+            "same_window_baseline_advice": SAME_WINDOW_BASELINE_ADVICE,
+        },
+        "notes": [
+            "逐题结果/原始题目只在请求独立目录/runtime 留档；本响应只回传逐题路径、行数、SHA256，不把题目/答案复制进交接包。",
+            "formal/T2/版本指纹来自真实 RUN JSON；若文件缺失则 required_fields_complete=false，不用占位值补齐。",
+        ],
+    }
 
 
 class FreshMeasurementService:
@@ -400,6 +555,7 @@ class FreshMeasurementService:
                 "out_dir": str(out_dir),
                 "report_store": str(out_dir / "report_store.db"),
                 "runs_dir": str(out_dir / "runs"),
+                "cases": str(out_dir / "runs" / f"{row['run_id']}.cases.jsonl") if row["run_id"] else None,
                 "runner_log": str(out_dir / "runner.log"),
                 "runner_invocations": str(out_dir / "runner_invocations.jsonl"),
                 "agent_shared_db": str(out_dir / "agent_shared_v13.sqlite3"),
@@ -443,6 +599,25 @@ class FreshMeasurementService:
                 target is not None and target.dataset_id == self.provider.dataset_id
             ),
         }
+        handoff = build_eval_handoff(
+            out_dir=out_dir,
+            run_id=str(row["run_id"] or ""),
+            task_id=batch.task_id,
+            batch_id=batch.batch_id,
+            metric_ids=[item.metric_id for item in batch.metrics],
+            metric_versions={item.metric_id: item.metric_version for item in batch.metrics},
+            target_id=self.provider.target_id,
+            adapter_id=self.provider.adapter_id,
+            track=self.provider.track,
+            dataset_id=self.provider.dataset_id,
+            dataset_version=self.provider.dataset_version,
+            qa_sha256=base["qa_sha256"],
+            merged_qa_rows=base["merged_qa_input_rows"],
+            k=self.k,
+            system_version_sentinel=self.provider.baseline_system_version,
+            source_task_id=request.source_task_id,
+            source_batch_id=request.source_batch_id,
+        )
         return {
             **base,
             "status": "completed",
@@ -450,6 +625,11 @@ class FreshMeasurementService:
             "run_code": str(row["run_id"] or ""),
             "batch_id": batch.batch_id,
             "batch_status": str(row["batch_status"] or ""),
+            "formal": handoff["required_fields"]["formal"],
+            "trigger_level": handoff["required_fields"]["trigger_level"],
+            "per_case": handoff["required_fields"]["per_case_results"],
+            "version_fingerprints": handoff["required_fields"]["version_fingerprints"],
+            "eval_handoff": handoff,
             "metrics": metrics,
             "selection": {
                 **self._selection_evidence(out_dir, request, batch.batch_id),
