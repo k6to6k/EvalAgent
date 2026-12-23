@@ -507,24 +507,14 @@ def _normalize_retest_config(path: Path, root: Path) -> dict[str, Any]:
     cfg = _read_json(path)
     if not isinstance(cfg, dict):
         raise ReleaseError("RETEST_CONFIG_INVALID: 必须是 JSON 对象")
-    base = path.resolve().parent
-    if base.name == "config":
-        base = base.parent
-
-    def resolve(value: Any) -> Any:
-        if isinstance(value, str) and value.strip():
-            candidate = Path(value)
-            return str(candidate if candidate.is_absolute() else (base / candidate).resolve())
-        return value
-
-    for key in ("baseline_store", "qa_path", "adapter_config", "dependency_root",
-                "retests_dir", "runner_script"):
-        if key in cfg:
-            cfg[key] = resolve(cfg[key])
-    current = cfg.get("current_version")
-    if isinstance(current, dict) and "path" in current:
-        current["path"] = resolve(current["path"])
-    return cfg
+    # Share the exact env-expansion/anchor semantics used by the runtime and
+    # baseline precheck.  A machine-specific path or an unresolved ${VAR} must
+    # not be frozen into a backup as a literal relative path.
+    try:
+        from openkb_eval.evolve.report_store_retest import resolve_retest_config_paths
+        return resolve_retest_config_paths(cfg, config_path=path, base_dir=root)
+    except Exception as exc:
+        raise ReleaseError(f"RETEST_CONFIG_INVALID: {type(exc).__name__}: {exc}") from exc
 
 
 def _service_env(root: Path, config: dict[str, Any] | None = None) -> dict[str, str]:
@@ -615,6 +605,11 @@ def _materialize_retest_config(
     if not isinstance(cfg, dict):
         raise ReleaseError("RETEST_CONFIG_INVALID: 必须是 JSON 对象")
     kind = str(cfg.get("kind") or "http").strip()
+    try:
+        from openkb_eval.evolve.report_store_retest import resolve_retest_config_paths
+        cfg = resolve_retest_config_paths(cfg, config_path=source, base_dir=root)
+    except Exception as exc:
+        raise ReleaseError(f"RETEST_CONFIG_INVALID: {type(exc).__name__}: {exc}") from exc
     if kind == "http":
         current = cfg.get("current_version")
         if isinstance(current, dict) and current.get("kind") == "retrieval_config":

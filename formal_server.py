@@ -1437,6 +1437,14 @@ def main() -> None:
     )
     executor_names = tuple(sorted(router._executors))
 
+    def _target_capability_catalog() -> dict[str, Any]:
+        """A-consumable capability catalog (read-only, no network/write)."""
+        from openkb_eval.evolve.target_capability import build_target_capability_catalog
+
+        return build_target_capability_catalog(
+            settings=binding["settings"], router=router, binding=binding, root=ROOT,
+        )
+
     retest_path: Path | None = None
     if not args.no_retest:
         retest_path = args.retest_config or (ROOT / "config" / "retest.json")
@@ -1532,7 +1540,8 @@ def main() -> None:
 
     _PUBLIC_API = {
         "/api/v1/auth/login", "/api/v1/auth/logout", "/api/v1/auth/me",
-        "/api/v1/health", "/api/v1/capabilities", "/api/v1/environment",
+        "/api/v1/health", "/api/v1/capabilities", "/api/v1/target-capabilities",
+        "/api/v1/environment",
     }
 
     @app.middleware("http")
@@ -1732,6 +1741,14 @@ def main() -> None:
     @app.get("/api/v1/capabilities")
     def capabilities_view(refresh: bool = False) -> dict:
         return {"code": 0, "data": _current_capabilities(refresh=refresh)}
+
+    @app.get("/api/v1/target-capabilities")
+    def target_capabilities_view() -> dict:
+        return {
+            "code": 0,
+            "data": _target_capability_catalog(),
+            "message": "ok: read-only capability catalog; authorization does not imply executability",
+        }
 
     @app.post("/api/v1/auth/login")
     def login(response: Response, body: dict) -> Any:

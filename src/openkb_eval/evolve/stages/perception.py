@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass, replace
 from typing import Any
@@ -86,7 +87,8 @@ def _tail(sample: MetricSample, periods: int) -> MetricSample:
         "periods", "values", "sample_sizes", "point_dataset_versions", "point_metric_versions",
         "result_statuses", "batch_ids", "status_reasons", "point_computed_ats", "point_ci_lowers",
         "point_ci_uppers", "point_comparison_issues", "point_comparison_keys", "point_evidence_refs",
-        "point_fingerprints", "point_targets", "point_record_kinds", "point_source_statuses",
+        "point_comparison_series", "point_fingerprints", "point_targets", "point_record_kinds",
+        "point_source_statuses",
         "point_reportable", "point_qualification_reasons", "point_sample_eligible",
         "point_coverage_complete", "point_invalid_evidence_refs", "point_evidence_issues",
     )
@@ -119,7 +121,30 @@ class PerceptionStage:
         """逐指标检查趋势点；不同指标不要求共用同一数据集版本。"""
         if any(sample.point_comparison_issues):
             return "；".join(dict.fromkeys(reason for reason in sample.point_comparison_issues if reason))
+        declared = [item for item in sample.point_comparison_series if item]
+        if declared:
+            if len(declared) != len(sample.point_comparison_series):
+                return (
+                    f"指标 {sample.metric_id} 的窗口内仅部分测点声明 comparison_series；"
+                    "受控序列要求全部测点显式声明一致，退回原始语料指纹严格比较"
+                )
+            identities = {
+                json.dumps(item, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+                for item in declared
+            }
+            if len(identities) > 1:
+                return (
+                    f"指标 {sample.metric_id} 的窗口内 comparison_series 声明不一致"
+                    "（series_id/策略/版本/语料轴/授权指标不同），退回原始语料指纹严格比较"
+                )
         if len({key for key in sample.point_comparison_keys if key is not None}) > 1:
+            if declared and all(
+                sample.metric_id not in (item.get("metric_ids") or []) for item in declared
+            ):
+                return (
+                    f"指标 {sample.metric_id} 未列入 comparison_series.metric_ids 授权白名单，"
+                    "继续按原始语料指纹严格比较"
+                )
             return f"指标 {sample.metric_id} 的窗口内双指纹、范围、指标口径或生效目标线变化"
         versions = sample.point_dataset_versions or (sample.dataset_version,) * len(sample.periods)
         if any(version != sample.dataset_version for version in versions):

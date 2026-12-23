@@ -116,6 +116,25 @@ def assess_proposal_capability(
                 executor.validate_change(request, source)
             except Exception as exc:
                 reject("PARAMETER_OR_VERSION_UNSUPPORTED", f"执行器校验失败：{type(exc).__name__}: {exc}")
+    # Merge the target-capability model (T3).  It is the same source used by
+    # GET /api/v1/target-capabilities and by A's pre-generation filtering, so
+    # historical 0005/0007/0009/0012-style top_k/strategy proposals are
+    # rejected with the concrete semantic/protocol reason instead of merely
+    # "executor missing".  No approval rule or threshold is changed here.
+    from openkb_eval.evolve.target_capability import assess_target_capability
+
+    target_capability = assess_target_capability(
+        router, source, validate_change=validate_change,
+        authorized_targets=getattr(router, "authorized_targets", None),
+    )
+    for block in target_capability.get("blocks", []):
+        code = str(block.get("code") or "")
+        if not code:
+            continue
+        extra = ""
+        if block.get("fields"):
+            extra = "（字段：" + "、".join(str(x) for x in block["fields"]) + "）"
+        reject(code, str(block.get("message") or code) + extra)
     return {
         "supported": not reasons,
         "codes": codes,
@@ -126,6 +145,22 @@ def assess_proposal_capability(
         "registered_components": sorted(str(key) for key in executors),
         "validated_current_target": bool(validate_change and not reasons),
         "checked_scope": "当前部署的真实执行器注册表；仅表示具备执行与回滚能力，不表示效果收益成立",
+        "target_capability": {
+            "schema_version": target_capability.get("schema_version"),
+            "semantic_object": target_capability.get("semantic_object"),
+            "semantic_layer": target_capability.get("semantic_layer"),
+            "knowledge_base_ability_impact": target_capability.get("knowledge_base_ability_impact"),
+            "executor_registered": target_capability.get("executor_registered"),
+            "authorized_declared": target_capability.get("authorized_declared"),
+            "readable": target_capability.get("readable"),
+            "writable": target_capability.get("writable"),
+            "effect_verifiable": target_capability.get("effect_verifiable"),
+            "rollback_recoverable": target_capability.get("rollback_recoverable"),
+            "blocks": target_capability.get("blocks", []),
+            "warnings": target_capability.get("warnings", []),
+            "field_checks": target_capability.get("field_checks", []),
+            "evidence_sources": target_capability.get("evidence_sources", []),
+        },
     }
 
 

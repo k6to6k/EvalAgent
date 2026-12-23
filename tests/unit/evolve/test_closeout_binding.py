@@ -103,4 +103,6 @@ def test_binding_rejects_two_run_rows_with_identical_run_code():
         )
     assert caught.value.code == 2041 and caught.value.http_status == 409
     assert "多个候选 RUN" in caught.value.message and "多候选" in caught.value.message
-    assert service.calls == ["DUP-RUN"]
+    # T4 additionally checks the batch id for a colliding projection; both
+    # lookups are expected, while the duplicate RUN-code rejection is unchanged.
+    assert service.calls == ["BATCH-1", "DUP-RUN"]

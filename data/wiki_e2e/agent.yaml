@@ -15,7 +15,10 @@ budget:
   plan_validation_limit: 5
 perception:
   changelog_mode: context_only
-  rules_path: data/wiki_e2e/wiki_multi_hop_rules.yaml
+  # FastGPT T2 召回诊断规则（目标线 0.90/0.90/0.50，最小样本 200）；旧的
+  # Wiki 联调规则只保留在 config/agent.wiki.local.yaml / live.yaml 的本地机制
+  # 验证中，不能用于 FastGPT 正式目标。
+  rules_path: data/fastgpt_e2e/fastgpt_recall_rules.yaml
   default_window: 1
   t0_solve_enabled: true
   registry_path: data/wiki_e2e/metric_registry.json
@@ -80,8 +83,13 @@ services:
     max_retries: 3
     registry_path: data/wiki_e2e/metric_registry.json
   history:
-    database_path: D:/kwn/CODE/Project/OpenKB-Eval/adapters_1221/openkb-eval-main/eval/agent_input/shared_v13.sqlite3
-    run_code: 120a9f3545704658981e2bca67eeb66e
+    # 可移植：空值表示不在仓库里写死个人目录/旧库锚点。正式 FastGPT 运行时用
+    # OPENKB_EVAL_AGENT_SHARED_DB / OPENKB_EVAL_AGENT_SHARED_RUN（或 --shared-path /
+    # --shared-run）指向工具包 eval/agent_input/shared_v13.sqlite3 与实际锚点。
+    # 未显式提供时，运行绑定回退到仓库内本地共享库（仅本地诊断用途，不代表
+    # FastGPT 正式基线）。
+    database_path: ''
+    run_code: ''
   authorized_targets:
     - proposal_type: retrieval_config
       target_component: fastgpt.retrieval

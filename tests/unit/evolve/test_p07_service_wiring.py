@@ -314,7 +314,9 @@ def test_fastgpt_configs_separate_probe_and_history() -> None:
         assert settings.services.history_db == "eval/agent_input/shared_v13.sqlite3"
         assert settings.services.history_run_code == "aa319cc17e4d473a8caf24d9777b98bf"
         assert settings.llm.base_url == "http://127.0.0.1:8090/v1"
-    wiki = load_agent_settings(str(ROOT / "data" / "wiki_e2e" / "agent.wiki.yaml"))
+    # D-3: the legacy data/wiki_e2e/agent.wiki.yaml was retired; the retained
+    # local Wiki mechanism profile lives under config/agent.wiki.local.yaml.
+    wiki = load_agent_settings(str(ROOT / "config" / "agent.wiki.local.yaml"))
     assert wiki.services.target == "wiki_zh"
     assert wiki.services.adapter_id == "openkb-probe"
     assert wiki.services.probe.base_url == "http://127.0.0.1:8120"
@@ -387,6 +389,10 @@ def _provider(tmp_path: Path, **overrides: Any) -> ReportStoreRetestProvider:
         dataset_version=version, target_id="fastgpt", adapter_id="fg_whitebox",
         track="PUBLIC", metric_ids=["recall_in_domain"], retests_dir=tmp_path / "retests",
         transport="probe", level="T2", token_env="TEST_PROBE_TOKEN",
+        # The fixture runner is a placeholder file, so capability probing
+        # cannot detect flags; this test explicitly asserts the repo-runner
+        # contract with logical identity flags.
+        runner_identity="flags",
     )
     kwargs.update(overrides)
     return ReportStoreRetestProvider(**kwargs)

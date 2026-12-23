@@ -45,6 +45,13 @@ from openkb_eval.evolve.management.common import (
     sqlite_json,
     success,
 )
+from openkb_eval.evolve.management.evidence_trace import (
+    build_event_closeout_view,
+    build_proposal_evidence_trace,
+    is_report_store_local_run,
+    query_evolution_archive,
+    resolve_expected_verification_run,
+)
 from openkb_eval.evolve.management.reports import EvidenceReader, Reports
 from openkb_eval.evolve.metric_ids import to_code
 from openkb_eval.evolve.proposal_lifecycle import ApprovalDecision
@@ -1423,11 +1430,13 @@ class ManagementService:
                 "LEFT JOIN change_request c ON c.id = q.proposal_id "
                 "LEFT JOIN handoff_proposal_draft d ON d.proposal_ref = q.proposal_ref "
                 "LEFT JOIN evolution_loop l ON l.id = COALESCE(c.loop_id, d.loop_id) "
+                "LEFT JOIN event e ON e.id = l.event_id "
             )
             select = (
                 "SELECT rr.archive_ref, rr.proposal_ref, rr.cycle_id, rr.rollback_ref, "
                 "rr.source_run_id, rr.task_id, rr.batch_json, rr.verdict, rr.archived_at, "
-                "COALESCE(c.loop_id, d.loop_id) AS loop_id, l.loop_code, l.event_id "
+                "COALESCE(c.loop_id, d.loop_id) AS loop_id, l.loop_code, l.event_id, "
+                "e.event_code, e.target_id AS event_target_id "
             )
             where = "WHERE l.event_id = ? " if event_id is not None else ""
         else:
@@ -1435,7 +1444,8 @@ class ManagementService:
             select = (
                 "SELECT rr.archive_ref, rr.proposal_ref, rr.cycle_id, rr.rollback_ref, "
                 "rr.source_run_id, rr.task_id, rr.batch_json, rr.verdict, rr.archived_at, "
-                "NULL AS loop_id, NULL AS loop_code, NULL AS event_id "
+                "NULL AS loop_id, NULL AS loop_code, NULL AS event_id, "
+                "NULL AS event_code, NULL AS event_target_id "
             )
             where = ""
         params: list[Any] = [event_id] if (event_id is not None and can_join) else []
@@ -1463,6 +1473,9 @@ class ManagementService:
                 "proposal_ref": row["proposal_ref"],
                 "loop_id": f"#{loop_id}" if loop_id is not None else None,
                 "loop_code": row["loop_code"],
+                "event_id": int(row["event_id"]) if row["event_id"] is not None else None,
+                "event_code": row["event_code"] if "event_code" in row.keys() else None,
+                "target_id": row["event_target_id"] if "event_target_id" in row.keys() else None,
                 "cycle_id": row["cycle_id"],
                 "rollback_ref": row["rollback_ref"],
                 "source_run_id": row["source_run_id"],
@@ -1478,7 +1491,13 @@ class ManagementService:
     def _formal_verification_entries(
         self, *, event_id: int | None = None, limit: int | None = None, offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
-        """Same-db formal proposal verification/confirmation records."""
+        """Same-db formal proposal verification/confirmation records.
+
+        ``observation_batches`` only carries the locked gain-observation cycles
+        (``observation-N``).  Rollback recovery observations live in their own
+        ``recovery_batches`` list and never become a gain cycle's evidence or
+        the final-cycle verification RUN.
+        """
         store = self._same_db_formal_reader()
         if store is None or not self._table_exists("handoff_proposal_queue"):
             return [], 0
@@ -1487,6 +1506,7 @@ class ManagementService:
             "JOIN handoff_proposal_queue q ON q.proposal_id = c.id "
             "LEFT JOIN handoff_proposal_draft d ON d.proposal_ref = q.proposal_ref "
             "LEFT JOIN evolution_loop l ON l.id = COALESCE(c.loop_id, d.loop_id) "
+            "LEFT JOIN event e ON e.id = l.event_id "
             "LEFT JOIN evolution_archive a ON a.proposal_id = c.id "
             "WHERE c.status IN ('CONFIRMED','EXPIRED') "
         )
@@ -1499,7 +1519,8 @@ class ManagementService:
         ).fetchone()[0])
         query = (
             "SELECT c.id, c.chg_code, c.loop_id, c.status, c.rollback_status, c.decided_at, "
-            "COALESCE(c.loop_id, d.loop_id) AS resolved_loop_id, l.loop_code, "
+            "COALESCE(c.loop_id, d.loop_id) AS resolved_loop_id, l.loop_code, l.event_id, "
+            "e.event_code, e.target_id AS event_target_id, "
             "a.verdict AS archive_verdict, a.gain_value, a.gain_unit, "
             "a.closed_at AS archived_at, a.rollback_at "
             f"{base} ORDER BY COALESCE(a.closed_at, c.decided_at) DESC, c.id DESC"
@@ -1513,8 +1534,13 @@ class ManagementService:
         for row in rows:
             ref = str(row["chg_code"])
             observation_batches: list[dict[str, Any]] = []
+            recovery_batches: list[dict[str, Any]] = []
             verdict_code: str | None = None
             archive_ref: str | None = None
+            archive_reason: str | None = None
+            expected_run: dict[str, Any] | None = None
+            expected_error: str | None = "正式提案生命周期不可读，无法解析最终观察周期"
+            record = None
             try:
                 record = store.get(ref)
                 if record is not None:
@@ -1522,6 +1548,7 @@ class ManagementService:
                     if archive is not None:
                         verdict_code = str(archive.verdict.resulting_status)
                         archive_ref = archive.archive_ref
+                        archive_reason = (archive.verdict.detail or {}).get("reason")
                     for event in record.later_events:
                         detail = event.detail or {}
                         if (
@@ -1531,19 +1558,47 @@ class ManagementService:
                             and not detail.get("issues")
                         ):
                             batch = detail["batch"]
-                            observation_batches.append({
-                                "cycle_id": detail.get("cycle_id"),
+                            cycle_id = str(detail.get("cycle_id") or "")
+                            entry = {
+                                "cycle_id": cycle_id,
                                 "batch_id": batch.get("batch_id"),
                                 "task_id": batch.get("task_id"),
                                 "is_mock": batch.get("is_mock"),
-                            })
+                                "system_version": batch.get("system_version"),
+                                "measured_at": batch.get("measured_at"),
+                                "scope": batch.get("scope"),
+                                "metrics": batch.get("metrics"),
+                            }
+                            if cycle_id.startswith("rollback:"):
+                                recovery_batches.append(entry)
+                            else:
+                                observation_batches.append(entry)
             except (ProposalPersistenceError, ValueError, sqlite3.Error):
                 record = None
+            if record is not None:
+                event_row = None
+                try:
+                    if row["event_id"] is not None:
+                        event_row = self._connection.execute(
+                            "SELECT * FROM event WHERE id = ?", (int(row["event_id"]),),
+                        ).fetchone()
+                except sqlite3.Error:
+                    event_row = None
+                expected = resolve_expected_verification_run(self, event_row, record)
+                expected_run = expected if expected.get("run_id") is not None else None
+                expected_error = str(expected["error"]) if expected.get("error") else None
             loop_id = row["resolved_loop_id"] if row["resolved_loop_id"] is not None else row["loop_id"]
             archive_verdict = row["archive_verdict"] or (
                 "gain_confirmed" if verdict_code == "CONFIRMED"
                 else "falsified" if verdict_code == "EXPIRED" else None
             )
+            metric_ids: list[str] = []
+            for batch in [*observation_batches, *recovery_batches]:
+                for metric in batch.get("metrics") or []:
+                    if isinstance(metric, dict) and metric.get("metric_id"):
+                        code = str(metric["metric_id"])
+                        if code not in metric_ids:
+                            metric_ids.append(code)
             items.append({
                 "record_type": "verification_record",
                 "kind": "formal_verification",
@@ -1561,21 +1616,34 @@ class ManagementService:
                 "archive_ref": archive_ref or (
                     ref.replace("proposal:", "evolution-archive:", 1) if archive_verdict else None
                 ),
+                "archive_reason": archive_reason,
                 "proposal_ref": ref,
                 "change_request_id": int(row["id"]),
                 "loop_id": f"#{loop_id}" if loop_id is not None else None,
                 "loop_code": row["loop_code"],
+                "event_id": int(row["event_id"]) if row["event_id"] is not None else None,
+                "event_code": row["event_code"],
+                "target_id": row["event_target_id"],
                 "status": row["status"],
                 "rollback_status": row["rollback_status"],
                 "archive_verdict": archive_verdict,
                 "verdict_code": archive_verdict,
+                "archive_type": archive_verdict,
                 "gain_pp": row["gain_value"],
                 "gain_unit": row["gain_unit"],
                 "closed_at": row["archived_at"] or row["decided_at"],
                 "observation_batches": observation_batches,
+                "recovery_batches": recovery_batches,
                 "batch_ids": [
                     batch["batch_id"] for batch in observation_batches if batch.get("batch_id")
                 ],
+                "metric_ids": metric_ids,
+                "expected_verification_run": expected_run,
+                "expected_verification_run_error": expected_error,
+                "final_verification_run_id": (
+                    int(expected_run["run_id"])
+                    if isinstance(expected_run, dict) and expected_run.get("run_id") else None
+                ),
                 "note": "同库正式提案验证/确认记录；恢复归档不等同收益确认",
             })
         return items, total
@@ -2003,8 +2071,14 @@ class ManagementService:
         """等价映射①：management_run_meta.request_id 一一绑定本批次（agent_sync）。"""
         if not self._table_exists("management_run_meta"):
             return None
+        # Focused closeout-binding tests supply a service shell without a
+        # SQLite connection; absence of the sync metadata must fall through to
+        # the normal strict checks rather than raising AttributeError.
+        conn = getattr(self, "_connection", None)
+        if conn is None:
+            return None
         request_id = f"{self._SYNC_RUN_REQUEST_PREFIX}{batch_id}"
-        rows = self._connection.execute(
+        rows = conn.execute(
             "SELECT r.id, r.run_code, r.adapter_id, r.status, m.deleted_at "
             "FROM run r JOIN management_run_meta m ON m.run_id = r.id "
             "WHERE m.request_id = ? ORDER BY r.id",
@@ -2100,34 +2174,35 @@ class ManagementService:
             )
         locator_run = locator_runs[0] if locator_runs else None
 
-        # 直接映射：result_ref 的 run 参数 → 唯一有效管理 RUN。
-        direct_id: int | None = None
-        locator_rows: list[sqlite3.Row] = []
-        if locator_run is not None:
-            locator_rows = self._run_rows_by_code(locator_run)
-            if len(locator_rows) > 1:
-                raise ApiError(
-                    2041,
-                    f"观察周期 {cycle_id} 的结果引用 RUN {locator_run} 命中多个候选 RUN，"
-                    "存在多候选，拒绝关单",
-                )
-            if locator_rows:
-                direct_id = self._require_bound_run(
-                    row, locator_rows[0], cycle_id=cycle_id, source="结果引用 run",
-                )
+        locator_is_local = is_report_store_local_run(locator_run)
 
         # batch_id 作为 run_code 只用于核验/冲突检测或带权威关联的等价映射；不再
         # 无条件把 batch_id 猜成 RUN。若它与直接映射指向不同 RUN，按多候选拒绝。
         if locator_run is not None and locator_run == batch_id:
-            batch_rows = locator_rows
+            batch_rows = self._run_rows_by_code(locator_run)
+            locator_rows = batch_rows
         else:
             batch_rows = self._run_rows_by_code(batch_id)
+            locator_rows = (
+                self._run_rows_by_code(locator_run) if locator_run is not None else []
+            )
         if len(batch_rows) > 1:
             raise ApiError(
                 2041,
                 f"观察周期 {cycle_id} 的观察批次号 {batch_id} 命中多个候选 RUN，"
                 "存在多候选，拒绝关单",
             )
+
+        # 权威 batch→RUN 关联优先于 report-store 局部 RUN 字符串：
+        #   ① management_run_meta.request_id == sync-report-store:<batch_id>
+        #   ② agent_shared_input 物化的 report-store 投影（run_code==batch_id + caliber schema）。
+        # report-store_runner 的 result_ref.run 是独立报告库的局部 run_id，来源库可合法
+        # 同名（真实两周期运行中观察一、观察二与恢复复测均为 RUN-20261222-0001），
+        # 管理库也可能存在同名的历史 RUN（原故障 RUN）；所以局部 RUN 只能用于
+        # 无权威关联时的兼容直接映射，且不能覆盖/冲突于权威 batch→RUN 关联。
+        sync_binding = self._sync_meta_run_id(
+            row, cycle_id=cycle_id, batch_id=batch_id,
+        )
         batch_run_id: int | None = None
         batch_run_error: ApiError | None = None
         if batch_rows:
@@ -2138,27 +2213,7 @@ class ManagementService:
             except ApiError as exc:
                 batch_run_error = exc
 
-        if direct_id is not None and batch_run_id is not None and direct_id != batch_run_id:
-            raise ApiError(
-                2041,
-                f"观察周期 {cycle_id} 的结果引用 RUN 与观察批次号指向不同候选 RUN，"
-                "存在多候选/错配，拒绝关单",
-            )
-        if direct_id is not None:
-            return {
-                "run_id": direct_id,
-                "run_code": str(locator_run),
-                "locator_run": locator_run,
-                "source": "result_ref.run",
-                "cycle_id": cycle_id,
-                "batch_id": batch_id,
-                "task_id": task_id,
-            }
-
-        # 等价映射①：management_run_meta.request_id == sync-report-store:<batch_id>。
-        sync_binding = self._sync_meta_run_id(
-            row, cycle_id=cycle_id, batch_id=batch_id,
-        )
+        authoritative: dict[str, Any] | None = None
         if sync_binding is not None:
             sync_id, sync_code = sync_binding
             if batch_run_id is not None and sync_id != batch_run_id:
@@ -2167,26 +2222,90 @@ class ManagementService:
                     f"观察周期 {cycle_id} 的同步关联 RUN 与观察批次号 RUN 不一致，"
                     "存在多候选，拒绝关单",
                 )
-            return {
-                "run_id": sync_id,
-                "run_code": sync_code,
-                "locator_run": locator_run,
+            authoritative = {
+                "run_id": sync_id, "run_code": sync_code,
                 "source": "management_run_meta.request_id",
-                "cycle_id": cycle_id,
-                "batch_id": batch_id,
-                "task_id": task_id,
+            }
+        elif batch_run_id is not None and self._run_is_report_store_projection(batch_run_id):
+            authoritative = {
+                "run_id": batch_run_id, "run_code": batch_id,
+                "source": "report_store_projection",
             }
 
-        # 等价映射②：agent_shared_input 物化的 report-store 投影（schema + 批次号）。
-        if batch_run_id is not None and self._run_is_report_store_projection(batch_run_id):
+        # 直接映射：result_ref 的 run 参数 → 唯一有效管理 RUN。
+        direct_id: int | None = None
+        collision_ignored = False
+        if locator_run is not None:
+            original_run_id = self._int_or_none(row["run_id"])
+            if len(locator_rows) > 1:
+                if authoritative is not None and locator_is_local:
+                    collision_ignored = True
+                else:
+                    raise ApiError(
+                        2041,
+                        f"观察周期 {cycle_id} 的结果引用 RUN {locator_run} 命中多个候选 RUN，"
+                        "存在多候选，拒绝关单",
+                    )
+            elif locator_rows:
+                loc_row = locator_rows[0]
+                is_original = (
+                    original_run_id is not None and int(loc_row["id"]) == original_run_id
+                )
+                try:
+                    candidate = self._require_bound_run(
+                        row, loc_row, cycle_id=cycle_id, source="结果引用 run",
+                    )
+                except ApiError:
+                    if authoritative is not None and locator_is_local and not is_original:
+                        collision_ignored = True
+                    else:
+                        raise
+                else:
+                    if authoritative is not None and candidate != int(authoritative["run_id"]):
+                        if locator_is_local:
+                            collision_ignored = True
+                        else:
+                            raise ApiError(
+                                2041,
+                                f"观察周期 {cycle_id} 的结果引用 RUN 与观察批次号指向不同候选 RUN，"
+                                "存在多候选/错配，拒绝关单",
+                            )
+                    else:
+                        direct_id = candidate
+            if direct_id is not None and batch_run_id is not None and direct_id != batch_run_id:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 的结果引用 RUN 与观察批次号指向不同候选 RUN，"
+                    "存在多候选/错配，拒绝关单",
+                )
+
+        if authoritative is not None:
             return {
-                "run_id": batch_run_id,
-                "run_code": batch_id,
+                "run_id": int(authoritative["run_id"]),
+                "run_code": str(authoritative["run_code"]),
                 "locator_run": locator_run,
-                "source": "report_store_projection",
+                "source": authoritative["source"],
                 "cycle_id": cycle_id,
                 "batch_id": batch_id,
                 "task_id": task_id,
+                "collision_ignored": collision_ignored,
+            }
+        if direct_id is not None:
+            if locator_is_local:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 的结果引用 RUN {locator_run} 是来源报告库局部 RUN 标识，"
+                    "不能单独绑定管理 RUN；缺少权威 batch→RUN 关联，拒绝关单",
+                )
+            return {
+                "run_id": direct_id,
+                "run_code": str(locator_run),
+                "locator_run": locator_run,
+                "source": "result_ref.run",
+                "cycle_id": cycle_id,
+                "batch_id": batch_id,
+                "task_id": task_id,
+                "collision_ignored": False,
             }
         if batch_run_error is not None:
             raise batch_run_error
@@ -2197,11 +2316,49 @@ class ManagementService:
             "无权威 batch/task→RUN 关联，拒绝关单",
         )
 
+    def _authoritative_run_ids_for_batch(self, batch_id: str) -> set[int]:
+        """Authoritative management RUN ids for a batch (no local RUN guessing).
+
+        Used only by the cross-proposal reuse check so that two proposals whose
+        independent report stores happen to share a local ``RUN-...`` id are not
+        falsely treated as reusing the same management RUN.
+        """
+        ids: set[int] = set()
+        if not batch_id:
+            return ids
+        if self._table_exists("management_run_meta"):
+            request_id = f"{self._SYNC_RUN_REQUEST_PREFIX}{batch_id}"
+            rows = self._connection.execute(
+                "SELECT r.id, r.run_code, m.deleted_at FROM run r "
+                "JOIN management_run_meta m ON m.run_id = r.id WHERE m.request_id = ?",
+                (request_id,),
+            ).fetchall()
+            for row in rows:
+                if row["deleted_at"] is None and str(row["run_code"]) == batch_id:
+                    ids.add(int(row["id"]))
+        if ids:
+            return ids
+        rows = self._run_rows_by_code(batch_id)
+        if (
+            len(rows) == 1
+            and rows[0]["deleted_at"] is None
+            and self._run_is_report_store_projection(int(rows[0]["id"]))
+        ):
+            ids.add(int(rows[0]["id"]))
+        return ids
+
     def _ensure_runs_not_claimed_elsewhere(
         self, row: sqlite3.Row, bindings: list[dict[str, Any]], *,
         proposal_ref: str | None,
     ) -> None:
-        """跨单/跨提案校验：同一验证 RUN 不得被其他事件或其他提案占用。"""
+        """跨单/跨提案校验：同一验证 RUN 不得被其他事件或其他提案占用。
+
+        Comparisons are on resolved management RUN ids and batch ids.  Raw
+        report-store local RUN strings are never used here: independent report
+        stores legitimately reuse the same ``RUN-YYYYMMDD-NNNN`` display name
+        (the real two-cycle run used ``RUN-20261222-0001`` for both observation
+        cycles and the recovery retest).
+        """
         own_event_id = int(row["id"])
         for binding in bindings:
             run_id = int(binding["run_id"])
@@ -2219,10 +2376,8 @@ class ManagementService:
         store = self._formal_store_wired()
         if store is None or proposal_ref is None:
             return
-        our_run_codes = {str(item["run_code"]) for item in bindings}
-        our_run_codes |= {
-            str(item["locator_run"]) for item in bindings if item.get("locator_run")
-        }
+        our_run_ids = {int(item["run_id"]) for item in bindings}
+        our_run_codes = {str(item["run_code"]) for item in bindings if item.get("run_code")}
         our_batch_ids = {str(item["batch_id"]) for item in bindings}
         try:
             records = store.list_all()
@@ -2246,7 +2401,16 @@ class ManagementService:
                     raise ApiError(
                         2041, "复测批次已被其他提案的观察周期引用（跨提案），拒绝关单",
                     )
-                if any(code in our_run_codes for code in self._run_codes_for_batch(batch)):
+                if other_batch and (
+                    self._authoritative_run_ids_for_batch(other_batch) & our_run_ids
+                ):
+                    raise ApiError(
+                        2041, "验证 RUN 已被其他提案的观察周期引用（跨提案），拒绝关单",
+                    )
+                if any(
+                    not is_report_store_local_run(code) and code in our_run_codes
+                    for code in self._run_codes_for_batch(batch)
+                ):
                     raise ApiError(
                         2041, "验证 RUN 已被其他提案的观察周期引用（跨提案），拒绝关单",
                     )
@@ -2533,8 +2697,17 @@ class ManagementService:
         with self._lock:
             record = self._proposal_record(identifier)
             if record is not None:
-                return success(self._proposals.detail(record), meta=meta)
-            return success(self._changes.detail(identifier), meta=meta)
+                data = self._proposals.detail(record)
+            else:
+                data = self._changes.detail(identifier)
+            # Same-order evidence chain: baseline, approvals, receipts, the two
+            # locked gain cycles, rollback/recovery retest, archive type/reason
+            # and closeout binding.  Additive and same-db only; legacy/proposal_db
+            # projections keep their existing readback unchanged.
+            trace = build_proposal_evidence_trace(self, identifier)
+            if trace is not None:
+                data["evidence_chain"] = trace
+            return success(data, meta=meta)
 
     def approve_change_request(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
         actor = self._require_actor(meta)
@@ -3106,6 +3279,16 @@ class ManagementService:
         return data
 
     def evolution_archive(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
+        """Same-order archive listing with safe filters (T4).
+
+        The authoritative query lives in ``evidence_trace.query_evolution_archive``
+        so the management API, closeout and page read the same evidence; the
+        historical implementation is retained below as a fallback reference.
+        """
+        with self._lock:
+            return success(query_evolution_archive(self, args), meta=meta)
+
+    def _legacy_evolution_archive(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
         limit, offset = parse_pagination(args)
         with self._lock:
             total_loops = int(

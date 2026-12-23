@@ -1,0 +1,275 @@
+"""T2: real batch selection / identity / timeout-recovery behaviour.
+
+Covers the two failure classes observed with the real 2026-12-23 tool runner:
+* a T2 RUN writes the PUBLIC target batch and a later PRIVATE safety batch, so
+  "last row" is not the target batch and a partial target metric was missed;
+* tool-runner batches can carry ``tested_system=unknown`` and must be rejected
+  by the repo-runner contract (or normalized only through the audited
+  backfill path for an explicitly selected tool runner).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from openkb_eval.agent_core.agent_settings import load_agent_settings
+from openkb_eval.evolve.report_store_retest import (
+    ReportStoreRetestProvider, build_report_store_retest_coordinator,
+    resolve_retest_config_paths,
+)
+from openkb_eval.evolve.verification_metric import (
+    RetestBinding, VerificationCycle, VerificationRequest,
+)
+
+ROOT = Path(__file__).resolve().parents[3]
+QA = ROOT / "eval" / "datasets" / "LOCAL-2026-EXPANDED" / "qa.jsonl"
+SNAP = "snapshot:c6390efdbf7851de"
+BASE_RUN = "RUN-20261220-0002"
+BASE_BATCH = "baseline-batch-t2"
+
+
+def _record(value: float = 0.8, *, reportable: bool = True, complete: bool = True,
+            system_version: str | None = SNAP) -> dict:
+    provenance = {"registry_version": "registry-v1", "scoring_version": "policy-v1",
+                  "trigger_level": "T2", "material_origin": None}
+    if system_version is not None:
+        provenance["system_version"] = system_version
+    return {
+        "metric_id": "recall_in_domain", "metric_run_id": "recall_in_domain:QA-D1",
+        "task_id": "fastgpt", "adapter_id": "fg_whitebox", "tested_system": "fastgpt",
+        "track": "PUBLIC", "value": value, "unit": "ratio", "status": "red",
+        "reason": None, "diagnostic_id": None, "record_kind": "formal",
+        "confidence_interval": {"lower": value - 0.01, "upper": value + 0.01},
+        "sample": {"valid_count": 220, "total_count": 220},
+        "coverage": {"complete": complete, "selected_count": 220},
+        "qualification": {"reportable": reportable, "reason": None},
+        "datasets": [{"dataset_id": "QA-D1", "version": "ed723a175597a21a",
+                      "sampling_strategy": "all", "selected_count": 220}],
+        "provenance": provenance,
+    }
+
+
+def _payload(run_id: str, batch_id: str, *, status: str = "partial", track: str = "PUBLIC",
+             tested_system: str = "fastgpt", value: float = 0.8,
+             finished: str | None = None, complete: bool = True,
+             system_version: str | None = SNAP) -> dict:
+    # Must stay inside the request/cycle window regardless of wall-clock time:
+    # tests run both early and late on the same machine day.
+    if finished is None:
+        finished = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+    result = _record(value, complete=complete, system_version=system_version)
+    result.update(track=track, tested_system=tested_system)
+    return {
+        "batch_id": batch_id, "scope": {"task_id": "openkb-eval", "adapter_id": "fg_whitebox",
+                                        "tested_system": tested_system, "track": track},
+        "status": status, "finished_at": finished, "started_at": finished,
+        "results": [result],
+    }
+
+
+def _store(path: Path, batches: list[tuple[str, str, dict]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE eval_batches (batch_id TEXT PRIMARY KEY, task_id TEXT NOT NULL, payload TEXT NOT NULL)")
+    conn.execute("CREATE TABLE eval_batch_runs (batch_id TEXT PRIMARY KEY, run_id TEXT NOT NULL)")
+    for run_id, batch_id, payload in batches:
+        conn.execute("INSERT INTO eval_batches VALUES (?,?,?)", (batch_id, "openkb-eval", json.dumps(payload)))
+        conn.execute("INSERT INTO eval_batch_runs VALUES (?,?)", (batch_id, run_id))
+    conn.commit()
+    conn.close()
+
+
+def _request(provider: ReportStoreRetestProvider, request_id: str = "retest:t2:test") -> VerificationRequest:
+    now = datetime.now(timezone.utc)
+    return VerificationRequest(
+        binding=RetestBinding(proposal_ref="proposal:t2-test", cycle_id="cycle:t2-test", request_id=request_id),
+        cycle=VerificationCycle(cycle_id="cycle:t2-test", starts_at=now - timedelta(hours=1), ends_at=now + timedelta(hours=1)),
+        requested_at=now - timedelta(minutes=30), scope=provider.scope, system_version=SNAP,
+        source_task_id=provider.baseline_task_id, source_batch_id=provider.baseline_batch_id,
+        metric_versions={"recall_in_domain": "registry-v1:policy-v1"}, is_mock=False,
+    )
+
+
+def _provider(tmp_path: Path, *, formal: bool = True, runner_identity: str = "flags",
+              runner_script: Path | None = None, **overrides) -> ReportStoreRetestProvider:
+    baseline = tmp_path / "baseline.db"
+    _store(baseline, [(BASE_RUN, BASE_BATCH, _payload(BASE_RUN, BASE_BATCH, finished="2026-12-20T12:00:00+00:00"))])
+    if runner_script is None:
+        runner_script = tmp_path / "scripts" / "metrics_run_adapter.py"
+        runner_script.parent.mkdir(parents=True, exist_ok=True)
+        runner_script.write_text(
+            "# fixture runner: --adapter fg_whitebox --adapter-id --target-id --base-url "
+            "OPENKB_EVAL_PROBE_SERVICE_URL\n",
+            encoding="utf-8",
+        )
+    kwargs = dict(
+        baseline_store=baseline, baseline_task_id=BASE_RUN, baseline_batch_id=BASE_BATCH,
+        baseline_system_version=SNAP, current_version=lambda: SNAP, dependency_root=tmp_path,
+        adapter_config=tmp_path / "adapter.yaml", base_url="http://127.0.0.1:18110",
+        qa_path=QA, dataset_id="QA-D1", dataset_version="ed723a175597a21a",
+        target_id="fastgpt", adapter_id="fg_whitebox", track="PUBLIC",
+        metric_ids=["recall_in_domain"], retests_dir=tmp_path / "retests",
+        token_env="OPENKB_EVALAGENT_PROBE_TOKEN", runner_script=runner_script,
+        runner_identity=runner_identity, formal=formal, transport="fg_whitebox",
+        timeout_s=60, prefix="fastgpt",
+    )
+    kwargs.update(overrides)
+    return ReportStoreRetestProvider(**kwargs)
+
+
+def test_selects_public_partial_target_batch_over_later_private_batch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path)
+    out = tmp_path / "out"
+    public = _payload("RUN-20261223-0001", "public-batch", status="partial", value=0.3227)
+    private = _payload("RUN-20261223-0001", "private-batch", status="partial", track="PRIVATE", value=0.1)
+    # PUBLIC inserted first; PRIVATE is the later row and must not win.
+    _store(out / "report_store.db", [("RUN-20261223-0001", "public-batch", public),
+                                     ("RUN-20261223-0001", "private-batch", private)])
+    req = _request(provider)
+    selected, reasons = provider._select_completed(out, req, task_id="RETEST-" + "a" * 20)
+    assert selected is not None, reasons
+    run_id, batch_id, payload = selected
+    assert (run_id, batch_id) == ("RUN-20261223-0001", "public-batch")
+    assert payload["status"] == "partial"
+    batch = provider._load_completed(out, request=req, task_id="RETEST-" + "a" * 20)
+    assert batch is not None and batch[1] == "public-batch"
+
+
+def test_incomplete_partial_target_is_rejected_with_reason(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path)
+    out = tmp_path / "out"
+    payload = _payload("RUN-20261223-0001", "incomplete-batch", value=0.1, complete=False)
+    _store(out / "report_store.db", [("RUN-20261223-0001", "incomplete-batch", payload)])
+    req = _request(provider)
+    selected, reasons = provider._select_completed(out, req, task_id="RETEST-" + "b" * 20)
+    assert selected is None
+    assert any("incomplete-batch" in reason for reason in reasons)
+
+
+def test_unknown_identity_is_rejected_for_repo_runner_contract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path)
+    out = tmp_path / "out"
+    payload = _payload("RUN-20261223-0001", "unknown-batch", tested_system="unknown")
+    payload["results"][0]["tested_system"] = "unknown"
+    _store(out / "report_store.db", [("RUN-20261223-0001", "unknown-batch", payload)])
+    req = _request(provider)
+    selected, reasons = provider._select_completed(out, req, task_id="RETEST-" + "c" * 20)
+    assert selected is None
+    assert any("unknown" in reason or "目标" in reason for reason in reasons)
+
+
+def test_baseline_batch_is_never_selected_as_fresh_measurement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path)
+    out = tmp_path / "out"
+    payload = _payload(BASE_RUN, BASE_BATCH, value=0.8)
+    _store(out / "report_store.db", [(BASE_RUN, BASE_BATCH, payload)])
+    req = _request(provider)
+    selected, reasons = provider._select_completed(out, req, task_id="RETEST-" + "d" * 20)
+    assert selected is None
+    assert any("基线" in reason or "复用" in reason for reason in reasons)
+
+
+def test_repo_runner_command_carries_identity_and_live_version(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path)
+    captured: dict = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = list(command)
+        captured["env"] = dict(kwargs["env"])
+        Path(command[command.index("--store") + 1]).write_bytes(b"")
+        return type("R", (), {"returncode": 0})()
+
+    monkeypatch.setattr("openkb_eval.evolve.report_store_retest.subprocess.run", fake_run)
+    provider._run_metrics_runner(tmp_path / "run")
+    cmd = captured["command"]
+    assert cmd[cmd.index("--adapter") + 1] == "fg_whitebox"
+    assert cmd[cmd.index("--adapter-id") + 1] == "fg_whitebox"
+    assert cmd[cmd.index("--target-id") + 1] == "fastgpt"
+    assert captured["env"]["OPENKB_EVAL_PROBE_SERVICE_URL"] == "http://127.0.0.1:18110"
+    assert captured["env"]["OPENKB_EVAL_PROBE_TOKEN"] == "test-secret"
+    assert captured["env"]["OPENKB_EVAL_TARGET_VERSION"] == SNAP
+    assert captured["env"]["OPENKB_EVAL_AGENT_AUTO"] == "0"
+
+
+def test_missing_ledger_recovers_completed_artifact_without_rerun(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path, formal=False)
+    req = _request(provider, request_id="retest:t2:recover")
+    # A crash after runner commit but before the ledger write leaves only the
+    # deterministic request directory + real report store.
+    out_dir = provider._out_dir(req.binding.request_id)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _store(out_dir / "report_store.db", [
+        ("RUN-20261223-0001", "recovered-batch", _payload("RUN-20261223-0001", "recovered-batch", status="partial")),
+    ])
+    monkeypatch.setattr(provider, "_run_metrics_runner", lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not rerun")))
+    task_id = provider.submit(req)
+    assert task_id.startswith("RETEST-")
+    batch = provider.lookup(req)
+    assert batch is not None and batch.batch_id == "recovered-batch"
+    row = sqlite3.connect(provider.retests_dir / "retest_ledger.sqlite3")
+    row.row_factory = sqlite3.Row
+    ledger = row.execute("SELECT * FROM retest_requests WHERE request_id=?", (req.binding.request_id,)).fetchone()
+    assert ledger["status"] == "completed" and ledger["run_id"] == "RUN-20261223-0001"
+    assert ledger["batch_id"] == "recovered-batch" and ledger["recovery_count"] == 1
+    row.close()
+
+
+def test_portable_config_expands_env_and_declares_version_unavailable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    tool = tmp_path / "tool"
+    (tool / "eval").mkdir(parents=True)
+    (tool / "eval" / "datasets").mkdir()
+    shutil.copy2(QA, tool / "eval" / "datasets" / "qa.jsonl")
+    _store(tool / "eval" / "report_store.db", [
+        (BASE_RUN, BASE_BATCH, _payload(BASE_RUN, BASE_BATCH, finished="2026-12-20T12:00:00+00:00")),
+    ])
+    (tool / "scripts").mkdir()
+    (tool / "scripts" / "metrics_run_adapter.py").write_text("# fixture\n", encoding="utf-8")
+    # The portable config anchors repo-relative runner_script at the project
+    # root (the parent of config/), so provide the repo-local runner as well.
+    (tmp_path / "scripts").mkdir()
+    (tmp_path / "scripts" / "metrics_run_adapter.py").write_text("# fixture\n", encoding="utf-8")
+    (tool / "adapters").mkdir()
+    (tool / "adapters" / "adapter.yaml").write_text("name: fixture\n", encoding="utf-8")
+    monkeypatch.setenv("OPENKB_EVAL_MAIN_ROOT", str(tool))
+    cfg = {
+        "kind": "report_store_runner", "baseline_store": "${OPENKB_EVAL_MAIN_ROOT}/eval/report_store.db",
+        "baseline_task_id": BASE_RUN, "baseline_batch_id": BASE_BATCH,
+        "baseline_system_version": "unverified:fastgpt-effective-version-unavailable",
+        "current_version": {"kind": "unavailable", "target_id": "fastgpt", "reason": "no controlled version read"},
+        "dependency_root": "${OPENKB_EVAL_MAIN_ROOT}",
+        "adapter_config": "${OPENKB_EVAL_MAIN_ROOT}/adapters/adapter.yaml",
+        "qa_path": "${OPENKB_EVAL_MAIN_ROOT}/eval/datasets/qa.jsonl",
+        "runner_script": "scripts/metrics_run_adapter.py", "python_executable": "",
+        "retests_dir": "results/retests", "base_url": "http://127.0.0.1:18110",
+        "dataset_id": "QA-D1", "target_id": "fastgpt", "adapter_id": "fg_whitebox",
+        "transport": "fg_whitebox", "track": "PUBLIC", "metric_ids": ["recall_in_domain"],
+        "token_env": "OPENKB_EVALAGENT_PROBE_TOKEN", "level": "T2", "formal": True,
+    }
+    cfg_path = tmp_path / "config" / "retest.json"
+    cfg_path.parent.mkdir()
+    cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+    resolved = resolve_retest_config_paths(cfg, config_path=cfg_path)
+    assert resolved["baseline_store"].startswith(str(tool))
+    assert resolved["retests_dir"].endswith("results\\retests") or resolved["retests_dir"].endswith("results/retests")
+    coord = build_report_store_retest_coordinator(None, cfg_path)
+    provider = coord.provider
+    assert provider.current_version_is_live is False
+    with pytest.raises(Exception) as exc:
+        provider.current_version()
+    assert "真实版本不可用" in str(exc.value)
+    monkeypatch.delenv("OPENKB_EVAL_MAIN_ROOT")
+    with pytest.raises(ValueError, match="OPENKB_EVAL_MAIN_ROOT"):
+        build_report_store_retest_coordinator(None, cfg_path)

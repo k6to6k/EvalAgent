@@ -197,6 +197,12 @@ def qualify_configured_baseline(
         cfg = json.loads(path.read_text(encoding="utf-8-sig"))
         if not isinstance(cfg, dict):
             raise ValueError("顶层不是对象")
+        # Expand ${ENV}/%ENV% references and anchor relative paths before any
+        # consumer reads baseline_store/qa_path.  The pure helper is shared
+        # with build_retest_coordinator() and release/control so capability
+        # pages, pre-implementation lock and the runner never disagree.
+        from openkb_eval.evolve.report_store_retest import resolve_retest_config_paths
+        cfg = resolve_retest_config_paths(cfg, config_path=path)
     except Exception as exc:
         report = {
             "schema": SCHEMA, "qualified": False, "config_path": str(path),

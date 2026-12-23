@@ -363,6 +363,8 @@ class MetricSample:
     # Shared source diagnostics apply only to the selected rule window.
     point_comparison_issues: tuple[str | None, ...] = ()
     point_comparison_keys: tuple[str | None, ...] = ()
+    #: 逐期受控语料漂移声明（仅 shared_input 解析出的合法声明）；旧输入/默认严格为空。
+    point_comparison_series: tuple[dict[str, Any] | None, ...] = ()
     point_evidence_refs: tuple[tuple[str, ...], ...] = ()
     #: 逐期语料/题集指纹（corpus / dataset），来源为 provenance.fingerprints。
     #: 仅指纹依赖类指标用它判可比；上游未提供时保持空元组。
@@ -406,6 +408,7 @@ class MetricSample:
                             ("point_ci_uppers", self.point_ci_uppers),
                             ("point_comparison_issues", self.point_comparison_issues),
                             ("point_comparison_keys", self.point_comparison_keys),
+                            ("point_comparison_series", self.point_comparison_series),
                             ("point_fingerprints", self.point_fingerprints),
                             ("point_targets", self.point_targets),
                             ("point_record_kinds", self.point_record_kinds),

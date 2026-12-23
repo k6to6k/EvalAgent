@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os as _os
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field, replace
@@ -1374,6 +1375,13 @@ def run_batch(
                 "trigger_level": trigger_level,
                 "wire_contract_version": WIRE_CONTRACT_VERSION,
                 "material_origin": "historical_safety_replay" if t0_replay else material_origin,
+                # Optional target-version binding supplied by the retest host
+                # only when it has a controlled, fresh read of the target's
+                # actual version.  Absent env => field omitted/None and formal
+                # verification remains fail-closed; we never invent a value.
+                "system_version": (
+                    _os.environ.get("OPENKB_EVAL_TARGET_VERSION", "").strip() or None
+                ),
                 "execution_profile": "t0_evidence_replay"
                 if t0_replay
                 else registrations[code].execution_profile,

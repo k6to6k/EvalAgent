@@ -19,6 +19,93 @@ from openkb_eval.evolve.stages.perception import PerceptionInput
 #: 共享库中由本地模拟/离线运行时写入的 operator；这些批次不得进入正式趋势。
 _MOCK_OPERATORS = frozenset({"mock-handoff", "agent-offline"})
 
+#: 受控语料漂移实验序列（provenance.comparison_series）的契约常量。
+#: 字段与语义见 docs/语料增长趋势可比性方案_智能体组提案.md 与
+#: docs/corpus_growth_trend_contract.md；扩展策略/版本/轴时必须显式升级版本。
+COMPARISON_SERIES_POLICY = "controlled_corpus_drift"
+COMPARISON_SERIES_VERSION = 1
+COMPARISON_SERIES_AXES = frozenset({"snapshot_version"})
+_COMPARISON_SERIES_KEYS = frozenset({
+    "series_id", "policy", "version", "corpus_axis", "metric_ids",
+})
+
+
+@dataclass(frozen=True)
+class ComparisonSeries:
+    """一条显式声明的受控语料漂移序列（仅允许在声明完整且指标获授权时生效）。"""
+
+    series_id: str
+    policy: str
+    version: int
+    corpus_axis: str
+    metric_ids: tuple[str, ...]
+
+    def authorizes(self, metric_id: str) -> bool:
+        return metric_id in self.metric_ids
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "series_id": self.series_id,
+            "policy": self.policy,
+            "version": self.version,
+            "corpus_axis": self.corpus_axis,
+            "metric_ids": list(self.metric_ids),
+        }
+
+
+def parse_comparison_series(value: Any) -> tuple[ComparisonSeries | None, str | None]:
+    """Parse ``provenance.comparison_series``.
+
+    Returns ``(None, None)`` when the optional field is absent and
+    ``(None, reason)`` when it is present but invalid.  Invalid declarations are
+    never silently accepted: callers append ``reason`` to ``comparison_issue``
+    and fall back to the original strict comparison key.
+    """
+    if value is None:
+        return None, None
+    prefix = "comparison_series 声明无效："
+    if not isinstance(value, dict):
+        return None, prefix + "必须为对象，退回原始语料指纹严格比较"
+    unknown = sorted(set(value) - _COMPARISON_SERIES_KEYS)
+    if unknown:
+        return None, prefix + f"含未知字段 {unknown}，退回原始语料指纹严格比较"
+    missing = [key for key in ("series_id", "policy", "version", "corpus_axis", "metric_ids")
+               if key not in value]
+    if missing:
+        return None, prefix + f"缺少字段 {missing}，退回原始语料指纹严格比较"
+    series_id = value.get("series_id")
+    if not isinstance(series_id, str) or not series_id.strip():
+        return None, prefix + "series_id 必须为非空字符串，退回原始语料指纹严格比较"
+    policy = value.get("policy")
+    if policy != COMPARISON_SERIES_POLICY:
+        return None, prefix + (
+            f"policy 只允许 {COMPARISON_SERIES_POLICY}（实际 {policy!r}），"
+            "退回原始语料指纹严格比较"
+        )
+    version = value.get("version")
+    if type(version) is not int or version != COMPARISON_SERIES_VERSION:
+        return None, prefix + (
+            f"version 只允许 {COMPARISON_SERIES_VERSION}（实际 {version!r}），"
+            "退回原始语料指纹严格比较"
+        )
+    corpus_axis = value.get("corpus_axis")
+    if not isinstance(corpus_axis, str) or corpus_axis not in COMPARISON_SERIES_AXES:
+        return None, prefix + (
+            f"corpus_axis 只允许 {sorted(COMPARISON_SERIES_AXES)}（实际 {corpus_axis!r}），"
+            "退回原始语料指纹严格比较"
+        )
+    metric_ids = value.get("metric_ids")
+    if (not isinstance(metric_ids, list) or not metric_ids
+            or any(not isinstance(item, str) or not item.strip() for item in metric_ids)):
+        return None, prefix + "metric_ids 必须为非空指标名列表，退回原始语料指纹严格比较"
+    normalized = [item.strip() for item in metric_ids]
+    if len(set(normalized)) != len(normalized):
+        return None, prefix + "metric_ids 不能重复，退回原始语料指纹严格比较"
+    return ComparisonSeries(
+        series_id=series_id.strip(), policy=policy, version=version,
+        corpus_axis=corpus_axis, metric_ids=tuple(sorted(normalized)),
+    ), None
+
 
 @dataclass(frozen=True)
 class EffectiveTarget:
@@ -77,6 +164,16 @@ class SharedPoint:
     evidence_issue: str | None = None
     #: 样本计数矛盾（有效数超过总数等）时保留的明确原因。
     sample_issue: str | None = None
+    #: 可选受控语料漂移序列声明（provenance.comparison_series 解析结果）；未声明为 None。
+    comparison_series: ComparisonSeries | None = None
+    #: 显式声明非法时的原因；合法或未声明时为 None。
+    comparison_series_issue: str | None = None
+    #: 目标系统与适配器快照；受控序列键据此继续严格校验 target/adapter。
+    target_id: str | None = None
+    adapter_code: str | None = None
+    #: 原始 run_metric 主键与 scopes[] 下标，供趋势报告定位原始证据。
+    run_id: int | None = None
+    scope_index: int | None = None
 
     @property
     def dataset_label(self) -> str:
@@ -84,7 +181,49 @@ class SharedPoint:
                         for code in self.datasets) or "UNVERIFIED"
 
     @property
+    def comparison_series_authorized(self) -> bool:
+        """声明合法且当前指标在 metric_ids 白名单内；否则继续严格比较。"""
+        series = self.comparison_series
+        return (series is not None and self.comparison_series_issue is None
+                and series.authorizes(self.metric_id))
+
+    def _controlled_comparison_key(self) -> str | None:
+        """受控序列键：仅当声明合法、指标获授权且原始 corpus/dataset 指纹齐全。"""
+        series = self.comparison_series
+        if (series is None or self.comparison_series_issue is not None
+                or not series.authorizes(self.metric_id)):
+            return None
+        if not self.fingerprints or any(
+            not stamp.get("corpus") or not stamp.get("dataset")
+            for stamp in self.fingerprints.values()
+        ):
+            # 缺原始指纹时不得用 series 掩盖：退回严格键，且 comparison_issue 已拒绝。
+            return None
+        return _json([
+            COMPARISON_SERIES_POLICY,
+            series.series_id, series.policy, series.version, series.corpus_axis,
+            list(series.metric_ids),
+            # 提案键之外显式纳入 target_id / adapter_code：load_shared_batch 已按
+            # system + adapter 过滤，这里再在 SharedPoint 层保证不跨目标/适配器混序列。
+            self.target_id, self.adapter_code,
+            self.datasets, self.track, self.question_source,
+            self.dataset_versions,
+            {code: stamp["dataset"] for code, stamp in self.fingerprints.items()},
+            self.metric_versions, self.unit,
+            self.effective_target.comparison_key if self.effective_target else None,
+        ])
+
+    @property
+    def comparison_key_kind(self) -> str:
+        """``controlled_corpus_drift`` 表示本点使用受控序列键；``strict`` 为默认严格键。"""
+        return "controlled_corpus_drift" if self._controlled_comparison_key() is not None else "strict"
+
+    @property
     def comparison_key(self) -> str:
+        controlled = self._controlled_comparison_key()
+        if controlled is not None:
+            return controlled
+        # 默认/严格回退：与未引入 comparison_series 之前逐字节一致。
         return _json([self.datasets, self.track, self.question_source, self.dataset_versions,
                       self.fingerprints, self.metric_versions, self.unit,
                       self.effective_target.comparison_key if self.effective_target else None])
@@ -170,6 +309,7 @@ def _read_point(
     row: sqlite3.Row, scope: dict[str, Any], index: int, versions: dict[str, str | None],
     targets: list[sqlite3.Row], known_evidence: set[str], *, task_id: str | None,
     diagnostic_id: str | None, diagnostic_origin: bool,
+    target_id: str | None = None, adapter_code: str | None = None,
 ) -> SharedPoint:
     started = _timestamp(row["started_at"])
     target, target_issue = _target(targets, started)
@@ -195,6 +335,7 @@ def _read_point(
     stamps = _object(lineage.get("fingerprints"))
     fingerprints = {code: {kind: _text(_object(stamps.get(code)).get(kind))
                            for kind in ("corpus", "dataset")} for code in datasets}
+    series, series_issue = parse_comparison_series(lineage.get("comparison_series"))
     metric_versions = {key: value for key in ("probe_version", "scoring_version", "registry_version")
                        if (value := _text(lineage.get(key)))}
     comparison = []
@@ -209,6 +350,14 @@ def _read_point(
                for stamp in fingerprints.values() for value in stamp.values()):
         origin = _text(lineage.get("corpus_fingerprint_source"))
         comparison.append("缺语料或题集指纹" + (f"（{origin}）" if origin else ""))
+    if series_issue:
+        comparison.append(series_issue)
+    elif series is not None and (not fingerprints or any(
+            not stamp.get("corpus") or not stamp.get("dataset")
+            for stamp in fingerprints.values())):
+        comparison.append(
+            "受控序列声明要求各数据集原始 corpus/dataset 指纹齐全，不能用 comparison_series 掩盖缺指纹"
+        )
     if len(metric_versions) != 3:
         comparison.append("指标口径版本缺失")
     # A judge's scoring or prompt revision also changes the comparable cohort when supplied.
@@ -310,6 +459,7 @@ def _read_point(
         _text(lineage.get("corpus_fingerprint_source")),
         reportable, qualification_reason, sample_eligible, coverage_complete,
         invalid_refs, evidence_issue, sample_issue,
+        series, series_issue, target_id, adapter_code, row["run_id"], index,
     )
 
 
@@ -364,6 +514,11 @@ def _series(anchor: SharedPoint, history: list[SharedPoint], window: int, target
         point_comparison_issues=tuple(p.comparison_issue for p in selected),
         point_fingerprints=tuple(_point_fingerprints(p) for p in selected),
         point_comparison_keys=tuple(p.comparison_key for p in selected),
+        point_comparison_series=tuple(
+            p.comparison_series.as_dict()
+            if p.comparison_series is not None and p.comparison_series_issue is None else None
+            for p in selected
+        ),
         point_evidence_refs=tuple(p.evidence_refs for p in selected),
         point_targets=tuple(
             {
@@ -421,6 +576,7 @@ def _load(db: sqlite3.Connection, run_code: str, ruleset: RuleSet) -> SharedBatc
         raise ConfigError("共享库批次为模拟或离线运行，不能用于正式趋势",
                           error_code="SHARED_RUN_MOCK")
     target_id = anchor["system_code"]
+    adapter_code = anchor["adapter_code_snapshot"]
     anchor_time = _timestamp(anchor["started_at"])
     target_rows: dict[str, list[sqlite3.Row]] = defaultdict(list)
     for row in db.execute("SELECT * FROM metric_target WHERE system_id = ? OR system_id IS NULL",
@@ -472,6 +628,7 @@ def _load(db: sqlite3.Connection, run_code: str, ruleset: RuleSet) -> SharedBatc
                 row, scope, i, versions[run_id], target_rows[row["metric_code"]], evidence[run_id],
                 task_id=_text(payload.get("task_id")), diagnostic_id=diagnostic_id,
                 diagnostic_origin=bool(diagnostic_id or row["is_retest"]),
+                target_id=target_id, adapter_code=adapter_code,
             )
             all_points.append(point)
             by_scope[(point.metric_id, point.scope_key)].append(point)

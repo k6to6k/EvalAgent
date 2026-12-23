@@ -616,6 +616,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         cfg = json.loads(args.config.read_text(encoding="utf-8-sig"))
         if not isinstance(cfg, dict):
             raise ValueError("配置须为对象")
+        from openkb_eval.evolve.report_store_retest import resolve_retest_config_paths
+        cfg = resolve_retest_config_paths(cfg, config_path=args.config)
     except Exception as exc:
         print(json.dumps({"qualified": False, "error": f"CONFIG_INVALID: {exc}"}, ensure_ascii=False))
         return 2

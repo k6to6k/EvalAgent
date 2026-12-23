@@ -99,16 +99,23 @@ def resolve_runtime_binding(
     if rules is None:
         raise ConfigError("正式运行缺少规则文件", error_code="RULES_NOT_CONFIGURED")
 
+    # Precedence for the shared input: explicit CLI > dedicated environment
+    # variables > agent.yaml > legacy built-in fallback.  The environment names
+    # reuse the runner-side shared-input variable so a retest child and the
+    # formal manager read the same database; the anchor has its own override so
+    # an operator cannot accidentally keep an anchor from another database.
+    shared_env = str(source.get("OPENKB_EVAL_AGENT_SHARED_DB") or "").strip()
+    run_env = str(source.get("OPENKB_EVAL_AGENT_SHARED_RUN") or "").strip()
     shared_db_value = (
         shared_path
-        if shared_path is not None
-        else (settings.services.history_db or None)
+        if shared_path not in (None, "")
+        else (shared_env or settings.services.history_db or None)
     )
     resolved_shared = _resolve(root_path, shared_db_value) or (root_path / DEFAULT_SHARED_PATH_REL).resolve()
     resolved_shared_run = (
         shared_run
         if shared_run not in (None, "")
-        else (settings.services.history_run_code or DEFAULT_SHARED_RUN)
+        else (run_env or settings.services.history_run_code or DEFAULT_SHARED_RUN)
     )
 
     retrieval_raw = retrieval_config_path
@@ -257,12 +264,20 @@ def build_formal_router(
         retrieval = None
     elif retrieval is not None and not Path(retrieval).is_file():
         retrieval = None
-    return build_change_executor_router(
+    router = build_change_executor_router(
         target_id=str(binding["target_id"]),
         calibration_path=calibration_path,
         redteam_dir=redteam_dir,
         retrieval_config_path=retrieval,
     )
+    # Expose the declared authorization + effective settings to the shared
+    # capability model / pre-signature checks.  This is read-only metadata;
+    # it never makes an undeclared or unsupported change executable.
+    settings = binding.get("settings")
+    if settings is not None:
+        router.authorized_targets = tuple(settings.services.authorized_targets or ())
+        router.settings = settings
+    return router
 
 
 #: Explicit allowlist of targets for which a controlled local retrieval-config

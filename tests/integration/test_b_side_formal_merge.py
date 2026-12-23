@@ -2039,11 +2039,14 @@ def test_required_approvals_match_effective_risk_and_gate_high_risk(tmp_path: Pa
     # 2) Declared LOW but a high-risk target component -> effective HIGH -> still 2 signatures.
     root = tmp_path / "effective_high"
     target = _target(root)
-    service, router = _open(root, target, target_id="wiki_zh.security")
+    # Effective-HIGH comes from the controlled retrieval component itself;
+    # wiki_zh.security was a pre-T3 synthetic alias and is intentionally not a
+    # controlled retrieval target in the capability allowlist.
+    service, router = _open(root, target, target_id="wiki_zh")
     writes = _instrument(router)
     try:
         proposal = _submission(
-            "PROP-RISK-EFFECTIVE", risk=RiskLevel.LOW, target_id="wiki_zh.security",
+            "PROP-RISK-EFFECTIVE", risk=RiskLevel.LOW, target_id="wiki_zh",
         )
         evaluation = evaluate(proposal.proposal)
         assert evaluation.declared is RiskLevel.LOW
