@@ -1381,7 +1381,7 @@ def main() -> None:
     parser.add_argument("--profile", choices=("isolated", "formal"), default="isolated",
                         help="isolated keeps prior local acceptance; formal requires all live capabilities")
     parser.add_argument("--config", type=Path, default=None,
-                        help="agent.yaml 路径（默认 data/wiki_e2e/agent.wiki.yaml）")
+                        help="agent.yaml 路径（默认 data/wiki_e2e/agent.yaml）")
     parser.add_argument("--retrieval-config", type=Path, default=None,
                         help="检索配置受控目标（默认 OPENKB_RETRIEVAL_CONFIG 或 results/wiki_retrieval_config.json）")
     parser.add_argument("--shared-path", type=Path, default=None, help="共享输入库；默认取 config/history 或 data/wiki_e2e/shared_v13.sqlite3")
@@ -1406,7 +1406,7 @@ def main() -> None:
     if (args.calibration is None) == (args.redteam_dir is None):
         raise SystemExit("exactly one of --calibration or --redteam-dir is required")
     accounts, roster = load_accounts(args.accounts)
-    config_path = (args.config or (ROOT / "data" / "wiki_e2e" / "agent.wiki.yaml")).resolve()
+    config_path = (args.config or (ROOT / "data" / "wiki_e2e" / "agent.yaml")).resolve()
     evidence_dir = (args.evidence_dir or (args.db.parent / (args.db.name + ".evidence"))).resolve()
     evidence_dir.mkdir(parents=True, exist_ok=True)
     # 开箱幂等初始化（A 侧）：确保执行器目标文件存在，避免干净环境首次启动缺文件。

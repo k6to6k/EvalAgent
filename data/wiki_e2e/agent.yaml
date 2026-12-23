@@ -54,8 +54,9 @@ paths:
   run_db: ''
   results_dir: ./results
 services:
-  # target 不写死：由 formal_server --target-id 注入（默认 fastgpt），同一份配置可指向不同被测系统。
-  target: ''
+  # D-3 裁决：自建 wiki 不再作为标准，后续只跑真实服务（fastgpt）。target 直接写死为 fastgpt，
+  # 仍可用 formal_server --target-id 覆盖以指向其它被测系统（resolve_runtime_binding 要求 target 非空）。
+  target: 'fastgpt'
   adapter_id: fg_whitebox
   workspace_id: '1'
   track: PUBLIC

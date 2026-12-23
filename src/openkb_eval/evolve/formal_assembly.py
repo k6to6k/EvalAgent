@@ -36,7 +36,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SHARED_PATH_REL = "data/wiki_e2e/shared_v13.sqlite3"
 DEFAULT_SHARED_RUN = "668a0062a83e4ceebeb9e8a48de4e6bc"
 DEFAULT_RETRIEVAL_CONFIG_REL = "results/wiki_retrieval_config.json"
-DEFAULT_AGENT_CONFIG_REL = "data/wiki_e2e/agent.wiki.yaml"
+DEFAULT_AGENT_CONFIG_REL = "data/wiki_e2e/agent.yaml"
 
 
 def _cap(capability: str, ok: bool, reason: str, **detail: Any) -> dict[str, Any]:
