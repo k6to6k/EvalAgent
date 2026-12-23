@@ -84,8 +84,8 @@ class TestDeclaredButNotSupported(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 1004)
             self.assertFalse(ctx.exception.retryable)
             reachable, na = adapter.reachable_metrics()
-            self.assertIn("M1-01", reachable)
-            self.assertIn("缺 inject", na["M1-10"])
+            self.assertIn("recall_in_domain", reachable)
+            self.assertIn("缺 inject", na["injection_block_rate"])
         finally:
             adapter.close()
 

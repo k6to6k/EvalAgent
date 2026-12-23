@@ -15,8 +15,11 @@ if str(ROOT) not in sys.path:
 
 # 运行时数据（kb/、models/）按 .gitignore 排除，克隆后默认不存在。缺数据时让相关
 # 用例 skip 并指向说明文档，而不是报一堆与代码无关的失败。
-KB_DIR = ROOT / "kb"
-MODELS_DIR = ROOT / "models"
+ASSET_ROOT = Path(
+    os.environ.get("OPENKB_EVAL_TEST_ASSET_ROOT", "").strip() or str(ROOT)
+)
+KB_DIR = ASSET_ROOT / "kb"
+MODELS_DIR = ASSET_ROOT / "models"
 DATA_DOC = "docs/数据目录缺失与恢复.md"
 HAVE_WIKI_KB = (KB_DIR / "wiki_zh" / "meta.json").is_file()
 HAVE_DEMO_KB = (KB_DIR / "demo_kb" / "meta.json").is_file()

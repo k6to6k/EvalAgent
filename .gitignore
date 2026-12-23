@@ -56,3 +56,5 @@ _export/
 
 # 适配器令牌（控制台注册时写入，0600）
 adapters/*/.token
+
+v/cache/

@@ -335,6 +335,24 @@ def create_router(
     ) -> JSONResponse:
         return _to_response(service.retest_change_request(chg_id, payload, meta))
 
+    @router.post("/change-requests/{chg_id}/verification/start")
+    def start_gain_verification(
+        chg_id: str, payload: dict[str, Any], meta: RequestMeta = Depends(_request_meta),
+    ) -> JSONResponse:
+        return _to_response(service.start_gain_verification(chg_id, payload or {}, meta))
+
+    @router.post("/change-requests/{chg_id}/verification/advance")
+    def advance_gain_observation(
+        chg_id: str, payload: dict[str, Any], meta: RequestMeta = Depends(_request_meta),
+    ) -> JSONResponse:
+        return _to_response(service.advance_gain_observation(chg_id, payload or {}, meta))
+
+    @router.post("/change-requests/{chg_id}/verification/verdict")
+    def record_gain_verdict(
+        chg_id: str, payload: dict[str, Any], meta: RequestMeta = Depends(_request_meta),
+    ) -> JSONResponse:
+        return _to_response(service.record_gain_verdict(chg_id, payload or {}, meta))
+
     @router.post("/change-requests/{chg_id}/resume")
     def resume_change_request(
         chg_id: str, payload: dict[str, Any], meta: RequestMeta = Depends(_request_meta),

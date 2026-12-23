@@ -22,7 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from openkb_eval.agent_core.models import ProposalStatus, TriggerLevel
 from openkb_eval.evolve.approval_guard import ApprovalRoster
@@ -65,7 +65,9 @@ _MANAGEMENT_SCHEMA = (
         deleted_at      TEXT,
         created_ts      REAL NOT NULL,
         request_id      TEXT,
-        idempotency_key TEXT
+        idempotency_key TEXT,
+        shared_run      TEXT,
+        anchor_kind     TEXT
     )
     """,
     """
@@ -186,6 +188,7 @@ def run_shared_diagnostics(
     shared_path: Path | str | None = None,
     shared_run: str = "668a0062a83e4ceebeb9e8a48de4e6bc",
     max_rounds: int = 3,
+    incident_db: Path | str | None = None,
     on_stage: Any | None = None,
     target_id: str | None = None,
 ) -> Any:
@@ -201,6 +204,10 @@ def run_shared_diagnostics(
     ``max_rounds`` 默认 3（多轮补查）：单轮（1）下归因常返回
     ``needs_further_probe=1`` → ``INSUFFICIENT_EVIDENCE`` → 不进进化、无提案；
     多轮可消除该回边并产出提案（与 RUN-WIKI-SHARED-009 的 ``--max-rounds 3`` 同口径）。
+
+    ``incident_db`` 可选：传给真实交接运行（``_run_handoff_live``）的执行期事件库
+    路径，供宿主把诊断期 incident DB 放入 ``runtime/evidence`` 目录；默认 ``None``
+    保持原有行为不变。
     """
     from openkb_eval.agent_core.agent_settings import DEFAULT_PROJECT_ROOT, load_agent_settings
     from openkb_eval.agent_core.errors import ConfigError
@@ -228,6 +235,16 @@ def run_shared_diagnostics(
     )
     batch = load_shared_batch(shared, shared_run, ruleset)
     replay_input = batch.perception_input
+    if replay_input.target_id == "fastgpt":
+        from openkb_eval.evolve.fastgpt_comparability import assess_fastgpt_run
+
+        comp = assess_fastgpt_run(shared, shared_run, root=DEFAULT_PROJECT_ROOT)
+        if not comp.formal_scoring_eligible:
+            raise ConfigError(
+                "FastGPT 输入不满足正式可比性（" + comp.classification + "）："
+                + "；".join(comp.reasons[:4]),
+                error_code="FASTGPT_INPUT_NOT_COMPARABLE",
+            )
 
     runtime = HandoffEvolutionRuntime(connection, Path(evidence_dir))
     return _run_handoff_live(
@@ -238,7 +255,7 @@ def run_shared_diagnostics(
         trigger_level=TriggerLevel(level),
         settings=settings,
         replay_input=replay_input,
-        incident_db=None,
+        incident_db=incident_db,
         input_source="shared",
         max_rounds=max_rounds,
         on_stage=on_stage,
@@ -369,6 +386,16 @@ class ManagementService:
         initialize_v12(self._connection, ddl)
         for statement in _MANAGEMENT_SCHEMA:
             self._connection.execute(statement)
+        # Forward-compatible migration for databases created before the
+        # anchor/evidence chain columns were persisted.  Additive only.
+        columns = {
+            row[1] for row in self._connection.execute("PRAGMA table_info(management_run_meta)")
+        }
+        for name in ("shared_run", "anchor_kind"):
+            if name not in columns:
+                self._connection.execute(
+                    f"ALTER TABLE management_run_meta ADD COLUMN {name} TEXT"
+                )
         self._connection.commit()
 
     def close(self) -> None:
@@ -611,7 +638,21 @@ class ManagementService:
             "duration": _duration_text(run_row["duration_ms"]),
             "duration_ms": run_row["duration_ms"],
             "report_id": self._report_for_run(run_id),
+            "shared_run": self._run_anchor_meta(run_id)[0],
+            "anchor_kind": self._run_anchor_meta(run_id)[1],
         }
+
+    def _run_anchor_meta(self, run_id: int) -> tuple[str | None, str | None]:
+        try:
+            row = self._connection.execute(
+                "SELECT shared_run, anchor_kind FROM management_run_meta WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+        except sqlite3.Error:
+            return (None, None)
+        if row is None:
+            return (None, None)
+        return (row["shared_run"], row["anchor_kind"])
 
     def _report_for_run(self, run_id: int) -> str | None:
         row = self._connection.execute(
@@ -644,11 +685,71 @@ class ManagementService:
                 datasets = self._resolve_datasets(body.get("dataset_ids"))
                 if adapter["status"] != "active" or adapter["negotiation_status"] != "done":
                     raise ApiError(2011, "所选适配器尚未完成能力协商，暂不可新增评测")
+                anchor_kind: str | None = None
+                formal_binding = getattr(self._runner, "binding", None)
+                if isinstance(formal_binding, Mapping) and formal_binding.get("shared_path"):
+                    from openkb_eval.evolve.anchor_qualification import assess_formal_anchor
+
+                    requested_anchor = shared_run or str(formal_binding.get("shared_run") or "").strip()
+                    if not requested_anchor:
+                        raise ApiError(1002, "正式模式必须提供共享库锚点批次")
+                    assessment = assess_formal_anchor(
+                        str(formal_binding["shared_path"]), requested_anchor,
+                        target_id=str(formal_binding.get("target_id") or ""),
+                        adapter_code=str(formal_binding.get("adapter_id") or "") or None,
+                        rules_path=formal_binding.get("rules_path"),
+                    )
+                    if not assessment.eligible:
+                        raise ApiError(
+                            2021,
+                            "所选批次不具备正式执行资格（"
+                            + "；".join(assessment.reasons[:3])
+                            + "）；构造/演示批次只允许在独立演示环境使用",
+                            data={
+                                "shared_run": requested_anchor,
+                                "anchor_kind": assessment.kind,
+                                "anchor_reasons": assessment.reasons[:12],
+                            },
+                        )
+                    if str(formal_binding.get("target_id") or "") == "fastgpt":
+                        from openkb_eval.agent_core.agent_settings import DEFAULT_PROJECT_ROOT
+                        from openkb_eval.evolve.fastgpt_comparability import assess_fastgpt_run
+
+                        comp = assess_fastgpt_run(
+                            formal_binding["shared_path"], requested_anchor,
+                            root=DEFAULT_PROJECT_ROOT,
+                        )
+                        if not comp.formal_scoring_eligible:
+                            raise ApiError(
+                                2021,
+                                "所选 FastGPT 批次不满足正式可比性（" + comp.classification + "）："
+                                + "；".join(comp.reasons[:3]),
+                                data={
+                                    "shared_run": requested_anchor,
+                                    "classification": comp.classification,
+                                    "reasons": comp.reasons[:12],
+                                },
+                            )
+                    if adapter["adapter_code"] != str(formal_binding.get("adapter_id") or ""):
+                        raise ApiError(
+                            1002,
+                            "所选适配器与正式运行绑定不一致，不能跨目标发起正式评测",
+                        )
+                    selected_codes = {str(item["dataset_code"]) for item in datasets}
+                    if selected_codes != set(assessment.datasets):
+                        raise ApiError(
+                            1002,
+                            "所选数据集范围与锚点批次不一致：所选 "
+                            + ",".join(sorted(selected_codes))
+                            + "；锚点 " + ",".join(assessment.datasets),
+                        )
+                    shared_run = requested_anchor
+                    anchor_kind = assessment.kind
                 now = self._now()
                 now_iso = now.isoformat()
                 now_ts = self._time_clock()
                 existing = self._find_idempotent(
-                    meta, int(adapter["id"]), level, now_ts,
+                    meta, int(adapter["id"]), level, now_ts, shared_run=shared_run,
                 )
                 if existing is not None:
                     data = {
@@ -656,6 +757,8 @@ class ManagementService:
                         "status": existing["status"],
                         "scoped_metrics": int(existing["metric_total"]),
                         "scoped_datasets": len(self._run_datasets(int(existing["id"]))),
+                        "shared_run": self._run_anchor_meta(int(existing["id"]))[0] or shared_run,
+                        "anchor_kind": self._run_anchor_meta(int(existing["id"]))[1] or anchor_kind,
                     }
                     return success(data, message="已受理", meta=meta, http_status=202)
 
@@ -687,9 +790,10 @@ class ManagementService:
                 )
                 run_id = int(cursor.lastrowid)
                 self._connection.execute(
-                    "INSERT INTO management_run_meta(run_id, created_ts, request_id, idempotency_key) "
-                    "VALUES (?, ?, ?, ?)",
-                    (run_id, now_ts, meta.request_id, meta.idempotency_key),
+                    "INSERT INTO management_run_meta(run_id, created_ts, request_id, idempotency_key, "
+                    "shared_run, anchor_kind) VALUES (?, ?, ?, ?, ?, ?)",
+                    (run_id, now_ts, meta.request_id, meta.idempotency_key,
+                     shared_run, anchor_kind),
                 )
                 for dataset in datasets:
                     self._connection.execute(
@@ -732,11 +836,14 @@ class ManagementService:
                 "status": row["status"],
                 "scoped_metrics": int(row["metric_total"]),
                 "scoped_datasets": len(datasets),
+                "shared_run": shared_run,
+                "anchor_kind": anchor_kind,
             }
             return success(data, message="已受理", meta=meta, http_status=202)
 
     def _find_idempotent(
         self, meta: RequestMeta, adapter_id: int, level: str, now_ts: float,
+        *, shared_run: str | None = None,
     ) -> sqlite3.Row | None:
         if meta.idempotency_key:
             row = self._connection.execute(
@@ -746,12 +853,18 @@ class ManagementService:
                 (meta.idempotency_key,),
             ).fetchone()
             if row is not None:
+                stored_anchor = self._run_anchor_meta(int(row["id"]))[0]
+                if (stored_anchor or "") != (shared_run or ""):
+                    raise ApiError(
+                        1042, "同一幂等键已用于其它锚点批次，不能改绑到新的批次",
+                    )
                 return row
         row = self._connection.execute(
             "SELECT r.* FROM run r JOIN management_run_meta m ON m.run_id = r.id "
             "WHERE r.adapter_id = ? AND r.level = ? AND m.deleted_at IS NULL "
+            "AND IFNULL(m.shared_run, '') = ? "
             "AND m.created_ts >= ? ORDER BY r.id DESC LIMIT 1",
-            (adapter_id, level, now_ts - 60.0),
+            (adapter_id, level, shared_run or "", now_ts - 60.0),
         ).fetchone()
         return row
 
@@ -770,18 +883,57 @@ class ManagementService:
         **不持** ``self._lock``——否则轮询 ``GET /runs/{id}`` 会等锁到诊断结束。
         异常不外泄到 HTTP 层：``_execute_diagnostics`` 内部已把失败落成明确终态。
         """
-        bg = sqlite3.connect(str(self.database), check_same_thread=False)
-        bg.row_factory = sqlite3.Row
+        bg: sqlite3.Connection | None = None
         try:
+            bg = sqlite3.connect(str(self.database), check_same_thread=False)
+            bg.row_factory = sqlite3.Row
             bg.execute("PRAGMA foreign_keys = ON")
             bg.execute("PRAGMA busy_timeout = 30000")
             self._execute_diagnostics(
                 run_id, run_code, adapter_id, level, conn=bg, shared_run=shared_run,
             )
         finally:
-            bg.close()
+            if bg is not None:
+                bg.close()
+            # A thread that dies before entering `_execute_diagnostics` must
+            # still release the concurrency slot claimed by `create_run`.
+            with self._lock:
+                self._live_progress.pop(run_code, None)
 
     def _execute_diagnostics(
+        self, run_id: int, run_code: str, adapter_id: int, level: str,
+        *, conn: sqlite3.Connection | None = None, shared_run: str | None = None,
+    ) -> None:
+        """Run one diagnostics job and always release its live-progress slot.
+
+        The slot is claimed synchronously in ``create_run`` before the worker
+        thread starts.  Any failure (runner error, DB error, thread death) must
+        release it; otherwise every later POST /runs would be blocked with the
+        concurrency guard.  A still-active row is marked failed with a concrete
+        error before re-raising.
+        """
+        db = conn if conn is not None else self._connection
+        try:
+            self._execute_diagnostics_body(
+                run_id, run_code, adapter_id, level, conn=conn, shared_run=shared_run,
+            )
+        except BaseException as exc:  # noqa: BLE001 - preserve the original failure
+            now_iso = self._now_iso()
+            try:
+                db.execute(
+                    "UPDATE run SET status = 'failed', progress = 1.0, error_message = ?, "
+                    "finished_at = ? WHERE id = ? AND status IN ('queued', 'running')",
+                    (f"诊断执行异常：{type(exc).__name__}: {str(exc)[:300]}", now_iso, run_id),
+                )
+                db.commit()
+            except Exception:  # noqa: BLE001 - never mask the original failure
+                pass
+            raise
+        finally:
+            with self._lock:
+                self._live_progress.pop(run_code, None)
+
+    def _execute_diagnostics_body(
         self, run_id: int, run_code: str, adapter_id: int, level: str,
         *, conn: sqlite3.Connection | None = None, shared_run: str | None = None,
     ) -> None:
@@ -907,10 +1059,12 @@ class ManagementService:
                 run_id, ts=finished.isoformat(), level="info",
                 message=f"诊断完成 终态={terminal_state}", conn=db,
             )
-        db.commit()
-        # 诊断结束（成功/失败均走到这里）：清掉内存实时进度，避免残留。
+        # Clear the in-memory progress before the terminal status becomes
+        # visible in a committed transaction, so a poll can never observe
+        # status=completed together with a stale live_stage.
         with self._lock:
             self._live_progress.pop(run_code, None)
+        db.commit()
 
     def current_runs(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
         limit, offset = parse_pagination(args)
@@ -1022,7 +1176,9 @@ class ManagementService:
         with self._lock:
             row = self._find_run(run_id)
             data = self._run_summary(row)
-            live = self._live_progress.get(str(row["run_code"]))
+            live = None
+            if str(row["status"]) not in _TERMINAL_RUN_STATUS:
+                live = self._live_progress.get(str(row["run_code"]))
             data["live_stage"] = dict(live) if live else None
         return success(data, meta=meta)
 
@@ -1128,6 +1284,7 @@ class ManagementService:
             "event_id": row["event_code"],
             "metric_code": metric_code,
             "metric_name": names.get(metric_code) or names.get(normalized) or metric_code,
+            "created_at": row["created_at"],
             "value": row["metric_value"],
             "breach": {"value": row["breach_value"], "desc": row["breach_desc"]},
             "duration": row["duration_desc"],
@@ -1135,6 +1292,9 @@ class ManagementService:
             "level": row["level"],
             "status": row["status"],
             "attribution_class": row["attribution_class"],
+            "run_id": row["run_id"],
+            "verification_run_id": row["verification_run_id"],
+            "closed_at": row["closed_at"],
         }
 
     def list_events(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
@@ -1176,6 +1336,19 @@ class ManagementService:
             ).fetchall()
             names = self._event_metric_names()
             items = [self._event_item(row, names) for row in rows]
+            manual_run_ids = sorted({int(row["run_id"]) for row in rows if row["run_id"] is not None})
+            run_codes: dict[int, str] = {}
+            if manual_run_ids:
+                placeholders = ",".join("?" for _ in manual_run_ids)
+                run_codes = {
+                    int(r["id"]): str(r["run_code"])
+                    for r in self._connection.execute(
+                        f"SELECT id, run_code FROM run WHERE id IN ({placeholders})",
+                        manual_run_ids,
+                    ).fetchall()
+                }
+            for item, row in zip(items, rows):
+                item["run_code"] = run_codes.get(int(row["run_id"])) if row["run_id"] is not None else None
         return success(page(items, total=total, limit=limit, offset=offset), meta=meta)
 
     def _table_exists(self, name: str) -> bool:
@@ -1375,7 +1548,14 @@ class ManagementService:
                 "record_type": "verification_record",
                 "kind": "formal_verification",
                 "is_gain_confirmation": bool(
-                    str(row["status"]) == "CONFIRMED" and archive_verdict == "gain_confirmed"
+                    str(row["status"]) == "CONFIRMED"
+                    and archive_verdict == "gain_confirmed"
+                    and str(row["rollback_status"]) == "NOT_REQUIRED"
+                    and row["rollback_at"] is None
+                ),
+                "is_rolled_back": bool(
+                    row["rollback_at"] is not None
+                    or str(row["rollback_status"]) not in {"NOT_REQUIRED", ""}
                 ),
                 "source": "formal_proposal_store",
                 "archive_ref": archive_ref or (
@@ -1468,6 +1648,27 @@ class ManagementService:
         """
         store = self._formal_store_wired()
         if store is None:
+            # A database may already contain the same-db formal schema while a
+            # caller constructed a bare ManagementService (for example an old
+            # plugin, script or test host that was not updated to the formal
+            # server).  If formal proposals for this event have already moved
+            # beyond pending, or a formal archive exists, falling back to the
+            # legacy rule would silently bypass the authoritative lifecycle.
+            # A pending-only legacy run keeps the A-baseline compatibility path.
+            formal_rows = self._formal_change_rows(row)
+            formal_archive = self._connection.execute(
+                "SELECT 1 FROM evolution_archive a "
+                "JOIN handoff_proposal_queue q ON q.proposal_id = a.proposal_id LIMIT 1"
+            ).fetchone() if self._table_exists("handoff_proposal_queue") else None
+            if formal_archive is not None or any(
+                str(item["status"]) != "pending" for item in formal_rows
+            ):
+                raise ApiError(
+                    2041,
+                    "检测到同库正式提案表，但当前服务未装配同库 FormalProposalStore；"
+                    "拒绝按旧兼容路径关单，禁止绕过收益确认与恢复验证门禁"
+                    f"（正式提案状态：{', '.join(sorted({str(item['status']) for item in formal_rows})) or '已有正式归档'}）",
+                )
             self._require_legacy_gain_confirmation(row)
             return None
         loop_ids = self._event_loop_ids(row)
@@ -1479,7 +1680,8 @@ class ManagementService:
         by_id = {int(item["id"]): item for item in formal_rows}
         marks = ",".join("?" for _ in loop_ids)
         archives = self._connection.execute(
-            "SELECT a.proposal_id, a.loop_id, a.verdict, a.closed_at FROM evolution_archive a "
+            "SELECT a.proposal_id, a.loop_id, a.verdict, a.rollback_at, a.closed_at "
+            "FROM evolution_archive a "
             f"WHERE a.loop_id IN ({marks}) ORDER BY a.id", tuple(loop_ids),
         ).fetchall()
         linked = [
@@ -1488,7 +1690,21 @@ class ManagementService:
         ]
         if not linked:
             raise ApiError(2041, self._missing_gain_archive_reason(row, formal_rows))
-        archive = linked[0]
+        # 分账口径：已回滚的旧收益档案不再充当关单依据（撤销重开后应关闭新提案的
+        # 观察周期）；同一事件存在多个不同提案的未回滚 gain_confirmed 档案时无法
+        # 唯一绑定到“本提案”，按多候选拒绝，而不是任取第一条。
+        active_gain = [
+            archive for archive in linked
+            if str(archive["verdict"]) == "gain_confirmed" and archive["rollback_at"] is None
+        ]
+        active_proposals = {int(archive["proposal_id"]) for archive in active_gain}
+        if len(active_proposals) > 1:
+            raise ApiError(
+                2041,
+                "同一事件存在多个未回滚的 CONFIRMED 收益确认提案/档案，"
+                "无法唯一绑定本提案的验证 RUN，拒绝关单",
+            )
+        archive = active_gain[0] if active_gain else linked[0]
         change = by_id[int(archive["proposal_id"])]
         code = str(change["chg_code"])
         if str(archive["verdict"]) != "gain_confirmed":
@@ -1608,6 +1824,8 @@ class ManagementService:
             raise ApiError(2041, "复测批次与被测适配器不一致")
         batches: list[dict[str, Any]] = []
         selected_refs: set[str] = set()
+        cycle_batches: dict[str, str] = {}
+        cycle_tasks: dict[str, str] = {}
         for cycle in cycles:
             matched = [
                 event for event in observations
@@ -1629,42 +1847,443 @@ class ManagementService:
                 or (scope.get("target_id"), scope.get("adapter_id")) != (target, adapter)
             ):
                 raise ApiError(2041, "复测与基线或适配器不一致")
+            # 本提案归属：观察批次的复测绑定必须指向当前 CONFIRMED 提案，不能
+            # 借用其他提案/事件生成的复测批次来关本单（跨提案/跨单）。
+            if retest.get("proposal_ref") != record.proposal_ref:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle.cycle_id} 的复测批次未绑定本提案，拒绝关单",
+                )
             self._assert_real_completed_batch(batch, plan, cycle.cycle_id)
+            batch_id = str(batch.get("batch_id") or "").strip()
+            task_id = str(batch.get("task_id") or "").strip()
+            if batch_id in cycle_batches:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle.cycle_id} 与 {cycle_batches[batch_id]} 复用了同一复测批次，"
+                    "错周期/多候选，拒绝关单",
+                )
+            if task_id in cycle_tasks:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle.cycle_id} 与 {cycle_tasks[task_id]} 复用了同一复测任务，"
+                    "错周期/多候选，拒绝关单",
+                )
+            cycle_batches[batch_id] = cycle.cycle_id
+            cycle_tasks[task_id] = cycle.cycle_id
             batches.append(batch)
         if selected_refs != verdict_refs:
             raise ApiError(2041, "收益判定引用的观察证据与锁定周期不一致")
         return batches
 
+    # -- 关单 RUN 绑定 ----------------------------------------------------
+    #
+    # 同库正式收益确认关单只接受能追溯到“本提案 + 锁定观察周期 + 批次 + task +
+    # 验证 RUN”的绑定。权威关联刻意收窄为：
+    #   1. report-store locator（batch 路径==batch_id、task==batch.task_id、run 唯一）
+    #      的 run 参数 → 唯一 completed/同适配器/非原 RUN/未软删的管理 RUN；
+    #   2. management_run_meta.request_id == "sync-report-store:<batch_id>"
+    #      （agent_sync 的 report-store 投影契约）→ 唯一有效 RUN；
+    #   3. run_code == batch_id 且 run_metric.caliber_json 带
+    #      "openkb-eval->agent-shared-v1.3" 投影 schema（agent_shared_input 物化）。
+    # 裸 run_code==batch_id、同适配器 completed、不同于原 RUN、已有回填的
+    # verification_run_id 均不足以关单；无关联/歧义/多候选/错配/跨提案/错周期拒绝。
+
+    _SYNC_RUN_REQUEST_PREFIX = "sync-report-store:"
+    _REPORT_STORE_PROJECTION_SCHEMA = "openkb-eval->agent-shared-v1.3"
+
     @staticmethod
-    def _run_codes_for_batch(batch: Mapping[str, Any]) -> list[str]:
+    def _int_or_none(value: Any) -> int | None:
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _parse_report_store_ref(
+        ref: Any,
+    ) -> tuple[str, str, list[str], list[str]] | None:
+        """解析 ``report-store://<batch_id>/<metric>?run=&task=`` 结果引用。
+
+        返回 ``(batch_id, metric_code, run_values, task_values)``；重复参数保留为
+        多个值，由调用方判断是否唯一/一致。非 report-store 引用返回 ``None``。
+        """
+        if not isinstance(ref, str) or not ref.strip():
+            return None
+        try:
+            parsed = urlsplit(ref.strip())
+        except ValueError:
+            return None
+        if parsed.scheme.lower() != "report-store" or not parsed.netloc:
+            return None
+        query = parse_qs(parsed.query, keep_blank_values=True)
+        return (
+            unquote(parsed.netloc),
+            unquote(parsed.path.lstrip("/")),
+            [str(value).strip() for value in query.get("run", [])],
+            [str(value).strip() for value in query.get("task", [])],
+        )
+
+    @classmethod
+    def _run_codes_for_batch(cls, batch: Mapping[str, Any]) -> list[str]:
+        """只取 report-store locator 的 ``run`` 参数；不再把 batch_id 猜作 run_code。"""
         codes: list[str] = []
-        batch_id = batch.get("batch_id")
-        if isinstance(batch_id, str) and batch_id.strip():
-            codes.append(batch_id.strip())
         for metric in batch.get("metrics") or []:
             ref = metric.get("result_ref") if isinstance(metric, dict) else None
-            if not isinstance(ref, str) or not ref.startswith("report-store://"):
+            parsed = cls._parse_report_store_ref(ref)
+            if parsed is None:
                 continue
-            run_code = (parse_qs(urlsplit(ref).query).get("run") or [None])[0]
-            if isinstance(run_code, str) and run_code.strip() and run_code.strip() not in codes:
-                codes.append(run_code.strip())
+            for code in parsed[2]:
+                if code and code not in codes:
+                    codes.append(code)
         return codes
 
+    def _run_rows_by_code(self, run_code: str) -> list[sqlite3.Row]:
+        if self._table_exists("management_run_meta"):
+            return self._connection.execute(
+                "SELECT r.id, r.run_code, r.adapter_id, r.status, m.deleted_at "
+                "FROM run r LEFT JOIN management_run_meta m ON m.run_id = r.id "
+                "WHERE r.run_code = ? ORDER BY r.id",
+                (run_code,),
+            ).fetchall()
+        return self._connection.execute(
+            "SELECT r.id, r.run_code, r.adapter_id, r.status, NULL AS deleted_at "
+            "FROM run r WHERE r.run_code = ? ORDER BY r.id",
+            (run_code,),
+        ).fetchall()
+
+    def _require_bound_run(
+        self, row: sqlite3.Row, run_row: sqlite3.Row, *, cycle_id: str, source: str,
+    ) -> int:
+        """校验候选 RUN 本身的有效性，返回其 id；不满足即拒绝。"""
+        run_id = int(run_row["id"])
+        adapter_id = self._int_or_none(row["adapter_id"])
+        original_run_id = self._int_or_none(row["run_id"])
+        if adapter_id is None or self._int_or_none(run_row["adapter_id"]) != adapter_id:
+            raise ApiError(
+                2041,
+                f"观察周期 {cycle_id} 的验证 RUN（{source}）与被测适配器不一致，拒绝关单",
+            )
+        if run_row["deleted_at"] is not None:
+            raise ApiError(
+                2041, f"观察周期 {cycle_id} 的验证 RUN（{source}）已软删除，拒绝关单",
+            )
+        if str(run_row["status"]) != "completed":
+            raise ApiError(
+                2041,
+                f"观察周期 {cycle_id} 的验证 RUN（{source}）尚未完成"
+                f"（status={run_row['status']}），拒绝关单",
+            )
+        if original_run_id is not None and run_id == original_run_id:
+            raise ApiError(
+                2041, f"观察周期 {cycle_id} 的验证 RUN（{source}）复用了原故障 RUN，拒绝关单",
+            )
+        return run_id
+
+    def _run_is_report_store_projection(self, run_id: int) -> bool:
+        """RUN 是否由 ``agent_shared_input._insert_run`` 从 report store 批次物化。"""
+        if not self._table_exists("run_metric"):
+            return False
+        rows = self._connection.execute(
+            "SELECT caliber_json FROM run_metric WHERE run_id = ? AND caliber_json IS NOT NULL",
+            (int(run_id),),
+        ).fetchall()
+        for item in rows:
+            caliber = sqlite_json(item["caliber_json"], {})
+            if (
+                isinstance(caliber, dict)
+                and str(caliber.get("schema") or "") == self._REPORT_STORE_PROJECTION_SCHEMA
+            ):
+                return True
+        return False
+
+    def _sync_meta_run_id(
+        self, row: sqlite3.Row, *, cycle_id: str, batch_id: str,
+    ) -> tuple[int, str] | None:
+        """等价映射①：management_run_meta.request_id 一一绑定本批次（agent_sync）。"""
+        if not self._table_exists("management_run_meta"):
+            return None
+        request_id = f"{self._SYNC_RUN_REQUEST_PREFIX}{batch_id}"
+        rows = self._connection.execute(
+            "SELECT r.id, r.run_code, r.adapter_id, r.status, m.deleted_at "
+            "FROM run r JOIN management_run_meta m ON m.run_id = r.id "
+            "WHERE m.request_id = ? ORDER BY r.id",
+            (request_id,),
+        ).fetchall()
+        if not rows:
+            return None
+        live = [item for item in rows if item["deleted_at"] is None]
+        if not live:
+            raise ApiError(
+                2041,
+                f"观察周期 {cycle_id} 的 report-store 同步 RUN 关联已软删除，拒绝关单",
+            )
+        if len(live) > 1:
+            raise ApiError(
+                2041,
+                f"观察周期 {cycle_id} 的 report-store 同步关联命中多个候选 RUN，"
+                "存在多候选，拒绝关单",
+            )
+        run_row = live[0]
+        run_code = str(run_row["run_code"])
+        # agent_sync 投影契约：run_code == batch_id 且 request_id == sync-report-store:<batch_id>。
+        # 仅凭可被请求头写入的 request_id 不足以让任意编号的 RUN 冒名顶替本批次。
+        if run_code != batch_id:
+            raise ApiError(
+                2041,
+                f"观察周期 {cycle_id} 的同步关联 RUN 编号与观察批次不一致，拒绝关单",
+            )
+        run_id = self._require_bound_run(
+            row, run_row, cycle_id=cycle_id, source="report-store 同步关联",
+        )
+        return run_id, run_code
+
+    def _bind_observation_batch(
+        self, row: sqlite3.Row, batch: Mapping[str, Any], *, cycle_id: str,
+    ) -> dict[str, Any]:
+        """为单个锁定观察批次解析唯一验证 RUN；任何歧义/错配/无关联都拒绝。"""
+        batch_id = str(batch.get("batch_id") or "").strip()
+        task_id = str(batch.get("task_id") or "").strip()
+        if not batch_id or not task_id:
+            raise ApiError(
+                2041, f"观察周期 {cycle_id} 的复测批次缺少批次或任务编号，拒绝关单",
+            )
+        locator_runs: list[str] = []
+        for metric in batch.get("metrics") or []:
+            if not isinstance(metric, dict):
+                continue
+            ref = metric.get("result_ref")
+            if not isinstance(ref, str) or not ref.strip():
+                continue
+            try:
+                scheme = urlsplit(ref.strip()).scheme.lower()
+            except ValueError as exc:
+                raise ApiError(
+                    2041, f"观察周期 {cycle_id} 的复测结果引用无法解析，拒绝关单",
+                ) from exc
+            if scheme != "report-store":
+                continue
+            parsed = self._parse_report_store_ref(ref)
+            if parsed is None:
+                raise ApiError(
+                    2041, f"观察周期 {cycle_id} 的复测结果引用无法解析，拒绝关单",
+                )
+            ref_batch, ref_metric, run_values, task_values = parsed
+            if ref_batch != batch_id:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 的复测结果引用批次与观察批次不一致，拒绝关单",
+                )
+            metric_id = str(metric.get("metric_id") or "").strip()
+            if metric_id and ref_metric and ref_metric != metric_id:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 的复测结果引用指标与指标结果不一致，拒绝关单",
+                )
+            if len(task_values) != 1 or task_values[0] != task_id:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 的复测结果引用 task 与观察批次不一致，拒绝关单",
+                )
+            if len(run_values) != 1 or not run_values[0]:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 的复测结果引用缺少唯一 run 参数，拒绝关单",
+                )
+            if run_values[0] not in locator_runs:
+                locator_runs.append(run_values[0])
+        if len(locator_runs) > 1:
+            raise ApiError(
+                2041,
+                f"观察周期 {cycle_id} 的复测结果引用指向多个 RUN"
+                f"（{', '.join(locator_runs)}），存在多候选，拒绝关单",
+            )
+        locator_run = locator_runs[0] if locator_runs else None
+
+        # 直接映射：result_ref 的 run 参数 → 唯一有效管理 RUN。
+        direct_id: int | None = None
+        locator_rows: list[sqlite3.Row] = []
+        if locator_run is not None:
+            locator_rows = self._run_rows_by_code(locator_run)
+            if len(locator_rows) > 1:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 的结果引用 RUN {locator_run} 命中多个候选 RUN，"
+                    "存在多候选，拒绝关单",
+                )
+            if locator_rows:
+                direct_id = self._require_bound_run(
+                    row, locator_rows[0], cycle_id=cycle_id, source="结果引用 run",
+                )
+
+        # batch_id 作为 run_code 只用于核验/冲突检测或带权威关联的等价映射；不再
+        # 无条件把 batch_id 猜成 RUN。若它与直接映射指向不同 RUN，按多候选拒绝。
+        if locator_run is not None and locator_run == batch_id:
+            batch_rows = locator_rows
+        else:
+            batch_rows = self._run_rows_by_code(batch_id)
+        if len(batch_rows) > 1:
+            raise ApiError(
+                2041,
+                f"观察周期 {cycle_id} 的观察批次号 {batch_id} 命中多个候选 RUN，"
+                "存在多候选，拒绝关单",
+            )
+        batch_run_id: int | None = None
+        batch_run_error: ApiError | None = None
+        if batch_rows:
+            try:
+                batch_run_id = self._require_bound_run(
+                    row, batch_rows[0], cycle_id=cycle_id, source="观察批次号",
+                )
+            except ApiError as exc:
+                batch_run_error = exc
+
+        if direct_id is not None and batch_run_id is not None and direct_id != batch_run_id:
+            raise ApiError(
+                2041,
+                f"观察周期 {cycle_id} 的结果引用 RUN 与观察批次号指向不同候选 RUN，"
+                "存在多候选/错配，拒绝关单",
+            )
+        if direct_id is not None:
+            return {
+                "run_id": direct_id,
+                "run_code": str(locator_run),
+                "locator_run": locator_run,
+                "source": "result_ref.run",
+                "cycle_id": cycle_id,
+                "batch_id": batch_id,
+                "task_id": task_id,
+            }
+
+        # 等价映射①：management_run_meta.request_id == sync-report-store:<batch_id>。
+        sync_binding = self._sync_meta_run_id(
+            row, cycle_id=cycle_id, batch_id=batch_id,
+        )
+        if sync_binding is not None:
+            sync_id, sync_code = sync_binding
+            if batch_run_id is not None and sync_id != batch_run_id:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 的同步关联 RUN 与观察批次号 RUN 不一致，"
+                    "存在多候选，拒绝关单",
+                )
+            return {
+                "run_id": sync_id,
+                "run_code": sync_code,
+                "locator_run": locator_run,
+                "source": "management_run_meta.request_id",
+                "cycle_id": cycle_id,
+                "batch_id": batch_id,
+                "task_id": task_id,
+            }
+
+        # 等价映射②：agent_shared_input 物化的 report-store 投影（schema + 批次号）。
+        if batch_run_id is not None and self._run_is_report_store_projection(batch_run_id):
+            return {
+                "run_id": batch_run_id,
+                "run_code": batch_id,
+                "locator_run": locator_run,
+                "source": "report_store_projection",
+                "cycle_id": cycle_id,
+                "batch_id": batch_id,
+                "task_id": task_id,
+            }
+        if batch_run_error is not None:
+            raise batch_run_error
+        raise ApiError(
+            2041,
+            f"观察周期 {cycle_id} 的复测批次未映射到可核验的唯一验证 RUN"
+            f"（batch_id: {batch_id}；结果引用 run: {locator_run or '无'}），"
+            "无权威 batch/task→RUN 关联，拒绝关单",
+        )
+
+    def _ensure_runs_not_claimed_elsewhere(
+        self, row: sqlite3.Row, bindings: list[dict[str, Any]], *,
+        proposal_ref: str | None,
+    ) -> None:
+        """跨单/跨提案校验：同一验证 RUN 不得被其他事件或其他提案占用。"""
+        own_event_id = int(row["id"])
+        for binding in bindings:
+            run_id = int(binding["run_id"])
+            other = self._connection.execute(
+                "SELECT event_code FROM event WHERE id != ? "
+                "AND (run_id = ? OR verification_run_id = ?) ORDER BY id LIMIT 1",
+                (own_event_id, run_id, run_id),
+            ).fetchone()
+            if other is not None:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {binding['cycle_id']} 的验证 RUN 已绑定其他事件"
+                    f"（{other['event_code']}），跨单，拒绝关单",
+                )
+        store = self._formal_store_wired()
+        if store is None or proposal_ref is None:
+            return
+        our_run_codes = {str(item["run_code"]) for item in bindings}
+        our_run_codes |= {
+            str(item["locator_run"]) for item in bindings if item.get("locator_run")
+        }
+        our_batch_ids = {str(item["batch_id"]) for item in bindings}
+        try:
+            records = store.list_all()
+        except (ProposalPersistenceError, ValueError, sqlite3.Error) as exc:
+            raise ApiError(2041, f"无法核验其他提案的复测 RUN 占用：{exc}") from exc
+        for record in records:
+            if record.proposal_ref == proposal_ref:
+                continue
+            for event in record.later_events:
+                detail = event.detail or {}
+                if (
+                    event.event_type != "VERIFICATION"
+                    or detail.get("phase") != "OBSERVATION"
+                ):
+                    continue
+                batch = detail.get("batch")
+                if not isinstance(batch, dict):
+                    continue
+                other_batch = str(batch.get("batch_id") or "").strip()
+                if other_batch and other_batch in our_batch_ids:
+                    raise ApiError(
+                        2041, "复测批次已被其他提案的观察周期引用（跨提案），拒绝关单",
+                    )
+                if any(code in our_run_codes for code in self._run_codes_for_batch(batch)):
+                    raise ApiError(
+                        2041, "验证 RUN 已被其他提案的观察周期引用（跨提案），拒绝关单",
+                    )
+
+    def _verification_run_bindings(
+        self, row: sqlite3.Row, batches: list[dict[str, Any]], *,
+        proposal_ref: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """逐锁定观察周期解析并校验唯一验证 RUN，返回按周期顺序的绑定。"""
+        bindings: list[dict[str, Any]] = []
+        seen_runs: dict[int, str] = {}
+        for batch in batches:
+            retest = batch.get("retest") or {}
+            cycle_id = str(retest.get("cycle_id") or "")
+            binding = self._bind_observation_batch(row, batch, cycle_id=cycle_id)
+            run_id = int(binding["run_id"])
+            if run_id in seen_runs:
+                raise ApiError(
+                    2041,
+                    f"观察周期 {cycle_id} 与 {seen_runs[run_id]} 绑定同一验证 RUN，"
+                    "错周期/多候选，拒绝关单",
+                )
+            seen_runs[run_id] = cycle_id
+            bindings.append(binding)
+        self._ensure_runs_not_claimed_elsewhere(row, bindings, proposal_ref=proposal_ref)
+        return bindings
+
     def _verification_run_ids_for_batches(
-        self, row: sqlite3.Row, batches: list[dict[str, Any]],
+        self, row: sqlite3.Row, batches: list[dict[str, Any]], *,
+        proposal_ref: str | None = None,
     ) -> list[int]:
-        found_ids: list[int] = []
-        for batch in reversed(batches):
-            for code in self._run_codes_for_batch(batch):
-                found = self._connection.execute(
-                    "SELECT r.id FROM run r LEFT JOIN management_run_meta m ON m.run_id = r.id "
-                    "WHERE r.run_code = ? AND r.adapter_id = ? AND r.status = 'completed' "
-                    "AND r.id IS NOT ? AND (m.run_id IS NULL OR m.deleted_at IS NULL) LIMIT 1",
-                    (code, row["adapter_id"], row["run_id"]),
-                ).fetchone()
-                if found is not None and int(found[0]) not in found_ids:
-                    found_ids.append(int(found[0]))
-        return found_ids
+        return [
+            int(binding["run_id"])
+            for binding in self._verification_run_bindings(
+                row, batches, proposal_ref=proposal_ref,
+            )
+        ]
 
     def _is_valid_verification_run(self, row: sqlite3.Row, verification_id: Any) -> bool:
         if verification_id is None:
@@ -1683,13 +2302,13 @@ class ManagementService:
         return found[0] if found else None
 
     def _latest_verification_run(self, row: sqlite3.Row) -> int | None:
-        """从同库正式收益确认的 OBSERVATION 批次解析真实 completed 的复测 RUN。"""
+        """从同库正式收益确认的 OBSERVATION 批次解析最终周期的唯一复测 RUN。"""
         evidence = self._gain_confirmation_evidence(row)
         if evidence is None:
             return None
         _, batches = evidence
-        found_ids = self._verification_run_ids_for_batches(row, batches)
-        return found_ids[0] if found_ids else None
+        bindings = self._verification_run_bindings(row, batches)
+        return int(bindings[-1]["run_id"]) if bindings else None
 
     def _reopen_event(self, chg_code: str) -> None:
         """撤销受理后把关联事件恢复为观察中，清空旧复测与关闭时刻。
@@ -1716,9 +2335,12 @@ class ManagementService:
         ).fetchone()
         if loop is None or loop["event_id"] is None:
             return
+        # 撤销后事件回到观察中并清空旧复测/关闭时刻；即使事件尚未关闭但已被
+        # 宿主回填了旧 verification_run_id（例如错配回填后撤销），也必须清掉过期
+        # 证据，避免旧 RUN 在后续关单重放中被继续沿用。
         self._connection.execute(
-            "UPDATE event SET status = 'analyzing', verification_run_id = NULL, closed_at = NULL "
-            "WHERE id = ? AND status = 'closed'",
+            "UPDATE event SET status = CASE WHEN status = 'closed' THEN 'analyzing' ELSE status END, "
+            "verification_run_id = NULL, closed_at = NULL WHERE id = ?",
             (int(loop["event_id"]),),
         )
 
@@ -1787,6 +2409,13 @@ class ManagementService:
                 "summary": row["summary"],
                 "outcome": row["outcome"],
             }
+            if row["run_id"] is not None:
+                run_row = self._connection.execute(
+                    "SELECT run_code FROM run WHERE id = ?", (int(row["run_id"]),),
+                ).fetchone()
+                data["run_code"] = str(run_row["run_code"]) if run_row is not None else None
+            else:
+                data["run_code"] = None
         return success(data, meta=meta)
 
     def ack_event(self, event_id: Any, payload: Any, meta: RequestMeta) -> Response:
@@ -1800,40 +2429,56 @@ class ManagementService:
             raise ApiError(1002, "note 必须是字符串")
         with self._lock, self._write_transaction():
             row = self._find_event(event_id)
+            existing = row["verification_run_id"]
             if row["status"] == "closed":
+                # 重复关单/关闭后重放保持幂等且绝不重绑证据；同库正式治理记录仍
+                # 重新核验 RUN 绑定，归档/证据被改后不得再以旧 200 通过。
+                if self._formal_store_wired() is not None and self._formal_change_rows(row):
+                    evidence = self._gain_confirmation_evidence(row)
+                    if evidence is None:
+                        raise ApiError(
+                            2041,
+                            "事件已关闭，但同库正式收益确认证据不可核验，重放拒绝",
+                        )
+                    record, batches = evidence
+                    bindings = self._verification_run_bindings(
+                        row, batches, proposal_ref=record.proposal_ref,
+                    )
+                    target = bindings[-1]
+                    if self._int_or_none(existing) != int(target["run_id"]):
+                        raise ApiError(
+                            2041,
+                            "事件已关闭，但现有 verification_run_id 与收益确认最终观察周期的"
+                            "验证 RUN 不一致，重放拒绝",
+                        )
                 return success(
-                    {"event_id": row["event_code"], "status": "closed"},
+                    {
+                        "event_id": row["event_code"],
+                        "status": "closed",
+                        "verification_run_id": row["verification_run_id"],
+                        "closed_at": row["closed_at"],
+                    },
                     message="已关闭", meta=meta,
                 )
             evidence = self._gain_confirmation_evidence(row)
-            existing = row["verification_run_id"]
             if evidence is not None:
                 # 同库 FormalProposalStore 是唯一权威：只用已确认收益档案引用的
-                # OBSERVATION 批次解析复测 RUN，解决 verification_run_id 鸡生蛋。
-                _, batches = evidence
-                mapped_ids = self._verification_run_ids_for_batches(row, batches)
-                batch_ids = [
-                    str(batch.get("batch_id")) for batch in batches if batch.get("batch_id")
-                ]
-                if mapped_ids:
-                    if existing is None:
-                        verification_id = mapped_ids[0]
-                    elif int(existing) in mapped_ids:
-                        verification_id = int(existing)
-                    else:
-                        raise ApiError(
-                            2041,
-                            "事件已有 verification_run_id 与正式收益确认的复测批次不一致，拒绝关单",
-                        )
-                elif existing is not None and self._is_valid_verification_run(row, existing):
-                    # 批次编号未直接映射到管理库 RUN 时，允许宿主已回填的真实 completed
-                    # 复测 RUN；仍必须已有 CONFIRMED 收益确认与真实观察批次。
-                    verification_id = int(existing)
-                else:
+                # OBSERVATION 批次逐周期解析唯一验证 RUN。已有回填、同适配器
+                # completed RUN 或不同于原 RUN 都不能替代本提案/锁定周期/批次/
+                # task 到验证 RUN 的可核验唯一绑定。
+                record, batches = evidence
+                bindings = self._verification_run_bindings(
+                    row, batches, proposal_ref=record.proposal_ref,
+                )
+                target = bindings[-1]
+                verification_id = int(target["run_id"])
+                existing_id = self._int_or_none(existing)
+                if existing is not None and existing_id != verification_id:
                     raise ApiError(
                         2041,
-                        "正式收益确认的复测批次未映射到管理库中同适配器下已完成且不同于原批次的 RUN"
-                        f"（batch_id: {', '.join(batch_ids) or '无'}）",
+                        "事件已有 verification_run_id 与正式收益确认最终观察周期的验证 RUN "
+                        f"不一致，拒绝关单（已有：{existing}，应为：{verification_id}；"
+                        f"周期：{target['cycle_id']}，批次：{target['batch_id']}）",
                     )
             else:
                 # 旧管理库（未装配同库 formal store）兼容路径：沿用既有校验。
@@ -1924,6 +2569,26 @@ class ManagementService:
     def retest_change_request(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
         """撤销成功后按 change-request 维度复测；未撤销不得复测。"""
         return self._change_action(identifier, payload, meta, action="retest")
+
+    #: Post-apply gain observation is only available in hosts that wire a real
+    #: verification provider.  Generic management servers fail closed.
+    def start_gain_verification(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
+        raise ApiError(
+            3001, "当前部署未配置收益观察编排（需要真实验证提供器与 gain_policy）",
+            http_status=503,
+        )
+
+    def advance_gain_observation(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
+        raise ApiError(
+            3001, "当前部署未配置收益观察编排（需要真实验证提供器与 gain_policy）",
+            http_status=503,
+        )
+
+    def record_gain_verdict(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
+        raise ApiError(
+            3001, "当前部署未配置收益观察编排（需要真实验证提供器与 gain_policy）",
+            http_status=503,
+        )
 
     def resume_change_request(self, identifier: str, payload: Any, meta: RequestMeta) -> Response:
         """Continuation is a host-specific capability; generic hosts reject safely."""
@@ -2449,7 +3114,12 @@ class ManagementService:
             aggregate = self._connection.execute(
                 "SELECT COUNT(*) AS closed, "
                 "SUM(CASE WHEN verdict = 'falsified' THEN 1 ELSE 0 END) AS falsified, "
-                "COALESCE(SUM(gain_value), 0) AS gain "
+                "SUM(CASE WHEN verdict = 'gain_confirmed' AND rollback_at IS NULL "
+                "THEN 1 ELSE 0 END) AS gain_archives, "
+                "SUM(CASE WHEN verdict = 'gain_confirmed' AND rollback_at IS NOT NULL "
+                "THEN 1 ELSE 0 END) AS rolled_back_gain, "
+                "COALESCE(SUM(CASE WHEN verdict = 'gain_confirmed' AND rollback_at IS NULL "
+                "THEN gain_value ELSE 0 END), 0) AS gain "
                 "FROM evolution_archive"
             ).fetchone()
             total = int(
@@ -2463,10 +3133,13 @@ class ManagementService:
             ).fetchall()
             items = []
             for row in rows:
+                falsified = row["verdict"] == "falsified"
+                rolled_back = row["rollback_at"] is not None
                 items.append({
-                    "record_type": "gain_archive",
+                    "record_type": "falsified_archive" if falsified else "gain_archive",
                     "kind": "evolution_archive",
-                    "is_gain_confirmation": row["verdict"] == "gain_confirmed",
+                    "is_gain_confirmation": not falsified and not rolled_back,
+                    "is_rolled_back": rolled_back,
                     "source": "evolution_archive",
                     "loop_id": f"#{row['loop_id']}",
                     "gain_pp": row["gain_value"],
@@ -2506,7 +3179,10 @@ class ManagementService:
                     "closed": int(aggregate["closed"] or 0),
                     "falsified": int(aggregate["falsified"] or 0),
                     "cumulative_gain_pp": round(float(aggregate["gain"] or 0), 4),
-                    "gain_archives": total,
+                    "gain_archives": int(aggregate["gain_archives"] or 0),
+                    "falsified_archives": int(aggregate["falsified"] or 0),
+                    "rolled_back_gain_archives": int(aggregate["rolled_back_gain"] or 0),
+                    "archive_total": total,
                     "rollback_recovery_archives": recovery_total,
                     "verification_records": verification_total,
                 },

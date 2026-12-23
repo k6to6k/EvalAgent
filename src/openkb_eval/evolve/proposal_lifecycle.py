@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from enum import Enum
@@ -21,11 +22,7 @@ from openkb_eval.evolve.proposal_store import (
     ProposalSubmission,
     SqliteProposalStore,
 )
-from openkb_eval.evolve.risk_policy import (
-    classify_risk,
-    effective_risk,
-    required_signatures as policy_signatures,
-)
+from openkb_eval.evolve.risk_policy import approval_requirement
 
 
 class ApprovalDecision(str, Enum):
@@ -229,6 +226,35 @@ class ProposalLifecycleService:
         """会签人数配置下限（未显式设置时按单签下限 1，高风险由策略强制双签）。"""
         return self._required_signatures or 1
 
+    def _stored_required_approvals(self, proposal_ref: str) -> int:
+        """正式库 ``change_request.required_approvals`` 的已持久化门槛。
+
+        风险快照/当前策略/本服务配置下限之外，审批与实施登记还必须满足主表
+        已存门槛（取较大值，只收紧不放宽），避免旧快照或运行期上调的全局下限
+        被低于门槛的签名数绕过。非正式存储（无 ``change_request`` 表）返回 0，
+        保持既有行为。
+        """
+        connection = getattr(self.store, "connection", None)
+        if connection is None:
+            return 0
+        try:
+            if connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'change_request'",
+            ).fetchone() is None:
+                return 0
+            row = connection.execute(
+                "SELECT required_approvals FROM change_request WHERE chg_code = ?",
+                (proposal_ref,),
+            ).fetchone()
+        except sqlite3.Error:
+            return 0
+        if row is None or row[0] is None or isinstance(row[0], bool):
+            return 0
+        try:
+            return max(0, int(row[0]))
+        except (TypeError, ValueError):
+            return 0
+
     def _append(
         self, proposal_ref: str, decide: Callable[[ProposalRecord], ProposalLifecycleEvent]
     ) -> ProposalEventResult:
@@ -244,13 +270,20 @@ class ProposalLifecycleService:
         actor_id: str,
         decision: ApprovalDecision,
         reason: str | None = None,
+        request_id: str | None = None,
     ) -> ProposalEventResult:
-        """记录有权限的一次人工决策。相同人员的同一决策重放返回原事件。"""
+        """记录有权限的一次人工决策。相同人员的同一决策重放返回原事件。
+
+        ``request_id`` 可选：宿主有 HTTP/调用链请求标识时可传入，只进入事件
+        detail 供会签门槛审计留痕；不传时审计回退为审批事件 ``event_ref``。
+        """
         _identifier(actor_id)
         if not isinstance(decision, ApprovalDecision) or (
             reason is not None and not isinstance(reason, str)
         ):
             raise ProposalLifecycleError("APPROVAL_INVALID", "审批决定或理由格式无效")
+        if request_id is not None:
+            _identifier(request_id)
         reason = (reason or "").strip() or None
         if decision is not ApprovalDecision.APPROVE and reason is None:
             raise ProposalLifecycleError("APPROVAL_REASON_REQUIRED", "驳回或延后需要理由")
@@ -277,30 +310,26 @@ class ProposalLifecycleService:
             else:
                 # 风险分级审批：A 侧声明风险 + B 侧确定性复核取较高值，
                 # 高风险双签、中/低风险单签；全局配置仅作会签人数下限。
-                # 入队已冻结风险判定时使用冻结快照，不随当前策略变化。
-                if record.risk_snapshot is not None:
-                    required = max(
-                        self._required_signatures or 1,
-                        int(record.risk_snapshot["required_signatures"]),
-                    )
-                else:
-                    risk = effective_risk(
-                        record.submission.proposal.risk_level,
-                        classify_risk(record.submission.proposal),
-                    )
-                    required = max(
-                        self._required_signatures or 1,
-                        policy_signatures(risk),
-                    )
+                # 已冻结快照用于保留历史门槛，但策略升级（如 D-1）提高了
+                # 当前门槛时，尚未执行的旧提案必须满足较大值，防止旧库中
+                # 的 retrieval_config 提案仍按单签放行。
+                required = approval_requirement(
+                    record.submission.proposal,
+                    snapshot=record.risk_snapshot,
+                    floor=self._required_signatures or 1,
+                )
+                required = max(required, self._stored_required_approvals(proposal_ref))
                 if required >= 2 and any(event.detail and event.detail["role"] == role for event in approvals):
                     raise ProposalLifecycleError("APPROVAL_ROLE_CONFLICT", "会签需要不同审批角色")
                 to_status = (
                     ProposalStatus.APPROVED if len(approvals) + 1 == required else ProposalStatus.PENDING
                 )
-            return _new_event(
-                record, "APPROVAL", actor_id, to_status,
-                {"role": role, "decision": decision.value, "reason": reason},
-            )
+            detail: dict[str, object] = {
+                "role": role, "decision": decision.value, "reason": reason,
+            }
+            if request_id is not None:
+                detail["request_id"] = request_id
+            return _new_event(record, "APPROVAL", actor_id, to_status, detail)
 
         return self._append(proposal_ref, decide)
 
@@ -327,6 +356,32 @@ class ProposalLifecycleService:
                 return existing[0]
             if record.status is not ProposalStatus.APPROVED:
                 raise ProposalLifecycleError("PROPOSAL_STATE_CONFLICT", "只有已批准提案可登记实施")
+            # Do not rely on a stored APPROVED status alone: a pre-policy-upgrade
+            # order may say APPROVED with only one signature even though the
+            # current policy (for example D-1 for retrieval_config) requires two.
+            approvals = tuple(
+                event for event in record.later_events
+                if event.event_type == "APPROVAL" and event.detail
+                and event.detail.get("decision") == "APPROVE"
+            )
+            actors = {event.actor for event in approvals}
+            roles = {
+                str((event.detail or {}).get("role"))
+                for event in approvals if (event.detail or {}).get("role")
+            }
+            required = approval_requirement(
+                record.submission.proposal,
+                snapshot=record.risk_snapshot,
+                floor=self._required_signatures or 1,
+            )
+            required = max(required, self._stored_required_approvals(proposal_ref))
+            if len(actors) < required or (required >= 2 and len(roles) < required):
+                raise ProposalLifecycleError(
+                    "APPROVAL_FACT_INVALID",
+                    f"会签人数或角色不足（需要 {required} 个不同审批人/角色，"
+                    f"当前 {len(actors)} 人/{len(roles)} 角色），不能登记实施；"
+                    "策略升级前的在途提案必须补足签署或重新发起审批",
+                )
             events = _implementation_events(record)
             if events and _implementation_status(events[-1]) not in _FINAL_IMPLEMENTATION:
                 raise ProposalLifecycleError("IMPLEMENTATION_IN_PROGRESS", "请继续查询已登记的实施请求")

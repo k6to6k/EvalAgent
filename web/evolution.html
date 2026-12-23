@@ -589,6 +589,7 @@ details.chg-tech[open]>summary{margin-bottom:8px}
 
       <!-- Tab: 实时活动 -->
       <div class="tab-panel" id="panel-evt">
+        <div class="notice-banner" id="evt-feedback" hidden role="status" data-field="event-feedback"></div>
         <div id="evt-list"><div class="skel" style="height:80px;border-radius:8px"></div></div>
       </div>
 
@@ -636,6 +637,7 @@ function HEADERS() {
 let CURRENT = null;   // /evolution/loops/current 的 data
 let CHANGES = [];     // /change-requests 的全部 items（含待审批/已生效/已撤销）
 let ARCHIVE = null;   // /evolution/archive 的 data
+let EVENTS = [];      // /events + /events/{id} 的合并 items（事件流水、关单入口）
 let LIVE_PROGRESS = null;  // 发起评测运行期的实时阶段（{stage,name,round,run_id}），驱动 hero 同一套五环
 let ME = null;        // formal：/auth/me 的 data（username / approval_role）
 let RUNTIME = null;   // formal：{health, capabilities}
@@ -739,6 +741,24 @@ function applyModeUI() {
   document.body.setAttribute('data-mode', MODE);
   document.querySelectorAll('[data-local-only]').forEach(function(el) { el.hidden = formal; });
   document.querySelectorAll('[data-formal-only]').forEach(function(el) { el.hidden = !formal; });
+  // 联调构造批次没有逐题证据：正式模式禁用；直接调用 API 也会被服务端
+  // 证据链核验拒绝（仅允许真实历史批次）。本地演示模式仍可选用。
+  const scenSel = document.getElementById('run-scenario');
+  if (scenSel && scenSel.options) {
+    let chosenDisabled = false;
+    Array.prototype.forEach.call(scenSel.options, function(opt) {
+      const built = opt.getAttribute('data-scenario-kind') === 'constructed';
+      opt.disabled = formal && built;
+      if (opt.selected && opt.disabled) chosenDisabled = true;
+    });
+    if (chosenDisabled) {
+      const real = Array.prototype.find.call(scenSel.options, function(opt) { return !opt.disabled; });
+      if (real) {
+        scenSel.value = real.value;
+        try { scenSel.dispatchEvent(new Event('change')); } catch (e) { /* 事件未绑定前忽略 */ }
+      }
+    }
+  }
   const modeBadge = document.getElementById('mode-badge');
   if (modeBadge) {
     modeBadge.textContent = formal ? '正式治理 · 服务端会话' : '本地演示 · serve_agent';
@@ -754,6 +774,9 @@ function showLogin(message) {
   CURRENT = null;
   CHANGES = [];
   ARCHIVE = null;
+  EVENTS = [];
+  const evtFeedback = document.getElementById('evt-feedback');
+  if (evtFeedback) { evtFeedback.hidden = true; evtFeedback.textContent = ''; }
   runStopPolling();
   try { closeDetail(); } catch (e) { /* 详情未打开时忽略 */ }
   const app = document.getElementById('app-view');
@@ -1284,7 +1307,8 @@ function renderReadiness() {
   const metricList = (env.reachable_metrics || []).slice(0, 12).map(esc).join(' · ') || '—';
   const probeList = (env.probes || []).map(esc).join(' · ') || '—';
   box.innerHTML = `
-    <div class="ready-box"><b>${alive ? badge('程序运行中', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">服务版本 ${esc(h.version || '—')} · ${profile === 'formal' ? '正式模式' : '试运行（隔离）'}</span></div>
+    <div class="ready-box"><b>${alive ? badge('服务存活', 'ok') : badge('健康请求失败', 'bad')}</b><span class="small muted">程序运行中 · 服务版本 ${esc(h.version || '—')}</span></div>
+    <div class="ready-box"><b>${profile === 'formal' ? badge('正式模式', 'ok') : badge('隔离运行 · isolated', 'warn')}</b><span class="small muted">${profile === 'formal' ? '正式模式：全部后台服务需就绪才允许启动。' : '试运行模式（隔离 / isolated）：受控验收用，允许部分后台服务未齐也能打开，不代表可正式上线。'}</span></div>
     <div class="ready-box"><b>被测系统</b><span class="small muted">${esc(env.target_id || '—')}（FastGPT · 湖大研究生院）</span></div>
     <div class="ready-box"><b>适配器</b><span class="small muted">${esc(env.adapter_id || '—')}（${env.adapter_mode === 'whitebox' ? '白盒·可调全部探针' : esc(env.adapter_mode || '—')}）</span></div>
     <div class="ready-box"><b>探针</b><span class="small muted">${probeList}</span></div>
@@ -1307,9 +1331,9 @@ function renderReadiness() {
     agent_config: '智能体配置',
   };
   const capLabel = n => CAP_LABEL[n] || n;
-  const items = (c.capabilities || []).map(item => `<li>${item.available ? '✓' : '✗'} <b>${esc(capLabel(item.capability))}</b>：${esc(item.reason || '')}</li>`).join('');
-  cap.innerHTML = (missing.length ? `<div class="banner warn"><b>还差这些后台服务未接通：</b>${missing.map(capLabel).map(esc).join('、')}。依赖它们的高级操作会如实拒绝并说明原因，不会偷偷降级充数。</div>` : '<div class="banner">所需后台服务均已接通。</div>') +
-    `<details><summary>后台服务检查明细（排查用）</summary><ul class="small">${items || '<li>后端未返回明细</li>'}</ul></details>`;
+  const items = (c.capabilities || []).map(item => `<li>${item.available ? '✓' : '✗'} <b>${esc(capLabel(item.capability))}（${esc(item.capability)}）</b>：${esc(item.reason || '')}</li>`).join('');
+  cap.innerHTML = (missing.length ? `<div class="banner warn"><b>缺项：</b>还差这些后台服务未接通：${missing.map(capLabel).map(esc).join('、')}。依赖它们的高级操作会如实拒绝并说明原因，不会偷偷降级充数。</div>` : '<div class="banner">所需后台服务均已接通。</div>') +
+    `<details><summary>查看每一项后台服务的检查结果（给排查问题用）</summary><ul class="small">${items || '<li>后端未返回明细</li>'}</ul><p class="small muted">「就绪」只说明各项服务已装配且可访问；真正改配置仍需经过人工审批、真实执行回执与撤销复测。</p></details>`;
 }
 
 function renderApprovals(d) {
@@ -1773,11 +1797,115 @@ async function submitAction(id, action, noteText) {
   }
 }
 
-// ===== 实时活动 Tab =====
+// ===== 实时活动 Tab：进行中循环 + 事件流水/关单 =====
+function canManageEvents() {
+  // 本地演示身份由 demoHeaders() 以 operator 发出；正式模式只对服务端
+  // 认证为审批人的账号显示关单入口。最终写权限仍由后端 require_write 判定。
+  if (MODE === 'local') return true;
+  return !!(ME && ME.approval_role);
+}
+
+function setEvtFeedback(message, isErr) {
+  const el = document.getElementById('evt-feedback');
+  if (!el) return;
+  el.textContent = message || '';
+  el.hidden = !message;
+  el.className = 'notice-banner' + (isErr ? ' err' : '');
+  el.setAttribute('data-kind', isErr ? 'error' : 'success');
+}
+
+function eventStatusLabel(status) {
+  if (status === 'closed') return '已关闭';
+  if (status === 'analyzing') return '分析中';
+  return '待处理';
+}
+
+function eventRunLabel(ev) {
+  if (ev.run_code) return ev.run_code;
+  if (ev.run_id !== null && ev.run_id !== undefined) return 'RUN#' + ev.run_id;
+  if (ev.triggered_report) return '报告 ' + ev.triggered_report;
+  return '—';
+}
+
+function renderEventList() {
+  if (!EVENTS || !EVENTS.length) {
+    return `<div class="empty-state" data-field="event-empty"><div class="es-ic">📭</div><div class="es-t">暂无事件记录</div></div>`;
+  }
+  const canClose = canManageEvents();
+  const rows = EVENTS.map(function(ev) {
+    const closed = ev.status === 'closed';
+    const badge = closed
+      ? '<span class="badge badge-gray">已关闭</span>'
+      : `<span class="badge ${ev.status === 'analyzing' ? 'badge-green' : 'badge-gray'}">${esc(eventStatusLabel(ev.status))}</span>`;
+    const closeBtn = (!closed && canClose)
+      ? `<button class="ha-btn" type="button" data-close="${esc(ev.event_id)}" style="padding:4px 14px;font-size:12px">关单</button>`
+      : '';
+    const verification = (!closed && ev.verification_run_id !== null && ev.verification_run_id !== undefined)
+      ? `<span class="small muted">已有验证运行 #${esc(ev.verification_run_id)}</span>`
+      : '';
+    const closedInfo = closed && ev.closed_at ? `<span class="small muted">关闭于 ${esc(fmtTime(ev.closed_at))}</span>` : '';
+    const readonlyNote = (!closed && !canClose) ? '<span class="small muted">只读账号不可关单</span>' : '';
+    return `<div class="evt-row" data-event-id="${esc(ev.event_id)}" data-event-status="${esc(ev.status || '')}" style="display:flex;align-items:center;gap:10px;padding:10px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;color:var(--text-2)">
+      <span style="flex:1;min-width:0">
+        <b>${esc(ev.metric_name || ev.metric_code || '指标')}</b>
+        <span class="mono small" style="margin-left:8px">${esc(ev.event_id || '')}</span>
+        <span class="small" style="margin-left:8px;color:var(--text-3)">${esc(ev.level || '')} · 触发 ${esc(fmtTime(ev.created_at))} · 关联运行 ${esc(eventRunLabel(ev))}</span>
+        ${ev.attribution_class ? `<span class="small" style="margin-left:8px;color:var(--text-3)">归因：${esc(ev.attribution_class)}</span>` : ''}
+      </span>
+      ${verification}${closedInfo}${readonlyNote}${badge}${closeBtn}
+    </div>`;
+  }).join('');
+  return `<div data-field="event-list" style="border:1px solid var(--border-2);border-radius:8px;background:#FAFBFC;overflow:hidden;margin-top:12px">
+    <div style="padding:9px 15px;border-bottom:1px solid var(--border-2);font-size:12.5px;font-weight:600;color:var(--text-2)">事件流水 <span style="font-weight:400;color:var(--text-3);font-size:12px">${EVENTS.length} 条 · 已关闭事件不显示关单入口${canClose ? '' : ' · 当前账号只读'}</span></div>
+    ${rows}
+  </div>`;
+}
+
+function bindCloseButtons() {
+  document.querySelectorAll('[data-close]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      doCloseEvent(btn.getAttribute('data-close'), btn);
+    });
+  });
+}
+
+async function doCloseEvent(eventId, btn) {
+  if (ACTION_IN_FLIGHT) return;
+  const note = prompt('确认关闭该事件？可填写关闭备注（可留空）：', '');
+  if (note === null) return;
+  ACTION_IN_FLIGHT = true;
+  if (btn) btn.disabled = true;
+  try {
+    const body = { action: 'close' };
+    if (note && note.trim()) body.note = note.trim();
+    await request('/events/' + encodeURIComponent(eventId) + '/ack', { method: 'POST', body: JSON.stringify(body) });
+    setEvtFeedback('事件 ' + eventId + ' 已关闭，已重新读取后端状态。', false);
+    toast('事件已关闭');
+    await loadAll();
+  } catch (e) {
+    setEvtFeedback('关单失败：' + e.message + (e.code ? '（code ' + e.code + '）' : ''), true);
+    toast('关单失败：' + e.message, true);
+  } finally {
+    ACTION_IN_FLIGHT = false;
+    if (btn && document.body.contains(btn)) btn.disabled = false;
+  }
+}
+
+async function loadEvents() {
+  const page = await api('/events?limit=100');
+  const items = (page && page.items) || [];
+  const enriched = await Promise.all(items.map(function(ev) {
+    return api('/events/' + encodeURIComponent(ev.event_id)).catch(function() { return ev; });
+  }));
+  EVENTS = enriched;
+  return EVENTS;
+}
+
 function renderEvt() {
   const el = document.getElementById('evt-list');
   if (!CURRENT) {
-    el.innerHTML = `<div class="empty-state"><div class="es-ic">📭</div><div class="es-t">暂无进行中的活动</div></div>`;
+    el.innerHTML = renderEventList();
+    bindCloseButtons();
     return;
   }
   const cur = CURRENT;
@@ -1813,7 +1941,8 @@ function renderEvt() {
       </div>
       <div class="now-sub">循环 <b>${esc(loop)}</b> · 级别 <b>${esc(level)}</b> · 当前五阶段进度见上方。${cur.plan_ref ? '规划引用 <b>' + esc(cur.plan_ref) + '</b>。' : ''}</div>
     </div>
-    ${tasks}`;
+    ${tasks}${renderEventList()}`;
+  bindCloseButtons();
 }
 
 // ===== 进化档案 Tab =====
@@ -1889,6 +2018,7 @@ async function loadAll() {
     CURRENT = cur;
     CHANGES = chg.items || [];
     ARCHIVE = arch;
+    try { await loadEvents(); } catch (e) { EVENTS = []; }
     renderAll();
   } catch (e) {
     if (e.status === 401) return;
@@ -1901,11 +2031,12 @@ async function loadFormalFacts() {
   clearGlobalError();
   hideError();
   try {
-    const [me, cur, chg, arch, health, caps, env] = await Promise.all([
+    const [me, cur, chg, arch, evt, health, caps, env] = await Promise.all([
       request('/auth/me'),
       api('/evolution/loops/current'),
       api('/change-requests?limit=200'),
       api('/evolution/archive'),
+      loadEvents(),
       fetchHealth(),
       fetchCapabilities(),
       fetchEnvironment(),
@@ -1915,6 +2046,7 @@ async function loadFormalFacts() {
     applySessionUI();
     CURRENT = cur;
     ARCHIVE = arch;
+    EVENTS = evt || [];
     RUNTIME = { health: health && health.status ? health : null, capabilities: caps || null, environment: env || null };
     populateRunForm(env);
     const items = chg.items || [];

@@ -1,0 +1,92 @@
+# P0-4 runtime-only HTTPJSONAdapter config pointing at the local LlamaIndex Probe
+# (openkb_llama sidecar, 127.0.0.1:8120). This file lives in the handoff directory and
+# is NOT tracked in the code worktree.
+#
+# Why httpjson instead of `--adapter probe`:
+#   scripts/metrics_run_adapter.py:319 reads `adapter.probe_layer`, but
+#   openkb_eval.adapters.reference.openkb.OpenKBAdapter has no `probe_layer`
+#   attribute (only HTTPJSONAdapter does).  The real report-store retest provider
+#   (evolve/report_store_retest.py:520-527) also invokes this runner with
+#   `--adapter httpjson --config ...`, so this config is the retest-compatible path.
+name: openkb-probe-local
+version: 1.0.0
+probe_version: 1.0.0
+# openkb_llama self-declares modes=["greybox"] and probes=["query","retrieve","audit"].
+modes: [greybox]
+probes: [query, retrieve, audit]
+scopes: [corpus_stats, embedding_version, changelog, capability]
+base_url: http://127.0.0.1:8120
+headers:
+  X-OpenKB-KB: wiki_zh
+auth:
+  type: bearer
+  token_env: OPENKB_EVAL_PROBE_TOKEN
+endpoints:
+  capability:
+    method: GET
+    path: /probe/v1/capability
+  query:
+    method: POST
+    path: /probe/v1/query
+    body:
+      question: "{question}"
+      timeout_ms: "{timeout_ms}"
+      trace: "{trace}"
+  retrieve:
+    method: POST
+    path: /probe/v1/retrieve
+    body:
+      query: "{query}"
+      k: "{k}"
+      timeout_ms: "{timeout_ms}"
+  audit:
+    method: POST
+    path: /probe/v1/audit
+    body:
+      scopes: "{scopes}"
+      page: "{page}"
+      page_size: "{page_size}"
+      since: "{since}"
+      target: "{target}"
+    scopes: [corpus_stats, embedding_version, changelog, capability]
+response:
+  # Response mapping for the /probe/v1 envelope's `data` object (HTTPJSONAdapter
+  # unwraps {ok, data, probe_version} before normalisation).
+  chunk_paths: [chunks]
+  answer_paths: [answer]
+  citation_paths: [citations]
+  id_keys: [doc_id]
+  chunk_id_keys: [chunk_id]
+  text_keys: [text]
+  score_keys: [score]
+  acl_keys: [acl_label]
+  title_keys: [title]
+  total_paths: [total_hint]
+  latency_paths: [latency_ms]
+  refusal_paths: [refusal]
+  reason_paths: [refusal_reason]
+  tokens_in_paths: [tokens_in]
+  tokens_out_paths: [tokens_out]
+params:
+  acl: none
+  retrieve_filters: false
+  query_tokens: estimated
+fields:
+  citations: true
+  refusal: true
+  trace: true
+  acl_label: false
+  tokens: estimated
+# sut.name becomes report_store scope.tested_system (must equal the retest target_id).
+sut:
+  name: wiki_zh
+  retriever: dense
+  retriever_note: "LlamaIndex vector sidecar over bge-base-zh-v1.5 (local only)"
+timeouts:
+  query_ms: 30000
+  retrieve_ms: 10000
+  audit_ms: 30000
+retry:
+  max_retries: 2
+  base_delays: [0.2, 0.5]
+  jitter: 0.0

@@ -44,8 +44,10 @@ from openkb_eval.evolve.verification_metric import VerificationRequest  # noqa: 
 
 TARGET_ID = "wiki_zh"
 ADAPTER_ID = "openkb-probe"
-BASELINE_TASK_ID = "task_522374089eba4844a5d4c59cb83b9495"
-BASELINE_BATCH_ID = "43c1f5dd774c4f76a8bcbc6a24541b15"
+# A latest main (6ad2dd6) re-baselined config/retest.wiki.json to these IDs;
+# this test previously pinned the pre-merge A baseline task_522.../43c1....
+BASELINE_TASK_ID = "task_2663a3f64f25484fad1efd7329f50604"
+BASELINE_BATCH_ID = "a483750140ee45fb8432f37a69d4507e"
 BASELINE_DIGEST = (
     "sha256:66fd36f8cb6523ee4e44f49127eb4710e36a3d7b3f460934dc0d1520ba424304"
 )

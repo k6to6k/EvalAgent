@@ -137,6 +137,9 @@ class ProbeServiceSettings:
     timeout_s: float = 30.0
     #: 注入专用令牌的环境变量名（与普通探针令牌分离；为空或不设值 = 未提供 → 禁止 inject）。
     inject_token_env: str = "OPENKB_EVAL_INJECT_AUTH_TOKEN"
+    #: Optional knowledge-base routing name.  Empty means "no explicit kb";
+    #: the target system is verified separately (FastGPT needs no kb binding).
+    kb: str = ""
 
 
 @dataclass(frozen=True)
@@ -404,6 +407,7 @@ def _parse_services(raw: Any) -> ServiceSettings:
             _get(probe_raw, "timeout_s", 30.0, "services.probe.timeout_s"),
             "services.probe.timeout_s",
         ),
+        kb=_as_str(probe_raw.get("kb"), "services.probe.kb"),
     )
     dataset = DatasetServiceSettings(
         base_url=_as_str(dataset_raw.get("base_url"), "services.dataset.base_url"),

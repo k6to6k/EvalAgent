@@ -635,7 +635,50 @@ class ProposalVerificationService:
             batch = _metric_batch(source) if source is not None else None
         except ProposalLifecycleError:
             batch, pending_reason = None, "METRIC_RESULT_INVALID"
+        if batch is not None and request.task_id is None:
+            # The submit response was lost (SUBMISSION_UNKNOWN) but a later
+            # lookup proved the provider accepted the request under its
+            # idempotency key.  Persist the recovered TASK evidence before the
+            # observation so the durable chain is REQUEST -> TASK -> OBSERVATION
+            # and every later replay reuses that task id.
+            self._record_recovered_task(proposal_ref, actor_id, cycle_id, request, batch)
         return self._record_observation(proposal_ref, actor_id, cycle_id, batch, pending_reason)
+
+    def _record_recovered_task(
+        self, proposal_ref: str, actor_id: str, cycle_id: str,
+        request: VerificationRequest, batch: VerificationMetricBatch,
+    ) -> None:
+        """Backfill TASK evidence when a lookup reveals a previously unknown task.
+
+        Only a valid batch that is bound to the exact original request and
+        does not reuse the baseline task may be promoted.  Any conflicting
+        already-recorded task id is rejected instead of being overwritten.
+        """
+        task_id = batch.task_id
+        if (
+            batch.retest != request.binding
+            or batch.is_mock != request.is_mock
+            or batch.scope.target_id != request.scope.target_id
+            or not isinstance(task_id, str) or not task_id.strip()
+            or task_id == request.source_task_id
+        ):
+            return
+
+        def decide(current: ProposalRecord) -> ProposalLifecycleEvent:
+            self._authorize(actor_id, current)
+            known = _task_id(current, cycle_id)
+            if known is not None:
+                if known != task_id:
+                    raise ProposalLifecycleError("METRIC_TASK_CONFLICT", "同一复测请求关联了不同任务")
+                return (_events(current, "TASK", cycle_id)
+                        or _events(current, "OBSERVATION", cycle_id))[-1]
+            return _new_event(
+                current, "VERIFICATION", actor_id, current.status,
+                {"phase": "TASK", "cycle_id": cycle_id,
+                 "request_id": request.binding.request_id, "task_id": task_id},
+            )
+
+        self._append(proposal_ref, decide)
 
     def _record_observation(
         self, proposal_ref: str, actor_id: str, cycle_id: str,

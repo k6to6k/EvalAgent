@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -73,6 +74,23 @@ class OpenKBAdapter(BaseAdapter):
             timeouts=timeouts, retry=retry, client=client, sleep=sleep,
         )
         self._headers_base = {"X-OpenKB-KB": kb} if kb else {}
+        # ``pipeline_bridge.OurProbeClient`` inspects the generic adapter
+        # normalizer's refusal paths.  OpenKBAdapter normalizes directly, so
+        # expose the protocol-level candidates here for that compatibility
+        # check (presence only; no value is invented).
+        self.normalizer = SimpleNamespace(
+            spec=SimpleNamespace(refusal_paths=("refusal", "refused", "refusal_reason")),
+        )
+
+    @property
+    def probe_layer(self) -> "OpenKBAdapter":
+        """Layer facade used by metrics runner / pipeline bridge.
+
+        OpenKBAdapter already implements the layer-facing methods
+        (manifest/query/retrieve/audit/inject/rollback) and returns the typed
+        probe results expected by ``OurProbeClient``.
+        """
+        return self
 
     # ------------------------------------------------------------ 能力
     def _check_kb(self, data: dict, probe: str) -> None:

@@ -300,6 +300,9 @@ class ProbeTransport:
         retry: bool = True,
     ) -> Envelope:
         """发一次探针调用（含重试）。成功返回 Envelope；失败抛类型化 ProbeError（已耗尽重试）。"""
+        # 写操作不确定是否已生效，超时/2003 后绝不可盲重试，否则可能重复写入。
+        # 失败由上层 finally 触发 rollback；rollback 自身也必须单次执行。
+        write_probe = probe in {"inject", "rollback"}
         attempt = 0
         rid = f"trace-{uuid.uuid4().hex[:16]}"
         while True:
@@ -309,7 +312,8 @@ class ProbeTransport:
                                      streaming_changelog=streaming_changelog, request_id=rid)
             except ProbeError as exc:
                 exc.request_id = rid if exc.request_id in ("", "unassigned") else exc.request_id
-                if not (retry and exc.retryable and attempt < self.retry.max_retries):
+                if not (retry and not write_probe and exc.retryable
+                        and attempt < self.retry.max_retries):
                     self._record_call(probe, rid, attempt + 1, False, 0, exc.code)
                     raise
                 delay = self.retry.delay(attempt, self._rng)
@@ -322,7 +326,8 @@ class ProbeTransport:
                 self._record_call(probe, rid, env.attempts, True, env.latency_ms, None)
                 return env
             assert env.error is not None
-            if not (retry and env.error.retryable and attempt < self.retry.max_retries):
+            if not (retry and not write_probe and env.error.retryable
+                    and attempt < self.retry.max_retries):
                 self._record_call(probe, rid, env.attempts, False, env.latency_ms, env.error.code)
                 raise env.error
             delay = self.retry.delay(attempt, self._rng)

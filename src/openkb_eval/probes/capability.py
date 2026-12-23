@@ -16,7 +16,32 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from ..core.errors import NotSupported, VersionIncompatible
-from ..core.registry_compat import METRIC_CATALOG, MetricSpec  # noqa: F401  对外仍从本模块导出
+from ..core.registry import default_registry
+from ..core.registry_compat import METRIC_CATALOG as LEGACY_METRIC_CATALOG
+from ..core.registry_compat import MetricSpec
+from ..metric_driver.mapping import EXTENDED_METRICS, mid_for
+
+
+def _canonical_catalog() -> tuple[MetricSpec, ...]:
+    """36 个 metric code 的权威能力视图；旧 MID 只作为映射来源。"""
+    legacy = {spec.mid: spec for spec in LEGACY_METRIC_CATALOG}
+    names = {item.semantic: item.display_name for item in EXTENDED_METRICS}
+    out: list[MetricSpec] = []
+    for entry in default_registry().entries:
+        mid = mid_for(entry.code)
+        if mid is None or mid not in legacy:
+            raise ValueError(f"metric {entry.code!r} 缺少 legacy 能力映射")
+        old = legacy[mid]
+        out.append(MetricSpec(
+            mid=entry.code, name=names.get(entry.code, old.name), tier=old.tier,
+            probes=old.probes, fields=old.fields, scopes=old.scopes,
+            observable=old.observable, deferred=old.deferred,
+        ))
+    return tuple(out)
+
+
+METRIC_CATALOG: tuple[MetricSpec, ...] = _canonical_catalog()
+LEGACY_CATALOG: tuple[MetricSpec, ...] = LEGACY_METRIC_CATALOG
 
 PROBE_SET: frozenset[str] = frozenset({"query", "retrieve", "inject", "rollback", "audit"})
 MODE_SET: frozenset[str] = frozenset({"blackbox", "greybox", "whitebox"})

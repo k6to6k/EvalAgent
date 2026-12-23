@@ -60,7 +60,8 @@ class _RawCaller:
             try:
                 return self._once(probe, method, url, body, headers, timeout_s), attempt + 1
             except ProbeError as exc:
-                if not (exc.retryable and attempt < self.retry.max_retries):
+                max_retries = 0 if probe in {"inject", "rollback"} else self.retry.max_retries
+                if not (exc.retryable and attempt < max_retries):
                     raise
                 delay = self.retry.delay(attempt, self.rng)
                 self.retry_log.append({"probe": probe, "attempt": attempt + 1,
@@ -330,6 +331,12 @@ class HTTPJSONAdapter(BaseAdapter):
         except (json.JSONDecodeError, ValueError) as exc:
             raise ProtocolViolation(f"{probe} 返回非法 JSON：{exc}", probe_name=probe,
                                     detail={"body_head": resp.text[:200]}, kind="invalid_json") from exc
+        if isinstance(payload, dict) and payload.get("ok") is False:
+            # 协议包络里的错误码是上游被测方的真实分类（如未知 cleanup_token=1002），
+            # 不能一律压成 2003；保留 code/retryable/四要素交给调用方。
+            from ..core.errors import envelope_to_error
+
+            raise envelope_to_error(payload, probe_name=probe)
         if isinstance(payload, dict) and (payload.get("success") is False
                                           or payload.get("ok") is False
                                           or payload.get("error") not in (None, "", {})):

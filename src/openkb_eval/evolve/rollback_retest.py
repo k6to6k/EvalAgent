@@ -1,4 +1,4 @@
-"""W3 rollback-recovery retest coordinator.
+"""W3 retest coordinator: rollback recovery and post-apply gain observation.
 
 A real metric provider implements:
     baseline(record) -> VerificationMetricBatch
@@ -6,22 +6,41 @@ A real metric provider implements:
     lookup(request) -> VerificationMetricBatch | None
 
 The coordinator reuses ProposalVerificationService (real plan/cycle/task/result
-events), freezes a rollback-recovery plan from the baseline, submits exactly one
-retest for the successful rollback receipt, polls to a comparable terminal
-observation and records a separate rollback-recovery archive (never "gain confirmed").
+events).  It has two deliberately separate jobs:
+
+* ``after_revoke`` freezes a rollback-recovery plan from the baseline, submits
+  exactly one retest for the successful rollback receipt, polls to a comparable
+  terminal observation and records ``rollback_recovery_archive`` (never
+  ``gain_confirmed``);
+* ``start_gain_observation`` / ``advance_gain_observation`` drive the
+  post-apply, two-period gain window (``VERIFYING`` → ``CONFIRMED/EXPIRED``)
+  and record the real ``evolution_archive``.  These methods are only usable
+  when the locked plan carries a ``gain_policy``.
+
+The two paths share the real provider, but their archives remain separate.
 """
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import Any, Protocol
+from typing import Any, Callable, Mapping, Protocol
 import json
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from openkb_eval.evolve.proposal_lifecycle import RollbackStatus
+from openkb_eval.agent_core.models import ProposalStatus
+from openkb_eval.evolve.proposal_lifecycle import ProposalLifecycleError, RollbackStatus
 from openkb_eval.evolve.proposal_verification import ProposalVerificationService
-from openkb_eval.evolve.verification_metric import VerificationMetricBatch, VerificationRequest
+from openkb_eval.evolve.verification_metric import (
+    VerificationGainPolicy,
+    VerificationMetricBatch,
+    VerificationRequest,
+)
 from openkb_eval.evolve.tools.verification_http import HttpVerificationMetric
+
+
+_PENDING_OBSERVATION_ISSUES = frozenset({
+    "RESULT_PENDING", "SUBMISSION_UNKNOWN", "RESULT_QUERY_UNKNOWN",
+})
 
 
 class RetestMetricProvider(Protocol):
@@ -59,20 +78,51 @@ class HttpRollbackRetestProvider:
 class RollbackRetestCoordinator:
     def __init__(self, store: Any, provider: RetestMetricProvider, *, actor_id: str = "executor",
                  window: timedelta = timedelta(hours=1), metric_ids: tuple[str, ...] | None = None,
-                 max_polls: int = 10) -> None:
+                 max_polls: int = 10,
+                 gain_policy: VerificationGainPolicy | None = None,
+                 gain_period: timedelta = timedelta(hours=1),
+                 gain_actor_id: str | None = None,
+                 authorize_verification: Callable[[str, Any], bool] | None = None,
+                 authorize_judgment: Callable[[str, Any], bool] | None = None) -> None:
         self.store = store
         self.provider = provider
         self.actor_id = actor_id
         self.window = window
         self.metric_ids = metric_ids
         self.max_polls = max_polls
+        self.gain_policy = gain_policy
+        self.gain_period = gain_period
+        self.gain_actor_id = gain_actor_id or actor_id
+        self._authorize_verification = authorize_verification or (
+            lambda actor, _sub: actor in {self.actor_id, self.gain_actor_id}
+        )
+        self._authorize_judgment = authorize_judgment or (
+            lambda actor, _sub: actor in {self.actor_id, self.gain_actor_id}
+        )
         self.verification = ProposalVerificationService(
-            store, authorize_verification=lambda actor, _sub: actor == actor_id,
-            authorize_judgment=lambda actor, _sub: actor == actor_id,
+            store,
+            authorize_verification=lambda actor, sub: self._authorize_verification(actor, sub),
+            authorize_judgment=lambda actor, sub: self._authorize_judgment(actor, sub),
             read_baseline=self.provider.read_baseline,
             submit_retest=self._submit, lookup_retest=self._lookup,
             before_submit=lambda _request: self._persist(),
         )
+
+    def set_gain_authorizers(
+        self,
+        *,
+        authorize_verification: Callable[[str, Any], bool] | None = None,
+        authorize_judgment: Callable[[str, Any], bool] | None = None,
+    ) -> None:
+        """Install host authorization for manual gain verification/verdict.
+
+        The automatic scheduler identity is always allowed by the host callback
+        passed from ``formal_server``; manual verdicts are gated by the roster.
+        """
+        if authorize_verification is not None:
+            self._authorize_verification = authorize_verification
+        if authorize_judgment is not None:
+            self._authorize_judgment = authorize_judgment
 
     def _persist(self) -> None:
         """Persist orchestration checkpoints on host-owned SQLite connections.
@@ -109,26 +159,219 @@ class RollbackRetestCoordinator:
         self.verification.freeze_plan(
             proposal_ref, actor_id=self.actor_id, baseline_task_id=baseline.task_id,
             baseline_batch_id=baseline.batch_id, metric_ids=metrics,
+            gain_policy=self.gain_policy,
         )
         self._persist()
+
+    # -- post-apply gain verification --------------------------------------
+
+    def _gain_record(self, proposal_ref: str) -> Any:
+        record = self.store.get(proposal_ref)
+        if record is None:
+            raise ProposalLifecycleError("PROPOSAL_NOT_FOUND", "提案不存在")
+        return record
+
+    def _ensure_gain_plan(self, proposal_ref: str) -> Any:
+        """Create a policy-bearing plan on first start, or validate an existing one."""
+        from openkb_eval.evolve.proposal_verification import _plan
+
+        record = self._gain_record(proposal_ref)
+        try:
+            _, plan = _plan(record)
+        except ProposalLifecycleError:
+            plan = None
+        if plan is None:
+            if self.gain_policy is None:
+                raise ProposalLifecycleError(
+                    "VERIFICATION_GAIN_POLICY_REQUIRED",
+                    "未配置收益策略 gain_policy，不能启动收益观察",
+                )
+            self.ensure_plan(proposal_ref)
+            self._persist()
+            record = self._gain_record(proposal_ref)
+            _, plan = _plan(record)
+        if plan.gain_policy is None:
+            raise ProposalLifecycleError(
+                "VERIFICATION_GAIN_POLICY_REQUIRED",
+                "锁定的验证方案没有收益策略 gain_policy，不能推进收益观察或自动判定",
+            )
+        if plan.baseline is None:
+            raise ProposalLifecycleError(
+                "VERIFICATION_PLAN_INVALID", "锁定的验证方案缺少基线",
+            )
+        return record
+
+    def _gain_summary(self, proposal_ref: str) -> dict[str, Any]:
+        record = self._gain_record(proposal_ref)
+        events = [event for event in record.later_events if event.event_type == "VERIFICATION"]
+        cycles = next(
+            (
+                event.detail.get("cycles") or []
+                for event in events
+                if (event.detail or {}).get("phase") == "START"
+            ),
+            [],
+        )
+        observations = [
+            {
+                "cycle_id": (event.detail or {}).get("cycle_id"),
+                "batch_id": ((event.detail or {}).get("batch") or {}).get("batch_id"),
+                "issues": list((event.detail or {}).get("issues") or []),
+                "event_ref": event.event_ref,
+            }
+            for event in events
+            if (event.detail or {}).get("phase") == "OBSERVATION"
+        ]
+        summary: dict[str, Any] = {
+            "proposal_ref": proposal_ref,
+            "status": record.status.value,
+            "rollback_status": record.rollback_status.value,
+            "cycles": cycles,
+            "observations": observations,
+        }
+        if record.status in {ProposalStatus.CONFIRMED, ProposalStatus.EXPIRED}:
+            archive = self.store.get_archive(proposal_ref)
+            if archive is not None:
+                detail = archive.verdict.detail or {}
+                summary.update({
+                    "state": "ARCHIVED",
+                    "archive": {
+                        "archive_ref": archive.archive_ref,
+                        "verdict": archive.verdict.resulting_status,
+                        "reason": detail.get("reason"),
+                        "comparisons": detail.get("comparisons"),
+                        "decision_kind": detail.get("decision_kind"),
+                        "verdict_event_ref": archive.verdict.event_ref,
+                    },
+                })
+                return summary
+        summary["state"] = "PENDING"
+        return summary
+
+    def gain_status(self, proposal_ref: str) -> dict[str, Any]:
+        """Read-only gain-verification state derived from durable events/archive."""
+        return self._gain_summary(proposal_ref)
+
+    def _finish_gain(self, proposal_ref: str) -> dict[str, Any]:
+        record = self._gain_record(proposal_ref)
+        if record.status not in {ProposalStatus.CONFIRMED, ProposalStatus.EXPIRED}:
+            self.verification.evaluate_gain(proposal_ref, actor_id=self.gain_actor_id)
+            self._persist()
+        return self._gain_summary(proposal_ref)
+
+    def start_gain_observation(self, proposal_ref: str) -> dict[str, Any]:
+        """Start the locked two-period gain window after a real APPLIED receipt."""
+        record = self._gain_record(proposal_ref)
+        if record.status in {ProposalStatus.CONFIRMED, ProposalStatus.EXPIRED}:
+            return self._gain_summary(proposal_ref)
+        if record.rollback_status is not RollbackStatus.NOT_REQUIRED:
+            raise ProposalLifecycleError(
+                "CHANGE_ROLLBACK_STARTED", "撤销已发起，不能再启动或推进收益观察",
+            )
+        if record.status not in {ProposalStatus.APPLIED, ProposalStatus.VERIFYING}:
+            raise ProposalLifecycleError(
+                "PROPOSAL_STATE_CONFLICT", "只有已生效（APPLIED）或验证中（VERIFYING）的提案可启动收益观察",
+            )
+        self._ensure_gain_plan(proposal_ref)
+        done = self.verification.advance_cycles(
+            proposal_ref, actor_id=self.gain_actor_id, period=self.gain_period,
+        )
+        self._persist()
+        if done:
+            return self._finish_gain(proposal_ref)
+        return self._gain_summary(proposal_ref)
+
+    def advance_gain_observation(self, proposal_ref: str) -> dict[str, Any]:
+        """Drive one idempotent scheduler tick: dispatch/poll cycles, then judge."""
+        record = self._gain_record(proposal_ref)
+        if record.status in {ProposalStatus.CONFIRMED, ProposalStatus.EXPIRED}:
+            return self._gain_summary(proposal_ref)
+        if record.rollback_status is not RollbackStatus.NOT_REQUIRED:
+            raise ProposalLifecycleError(
+                "CHANGE_ROLLBACK_STARTED", "撤销已发起，不能再推进收益观察",
+            )
+        if record.status not in {ProposalStatus.APPLIED, ProposalStatus.VERIFYING}:
+            raise ProposalLifecycleError(
+                "PROPOSAL_STATE_CONFLICT", "只有已生效（APPLIED）或验证中（VERIFYING）的提案可推进收益观察",
+            )
+        self._ensure_gain_plan(proposal_ref)
+        done = self.verification.advance_cycles(
+            proposal_ref, actor_id=self.gain_actor_id, period=self.gain_period,
+        )
+        self._persist()
+        if done:
+            return self._finish_gain(proposal_ref)
+        return self._gain_summary(proposal_ref)
+
+    def record_gain_verdict(
+        self, proposal_ref: str, *, actor_id: str, verdict: ProposalStatus | str, reason: str,
+    ) -> dict[str, Any]:
+        """Authorized manual fallback after both comparable periods have closed."""
+        if isinstance(verdict, str):
+            raw = verdict.strip().upper()
+            if raw in {"CONFIRMED", "GAIN_CONFIRMED"}:
+                verdict = ProposalStatus.CONFIRMED
+            elif raw in {"EXPIRED", "FALSIFIED"}:
+                verdict = ProposalStatus.EXPIRED
+            else:
+                raise ProposalLifecycleError(
+                    "VERIFICATION_VERDICT_INVALID", "收益判定只能是 CONFIRMED 或 EXPIRED",
+                )
+        if verdict not in {ProposalStatus.CONFIRMED, ProposalStatus.EXPIRED}:
+            raise ProposalLifecycleError(
+                "VERIFICATION_VERDICT_INVALID", "收益判定只能是 CONFIRMED 或 EXPIRED",
+            )
+        record = self._gain_record(proposal_ref)
+        if record.status in {ProposalStatus.CONFIRMED, ProposalStatus.EXPIRED}:
+            summary = self._gain_summary(proposal_ref)
+            archive = summary.get("archive") or {}
+            if archive.get("verdict") != verdict.value:
+                raise ProposalLifecycleError(
+                    "VERIFICATION_VERDICT_CONFLICT", "本提案已有不同的收益判定",
+                )
+            return summary
+        self._ensure_gain_plan(proposal_ref)
+        self.verification.record_verdict(
+            proposal_ref, actor_id=actor_id, verdict=verdict, reason=reason,
+        )
+        self._persist()
+        return self._gain_summary(proposal_ref)
 
     def after_revoke(self, proposal_ref: str, *, reason: str | None = None) -> dict[str, Any]:
         record = self.store.get(proposal_ref)
         if record is None:
             raise ValueError("提案不存在")
+        rollback = next((e for e in reversed(record.later_events)
+                         if e.event_type == "ROLLBACK" and e.detail
+                         and e.detail.get("rollback_status") == RollbackStatus.SUCCEEDED.value), None)
         reader = getattr(self.store, "get_rollback_recovery", None)
         existing = reader(proposal_ref) if callable(reader) else None
-        if existing is not None:
+        if existing is not None and (
+            rollback is None or existing.get("rollback_ref") in (None, rollback.event_ref)
+        ):
             # An already archived recovery is immutable history.  Replaying a
             # revoke/retest/restart must not query or relaunch the provider and
             # must not rewrite locators after a directory relocation.
             return {"status": "ROLLED_BACK_ARCHIVED", "task_id": existing.get("task_id"),
                     "cycle_id": existing.get("cycle_id"), "archive": existing, "replayed": True}
-        rollback = next((e for e in reversed(record.later_events)
-                         if e.event_type == "ROLLBACK" and e.detail
-                         and e.detail.get("rollback_status") == RollbackStatus.SUCCEEDED.value), None)
         if rollback is None:
             raise ValueError("需要已成功登记的撤销回执")
+        blocked = self._existing_blocked_observation(record, rollback.event_ref)
+        if blocked is not None:
+            # The rollback-recovery request is immutable and its cycle has
+            # already produced a terminal non-comparable batch.  Replaying a
+            # manual retry must be an explicit 409, not a second provider call
+            # or a misleading 200 "dispatched".
+            event, issues, batch = blocked
+            return {
+                "status": "RETEST_BLOCKED",
+                "task_id": (batch.get("task_id") if isinstance(batch, dict) else None)
+                or (event.detail or {}).get("task_id"),
+                "cycle_id": (event.detail or {}).get("cycle_id"),
+                "issues": list(issues),
+                "reason": "复测终态不可比（未归档）：" + ", ".join(str(x) for x in issues),
+                "event": self._event_view(event),
+            }
         self.ensure_plan(proposal_ref)
         try:
             request = self.verification.request_rollback_retest(
@@ -151,12 +394,40 @@ class RollbackRetestCoordinator:
             last = result.event
             detail = last.detail or {}
             batch = detail.get("batch")
+            issues = detail.get("issues") or []
+            if detail.get("cycle_id") == cycle_id:
+                # A concrete terminal observation that is not comparable (for
+                # example reportable=false -> UNCERTAIN) can never become
+                # comparable by polling the same request again.  Returning
+                # RETEST_PENDING here would make revoke/manual retest look
+                # like slow progress forever and hide the boundary failure.
+                terminal_issue = (
+                    isinstance(batch, dict) and bool(issues)
+                ) or (
+                    batch is None and any(
+                        str(issue) not in _PENDING_OBSERVATION_ISSUES for issue in issues
+                    )
+                )
+                if terminal_issue:
+                    batch_task = batch.get("task_id") if isinstance(batch, dict) else None
+                    return {
+                        "status": "RETEST_BLOCKED",
+                        "task_id": batch_task or request.task_id,
+                        "cycle_id": cycle_id,
+                        "issues": list(issues),
+                        "reason": "复测终态不可比（未归档）：" + ", ".join(str(x) for x in issues),
+                        "event": self._event_view(last),
+                    }
+            recorded_task = self._recorded_task_id(result.record, cycle_id)
             if (
                 detail.get("cycle_id") == cycle_id
+                and detail.get("request_id") == request.binding.request_id
                 and detail.get("issues") == []
                 and isinstance(batch, dict)
                 and batch.get("task_id")
+                and batch.get("task_id") != request.source_task_id
                 and (request.task_id is None or batch.get("task_id") == request.task_id)
+                and (recorded_task is None or batch.get("task_id") == recorded_task)
                 and (batch.get("retest") or {}).get("request_id") == request.binding.request_id
             ):
                 archive = self.store.record_rollback_closeout(
@@ -170,6 +441,53 @@ class RollbackRetestCoordinator:
         return {"status": "RETEST_PENDING", "task_id": request.task_id,
                 "cycle_id": cycle_id,
                 "event": self._event_view(last) if last is not None else None}
+
+    @staticmethod
+    def _recorded_task_id(record: Any, cycle_id: str) -> str | None:
+        """Return the task id already durably bound to this cycle, if any."""
+        for event in reversed(record.later_events):
+            detail = event.detail or {}
+            if (
+                event.event_type == "VERIFICATION"
+                and detail.get("phase") == "TASK"
+                and detail.get("cycle_id") == cycle_id
+                and detail.get("task_id")
+            ):
+                return str(detail["task_id"])
+        return None
+
+    @staticmethod
+    def _existing_blocked_observation(
+        record: Any, rollback_ref: str | None = None,
+    ) -> tuple[Any, list[str], dict[str, Any] | None] | None:
+        """Return an already-recorded terminal non-comparable rollback observation.
+
+        Only observations belonging to the current rollback receipt's cycle
+        (``rollback:<rollback_ref>`` or its follow-up windows) are considered,
+        so a terminal result from a different receipt can never suppress a new
+        recovery retest.
+        """
+        for event in reversed(record.later_events):
+            detail = event.detail or {}
+            if event.event_type != "VERIFICATION" or detail.get("phase") != "OBSERVATION":
+                continue
+            cycle_id = str(detail.get("cycle_id") or "")
+            if rollback_ref is None:
+                if not cycle_id.startswith("rollback:"):
+                    continue
+            else:
+                first_cycle = f"rollback:{rollback_ref}"
+                if cycle_id != first_cycle and not cycle_id.startswith(first_cycle + ":"):
+                    continue
+            batch = detail.get("batch")
+            issues = [str(item) for item in (detail.get("issues") or [])]
+            if isinstance(batch, dict) and issues:
+                return event, issues, batch
+            if batch is None and any(
+                issue not in _PENDING_OBSERVATION_ISSUES for issue in issues
+            ):
+                return event, issues, None
+        return None
 
     @staticmethod
     def _event_view(event: Any) -> dict[str, Any]:
@@ -225,7 +543,36 @@ class RollbackRetestCoordinator:
         return results
 
 
-__all__ = ["RetestMetricProvider", "HttpRollbackRetestProvider", "RollbackRetestCoordinator"]
+def parse_gain_settings(
+    cfg: Mapping[str, Any],
+) -> tuple[VerificationGainPolicy | None, timedelta, str]:
+    """Read the optional gain-observation block from a retest config.
+
+    ``gain_policy`` is intentionally optional so existing rollback-only configs
+    keep working; a gain start without a policy fails closed in the coordinator.
+    """
+    raw_policy = cfg.get("gain_policy")
+    policy: VerificationGainPolicy | None = None
+    if raw_policy is not None:
+        try:
+            policy = VerificationGainPolicy.model_validate(raw_policy)
+        except Exception as exc:  # noqa: BLE001 - convert config errors to a clear ValueError
+            raise ValueError(f"gain_policy 配置无效：{exc}") from exc
+    raw_period = cfg.get("gain_period_s", cfg.get("window_s", 3600))
+    try:
+        period = timedelta(seconds=float(raw_period))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("gain_period_s 必须为正数秒") from exc
+    if period <= timedelta():
+        raise ValueError("gain_period_s 必须大于 0")
+    actor = str(cfg.get("gain_actor_id") or "scheduler").strip() or "scheduler"
+    return policy, period, actor
+
+
+__all__ = [
+    "RetestMetricProvider", "HttpRollbackRetestProvider", "RollbackRetestCoordinator",
+    "parse_gain_settings",
+]
 
 
 def build_retest_coordinator(store: Any, config_path: str | Path, *,

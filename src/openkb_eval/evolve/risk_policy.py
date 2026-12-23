@@ -18,6 +18,7 @@ B 侧不允许自动降低声明风险。
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Mapping
 
 from openkb_eval.agent_core.models import ChangeProposal, ProposalType, RiskLevel
 
@@ -165,6 +166,165 @@ def effective_risk(declared: RiskLevel, classified: RiskLevel) -> RiskLevel:
 def required_signatures(risk: RiskLevel) -> int:
     """审批人数：高风险双签，中/低风险单签。"""
     return 2 if risk is RiskLevel.HIGH else 1
+
+
+def approval_requirement(
+    proposal: ChangeProposal,
+    *,
+    snapshot: Mapping[str, object] | None = None,
+    floor: int = 1,
+) -> int:
+    """当前生效的会签人数下限，兼容策略升级前的在途提案。
+
+    入队时冻结的快照只能证明当时适用的门槛；当策略升级提高门槛（例如 D-1
+    把 ``retrieval_config`` 整体判为高风险双签）时，尚未执行的提案必须满足
+    **旧快照与当前策略的较大值**，不能因旧快照 ``required_signatures=1`` 而
+    绕过新门槛。已经产生的签名/事件不改写，只提高完成会签所需人数。
+    """
+    required = max(int(floor or 1), evaluate(proposal).required_signatures)
+    if isinstance(snapshot, Mapping):
+        effective = str(snapshot.get("effective") or "").strip().upper()
+        if effective in {risk.value for risk in RiskLevel}:
+            required = max(required, required_signatures(RiskLevel(effective)))
+        raw = snapshot.get("required_signatures")
+        if isinstance(raw, int) and not isinstance(raw, bool):
+            required = max(required, raw)
+        elif isinstance(raw, str) and raw.strip().isdigit():
+            required = max(required, int(raw.strip()))
+    return required
+
+
+#: 待审批提案会签门槛被调高时的审计原因代码（写入
+#: ``handoff_proposal_approval_floor_history``；只由已持久化事实推导，稳定可复现）。
+FLOOR_REASON_POLICY_UPGRADE = "policy-upgrade"
+FLOOR_REASON_CURRENT_POLICY_STRICTER = "current-policy-stricter"
+FLOOR_REASON_SNAPSHOT_POLICY_FLOOR = "snapshot-policy-floor"
+FLOOR_REASON_CONFIGURED_FLOOR = "configured-floor"
+FLOOR_REASON_STORED_THRESHOLD = "stored-threshold"
+FLOOR_REASON_RECORDED_APPROVALS = "recorded-approvals"
+
+FLOOR_REASON_CODES = frozenset({
+    FLOOR_REASON_POLICY_UPGRADE,
+    FLOOR_REASON_CURRENT_POLICY_STRICTER,
+    FLOOR_REASON_SNAPSHOT_POLICY_FLOOR,
+    FLOOR_REASON_CONFIGURED_FLOOR,
+    FLOOR_REASON_STORED_THRESHOLD,
+    FLOOR_REASON_RECORDED_APPROVALS,
+})
+
+
+def _policy_rule_detail(evaluation: RiskEvaluation) -> str:
+    """命中的策略规则；D-1 规则附带书面裁决依据，其余只陈述规则本身。"""
+    detail = evaluation.matched_rule
+    if evaluation.matched_rule == "high-risk:retrieval-config":
+        detail += "（D-1：retrieval_config 整体判高风险双签）"
+    return detail
+
+
+def approval_floor_change_reason(
+    proposal: ChangeProposal,
+    *,
+    old_snapshot: Mapping[str, object] | None,
+    old_effective: RiskLevel,
+    old_required_signatures: int,
+    old_required_approvals: int,
+    new_effective: RiskLevel,
+    new_required_signatures: int,
+    recorded_approvals: int = 0,
+    floor: int = 1,
+    current: RiskEvaluation | None = None,
+) -> tuple[str, str]:
+    """解释一次待审批会签门槛调高（供持久审计留痕，不凭调用方口述）。
+
+    只使用已持久化事实与当前策略复核结果：原风险快照（或旧库
+    ``change_request`` 存值）、当前 ``evaluate`` 结果、配置的会签人数下限
+    ``floor`` 与已记录审批人数。返回 ``(reason_code, reason_text)``；同一组
+    输入必得同一结果，不写时间戳或随机数，不虚构不存在的原快照或策略版本。
+    """
+    evaluation = evaluate(proposal) if current is None else current
+    old_policy_required = required_signatures(old_effective)
+    old_required_signatures = int(old_required_signatures or 0)
+    old_stored = int(old_required_approvals or 0)
+    recorded = int(recorded_approvals or 0)
+    configured = int(floor or 1)
+    current_implied = max(configured, evaluation.required_signatures)
+    new_required = int(new_required_signatures)
+    had_snapshot = isinstance(old_snapshot, Mapping)
+    old_version = (
+        str(old_snapshot.get("policy_version") or "legacy")
+        if had_snapshot else "legacy"
+    )
+    old_implied = max(old_policy_required, old_required_signatures)
+    triggers: list[tuple[str, str]] = []
+
+    policy_stricter = (
+        evaluation.required_signatures > max(old_policy_required, old_stored)
+        or _RISK_RANK[new_effective] > _RISK_RANK[old_effective]
+    )
+    if policy_stricter:
+        upgraded = had_snapshot and old_version != evaluation.policy_version
+        label = (
+            f"策略升级 {old_version}->{evaluation.policy_version}：当前策略更严格"
+            if upgraded else
+            f"当前策略更严格（{evaluation.policy_version}）"
+        )
+        basis = (
+            f"原快照 effective={old_effective.value}、required_signatures={old_required_signatures}"
+            if had_snapshot else
+            "原记录无风险快照（按 change_request 存值 "
+            f"effective={old_effective.value}、required_signatures={old_required_signatures}）"
+        )
+        triggers.append((
+            FLOOR_REASON_POLICY_UPGRADE if upgraded else FLOOR_REASON_CURRENT_POLICY_STRICTER,
+            f"{label}（{_policy_rule_detail(evaluation)}）；{basis}；"
+            f"effective {old_effective.value}->{new_effective.value}；"
+            f"required_signatures {old_implied}->{new_required}",
+        ))
+
+    if old_policy_required > old_required_signatures:
+        triggers.append((
+            FLOOR_REASON_SNAPSHOT_POLICY_FLOOR,
+            f"原快照 effective={old_effective.value} 按其自身风险应为 {old_policy_required} 签，"
+            f"但冻结 required_signatures={old_required_signatures}；"
+            f"按原策略会签下限校准 required_signatures {old_required_signatures}->{new_required}",
+        ))
+
+    config_baseline = max(old_policy_required, old_required_signatures, evaluation.required_signatures)
+    if configured > config_baseline:
+        triggers.append((
+            FLOOR_REASON_CONFIGURED_FLOOR,
+            f"配置会签下限 floor={configured} 高于原快照/当前策略门槛 {config_baseline}；"
+            f"required_signatures {old_implied}->{new_required}",
+        ))
+
+    stored_baseline = max(old_policy_required, old_required_signatures, current_implied)
+    if old_stored > stored_baseline:
+        triggers.append((
+            FLOOR_REASON_STORED_THRESHOLD,
+            f"change_request.required_approvals={old_stored} 高于原快照/当前策略门槛 "
+            f"{stored_baseline}；保留较高门槛，required_signatures {old_implied}->{new_required}",
+        ))
+
+    recorded_baseline = max(
+        old_policy_required, old_required_signatures, old_stored, current_implied,
+    )
+    if recorded > recorded_baseline:
+        triggers.append((
+            FLOOR_REASON_RECORDED_APPROVALS,
+            f"已记录审批人数 {recorded} 高于原门槛 {recorded_baseline}；"
+            f"保留已记录审批门槛，required_signatures {old_implied}->{new_required}",
+        ))
+
+    if not triggers:
+        # 兜底：调用方确认确有写入变化，但没有任何已知触发项（例如旧快照字段缺失，
+        # 只做字段规范化）。仍只陈述已发生的事实，不臆造升级原因。
+        triggers.append((
+            FLOOR_REASON_CURRENT_POLICY_STRICTER,
+            f"当前策略更严格（{evaluation.policy_version}：{_policy_rule_detail(evaluation)}）；"
+            f"effective {old_effective.value}->{new_effective.value}；"
+            f"required_signatures {old_implied}->{new_required}",
+        ))
+    return triggers[0][0], "；".join(text for _, text in triggers)
 
 
 def evaluate(proposal: ChangeProposal) -> RiskEvaluation:
