@@ -1,0 +1,30 @@
+{
+  "schema": "openkb.baseline-acceptance.v1",
+  "authority": "评测侧/指标组 2026-12-23 回复（01_评测侧对接_回复_20261223.md §2）+ Codex 独立审核确认可接入",
+  "accepted_at": "2026-12-23",
+  "eligible_for": ["pretest_measurement", "retest_observation"],
+  "gain_confirmation_eligible": false,
+  "baseline": {
+    "task_id": "RUN-20261220-0002",
+    "batch_id": "e5bc16dffc724ff7930a2324bbb1a8c6",
+    "target_id": "fastgpt",
+    "adapter_id": "fg_whitebox",
+    "track": "PUBLIC",
+    "level": "T2",
+    "dataset_id": "QA-D1",
+    "dataset_version": "ed723a175597a21a",
+    "dataset_sha256": "ed723a175597a21ab13f096ea42f698fef074010d456963a1fccaa9c7201a0f0",
+    "metric_ids": ["recall_in_domain"],
+    "value": 0.3090909090909091,
+    "sample_size": 220,
+    "corpus_version": "ec7d57363c7795cb",
+    "docs": 1618,
+    "chunks": 7203,
+    "k": 5
+  },
+  "note": "评测侧认可 e5bc 作为 QA-D1 正式前测；语料 ec7d（1618/7203）为当前 live 版本，旧 c639 冻结快照（1613/7198）仍保留给旧实验与四期趋势。FastGPT 生效版本仍未提供（system_version 不伪造）；本认可仅用于只读测量/复测观察，不等于受控变更生效或收益成立，也不放宽 2041 关单绑定（新测量须产出真正 completed 的锁范围批次）。",
+  "evidence": [
+    "D:\\学习\\KEYAN\\openkb-eval_src\\01_评测侧对接_回复_20261223.md",
+    "D:\\学习\\KEYAN\\openkb-eval_src\\B侧独立审核与下一轮计划_20261223_Codex\\02_下一轮开发计划.md"
+  ]
+}

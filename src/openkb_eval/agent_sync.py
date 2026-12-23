@@ -14,7 +14,7 @@ import json
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 _OPERATOR = "latest-report-store"
 _RUN_STATUSES = {"queued", "running", "paused", "completed", "failed", "partial"}
@@ -143,9 +143,59 @@ def _get_dataset_id(
     return int(row[0])
 
 
-def _sync_batch(connection: sqlite3.Connection, batch_id: str, payload: dict[str, Any], now: str) -> dict[str, int]:
+_ORIGIN_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS management_run_origin ("
+    "run_id INTEGER PRIMARY KEY REFERENCES run(id) ON DELETE CASCADE, "
+    "batch_id TEXT NOT NULL, request_id TEXT, task_id TEXT, proposal_ref TEXT, "
+    "cycle_id TEXT, purpose TEXT, source_report_store TEXT, synced_at TEXT NOT NULL, "
+    "extra_json TEXT)"
+)
+
+
+def _record_origin(
+    connection: sqlite3.Connection, *, run_id: int, batch_id: str,
+    context: Mapping[str, Any] | None, now: str,
+) -> None:
+    """Persist where a synced management RUN came from (idempotent)."""
+    connection.execute(_ORIGIN_SCHEMA)
+    ctx = dict(context or {})
+    known = {
+        "request_id", "task_id", "proposal_ref", "cycle_id", "purpose",
+        "source_report_store",
+    }
+    extra = {k: v for k, v in ctx.items() if k not in known}
+    connection.execute(
+        "INSERT INTO management_run_origin(run_id, batch_id, request_id, task_id, "
+        "proposal_ref, cycle_id, purpose, source_report_store, synced_at, extra_json) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?) "
+        "ON CONFLICT(run_id) DO UPDATE SET "
+        "batch_id=excluded.batch_id, request_id=COALESCE(excluded.request_id, management_run_origin.request_id), "
+        "task_id=COALESCE(excluded.task_id, management_run_origin.task_id), "
+        "proposal_ref=COALESCE(excluded.proposal_ref, management_run_origin.proposal_ref), "
+        "cycle_id=COALESCE(excluded.cycle_id, management_run_origin.cycle_id), "
+        "purpose=COALESCE(excluded.purpose, management_run_origin.purpose), "
+        "source_report_store=COALESCE(excluded.source_report_store, management_run_origin.source_report_store), "
+        "synced_at=excluded.synced_at, extra_json=COALESCE(excluded.extra_json, management_run_origin.extra_json)",
+        (
+            int(run_id), str(batch_id), ctx.get("request_id"), ctx.get("task_id"),
+            ctx.get("proposal_ref"), ctx.get("cycle_id"), ctx.get("purpose"),
+            ctx.get("source_report_store"), now,
+            json.dumps(extra, ensure_ascii=False, default=str) if extra else None,
+        ),
+    )
+
+
+def _sync_batch(
+    connection: sqlite3.Connection, batch_id: str, payload: dict[str, Any], now: str,
+    *, context: Mapping[str, Any] | None = None,
+) -> dict[str, int]:
     existing = connection.execute("SELECT id FROM run WHERE run_code = ?", (batch_id,)).fetchone()
     if existing is not None:
+        if context:
+            _record_origin(
+                connection, run_id=int(existing[0]), batch_id=batch_id,
+                context=context, now=now,
+            )
         return {"runs": 0, "skipped": 1, "metrics": 0, "datasets": 0}
 
     scope = payload.get("scope") or {}
@@ -213,6 +263,10 @@ def _sync_batch(connection: sqlite3.Connection, batch_id: str, payload: dict[str
         "VALUES (?, ?, ?, NULL)",
         (run_id, created_dt.timestamp(), f"sync-report-store:{batch_id}"),
     )
+    if context:
+        _record_origin(
+            connection, run_id=run_id, batch_id=batch_id, context=context, now=now,
+        )
     connection.execute(
         "INSERT INTO run_log(run_id, seq, ts, probe, level, message) "
         "VALUES (?, 1, ?, NULL, 'info', ?)",
@@ -375,6 +429,8 @@ def _sync_report(connection: sqlite3.Connection, report_code: str, created: str,
 def sync_latest_runs(
     connection: sqlite3.Connection,
     report_store_path: str | Path,
+    *,
+    context: Mapping[str, Any] | None = None,
 ) -> dict[str, int]:
     """Import latest report-store batches into an already-initialized v1.3 DB.
 
@@ -393,9 +449,17 @@ def sync_latest_runs(
     source.row_factory = sqlite3.Row
     try:
         rows = source.execute("SELECT batch_id, payload FROM eval_batches ORDER BY rowid").fetchall()
-        report_rows = source.execute(
-            "SELECT id, created, payload FROM report_snapshots ORDER BY rowid"
-        ).fetchall()
+        source_tables = {
+            str(item[0]) for item in source.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        report_rows = (
+            source.execute(
+                "SELECT id, created, payload FROM report_snapshots ORDER BY rowid"
+            ).fetchall()
+            if "report_snapshots" in source_tables else []
+        )
     finally:
         source.close()
 
@@ -407,7 +471,9 @@ def sync_latest_runs(
             if not isinstance(payload, dict):
                 raise ValueError("batch payload 不是 JSON 对象")
             with connection:
-                stats = _sync_batch(connection, batch_id, payload, now)
+                stats = _sync_batch(
+                    connection, batch_id, payload, now, context=context,
+                )
             for key in ("runs", "skipped", "metrics", "datasets"):
                 summary[key] += int(stats[key])
         except Exception:

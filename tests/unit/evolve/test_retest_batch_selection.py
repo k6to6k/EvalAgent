@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from openkb_eval.agent_core.agent_settings import load_agent_settings
+from openkb_eval.evolve.proposal_lifecycle import ProposalLifecycleError
 from openkb_eval.evolve.report_store_retest import (
     ReportStoreRetestProvider, build_report_store_retest_coordinator,
     resolve_retest_config_paths,
@@ -105,7 +106,7 @@ def _provider(tmp_path: Path, *, formal: bool = True, runner_identity: str = "fl
         runner_script.parent.mkdir(parents=True, exist_ok=True)
         runner_script.write_text(
             "# fixture runner: --adapter fg_whitebox --adapter-id --target-id --base-url "
-            "OPENKB_EVAL_PROBE_SERVICE_URL\n",
+            "OPENKB_EVAL_PROBE_SERVICE_URL --metric-ids\n",
             encoding="utf-8",
         )
     kwargs = dict(
@@ -273,3 +274,101 @@ def test_portable_config_expands_env_and_declares_version_unavailable(tmp_path: 
     monkeypatch.delenv("OPENKB_EVAL_MAIN_ROOT")
     with pytest.raises(ValueError, match="OPENKB_EVAL_MAIN_ROOT"):
         build_report_store_retest_coordinator(None, cfg_path)
+
+
+def _append_batch(path: Path, run_id: str, batch_id: str, payload: dict) -> None:
+    conn = sqlite3.connect(path)
+    conn.execute("INSERT INTO eval_batches VALUES (?,?,?)", (batch_id, "openkb-eval", json.dumps(payload)))
+    conn.execute("INSERT INTO eval_batch_runs VALUES (?,?)", (batch_id, run_id))
+    conn.commit()
+    conn.close()
+
+
+def test_completed_request_reads_exact_ledger_batch_after_newer_append(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path, formal=False)
+    req = _request(provider, request_id="retest:t2:exact-append")
+    out_dir = provider._out_dir(req.binding.request_id)
+    out_dir.mkdir(parents=True)
+    original = _payload("RUN-20261223-0001", "original-batch", status="completed")
+    _store(out_dir / "report_store.db", [("RUN-20261223-0001", "original-batch", original)])
+    # Empty ledger -> recovery binds original-batch.
+    assert provider.submit(req).startswith("RETEST-")
+    conn = sqlite3.connect(provider.ledger_path)
+    before = conn.execute("SELECT run_id, batch_id FROM retest_requests WHERE request_id=?", (req.binding.request_id,)).fetchone()
+    conn.close()
+    assert tuple(before) == ("RUN-20261223-0001", "original-batch")
+    # A later, valid, same-scope batch is appended after completion.
+    newer = _payload("RUN-20261223-0002", "newer-batch", status="completed", value=0.9)
+    _append_batch(out_dir / "report_store.db", "RUN-20261223-0002", "newer-batch", newer)
+    batch = provider.lookup(req)
+    assert batch is not None and batch.batch_id == "original-batch"
+    assert provider.submit(req).startswith("RETEST-")  # replay still uses exact batch, no rerun
+    batch2 = provider.lookup(req)
+    assert batch2 is not None and batch2.batch_id == "original-batch"
+    conn = sqlite3.connect(provider.ledger_path)
+    after = conn.execute("SELECT run_id, batch_id FROM retest_requests WHERE request_id=?", (req.binding.request_id,)).fetchone()
+    conn.close()
+    assert tuple(after) == ("RUN-20261223-0001", "original-batch")
+
+
+def test_completed_ledger_with_original_batch_removed_fails_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path, formal=False)
+    req = _request(provider, request_id="retest:t2:exact-missing")
+    out_dir = provider._out_dir(req.binding.request_id)
+    out_dir.mkdir(parents=True)
+    _store(out_dir / "report_store.db", [
+        ("RUN-20261223-0001", "original-batch", _payload("RUN-20261223-0001", "original-batch", status="completed")),
+    ])
+    assert provider.submit(req).startswith("RETEST-")
+    conn = sqlite3.connect(out_dir / "report_store.db")
+    conn.execute("DELETE FROM eval_batches WHERE batch_id='original-batch'")
+    conn.execute("DELETE FROM eval_batch_runs WHERE batch_id='original-batch'")
+    conn.commit()
+    conn.close()
+    _append_batch(
+        out_dir / "report_store.db", "RUN-20261223-0002", "newer-batch",
+        _payload("RUN-20261223-0002", "newer-batch", status="completed", value=0.9),
+    )
+    with pytest.raises(ProposalLifecycleError, match="RUN/批次不一致"):
+        provider.lookup(req)
+
+
+def test_runner_command_passes_locked_metric_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path, formal=False, runner_metric_ids=("recall_in_domain",))
+    captured: dict = {}
+
+    def fake_run(command, **kwargs):
+        captured["command"] = list(command)
+        Path(command[command.index("--store") + 1]).write_bytes(b"")
+        return type("R", (), {"returncode": 0})()
+
+    monkeypatch.setattr("openkb_eval.evolve.report_store_retest.subprocess.run", fake_run)
+    provider._run_metrics_runner(tmp_path / "run")
+    cmd = captured["command"]
+    assert cmd[cmd.index("--metric-ids") + 1] == "recall_in_domain"
+    assert cmd[cmd.index("--adapter-id") + 1] == "fg_whitebox"
+
+
+def test_runner_without_metric_filter_support_is_rejected_before_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    legacy = tmp_path / "legacy_runner.py"
+    legacy.write_text(
+        "# legacy: --adapter fg_whitebox --adapter-id --target-id OPENKB_EVAL_PROBE_SERVICE_URL\n",
+        encoding="utf-8",
+    )
+    provider = _provider(
+        tmp_path, formal=False, runner_script=legacy, runner_metric_ids=("recall_in_domain",),
+    )
+    with pytest.raises(ProposalLifecycleError, match="不支持 --metric-ids"):
+        provider._run_metrics_runner(tmp_path / "run")

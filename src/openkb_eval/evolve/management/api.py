@@ -359,6 +359,26 @@ def create_router(
     ) -> JSONResponse:
         return _to_response(service.resume_change_request(chg_id, payload or {}, meta))
 
+    # -- /measurements（N1 正式新测量；锁定的真实 Runner） ------------------
+
+    @router.post("/measurements")
+    def start_measurement(
+        payload: dict[str, Any] | None = None, meta: RequestMeta = Depends(_request_meta),
+    ) -> JSONResponse:
+        return _to_response(service.start_measurement(payload or {}, meta))
+
+    @router.get("/measurements")
+    def list_measurements(
+        request: Request, meta: RequestMeta = Depends(_request_meta),
+    ) -> JSONResponse:
+        return _to_response(service.list_measurements(_query(request), meta))
+
+    @router.get("/measurements/{measurement_id}")
+    def get_measurement(
+        measurement_id: str, meta: RequestMeta = Depends(_request_meta),
+    ) -> JSONResponse:
+        return _to_response(service.get_measurement(measurement_id, meta))
+
     return router
 
 

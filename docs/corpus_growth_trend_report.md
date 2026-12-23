@@ -4,7 +4,7 @@
 > 本报告的数字全部来自真实工具包共享库；`comparison_series` 为**本地验证补充声明**（隔离副本），不是评测侧正式写入。
 
 - schema：`openkb.corpus_growth_trend.v1`
-- 生成时间：`2026-12-23T06:14:54+00:00`
+- 生成时间：`2026-12-23T13:06:24+00:00`
 - 来源共享库 SHA256：`e3e351fef5c6fee2b5a6668751b9390b5a3c51e7ace20e7c493d9fd68c467442`（读取前后未变：True）
 - manifest SHA256：`78adce7959b27970197e94dd46c352213e5054bbcc8d8de3a642b31a8cc88827`；规则 SHA256：`5f587e7e6f68d8c804a46d2c315c8a0cc42a79e6687790b20125a24c26a2f9ac`
 - 受控序列：`fastgpt-local-growth-202610` / policy=`controlled_corpus_drift` / axis=`snapshot_version`
@@ -99,4 +99,3 @@
 ## A 侧消费字段
 
 完整字段说明见 `corpus_growth_trend_contract.md`。最小读取路径：`current.metrics[]`（当前值/上一期/首期/差值/rule_window/state/reason）、`windows[]`（1..N 期逐期窗口）、`state_matrix`/`window_matrix`（状态矩阵）、`growth`（语料增长标识）、`stages[]`（文档量/批次/版本/时间）。
-

@@ -41,6 +41,8 @@ schema: `openkb.corpus_growth_trend.v1`（只读、仅预览）。B 侧独立预
 
 ## 4. 可比性边界
 
+- **评测侧 2026-12-23 范围限制（N3）**：只有 `recall_in_domain`、`recall_cross_domain`、`recall_multi_hop` 三项允许跨语料版本比较。实际授权 = 上游声明 `metric_ids` ∩ 本地固定允许范围；上游即使写入 `ndcg` 等指标，非三项仍按原始语料指纹严格比较。
+- wire `comparison_series` 保持 5 字段；报告只读视图附 `local_allowed_metric_ids/effective_metric_ids/out_of_scope_metric_ids`；`growth.declared_metric_ids` 仅列生效三项。
 - 只有 `comparison_series` 声明完整一致、指标在 `metric_ids` 白名单、且各期原始 `fingerprints.corpus` 存在时，才允许语料版本沿 `snapshot_version` 轴变化；其余 target/adapter/track/dataset/题卷版本/指标版本/单位/目标线等继续严格校验。
 - 缺声明、混序列、未知 policy、缺原始指纹 → 严格比较并拒绝；`state=incomparable`。
 - 原始报告库/工具共享库不被修改；`comparison_series` 当前仅存在于本地隔离验证副本，需评测侧正式写入后才可用于正式联调。

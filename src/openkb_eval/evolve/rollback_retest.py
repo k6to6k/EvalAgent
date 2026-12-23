@@ -21,7 +21,7 @@ The two paths share the real provider, but their archives remain separate.
 """
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Mapping, Protocol
 import json
 from pathlib import Path
@@ -83,7 +83,8 @@ class RollbackRetestCoordinator:
                  gain_period: timedelta = timedelta(hours=1),
                  gain_actor_id: str | None = None,
                  authorize_verification: Callable[[str, Any], bool] | None = None,
-                 authorize_judgment: Callable[[str, Any], bool] | None = None) -> None:
+                 authorize_judgment: Callable[[str, Any], bool] | None = None,
+                 auto_sync_reports: bool = False) -> None:
         self.store = store
         self.provider = provider
         self.actor_id = actor_id
@@ -99,6 +100,12 @@ class RollbackRetestCoordinator:
         self._authorize_judgment = authorize_judgment or (
             lambda actor, _sub: actor in {self.actor_id, self.gain_actor_id}
         )
+        # When enabled, every successfully observed report-store batch is
+        # synchronised into the same management DB before the observation is
+        # consumed by lifecycle/closeout.  This makes the automatic request
+        # path self-contained (no manual copy/sync step).
+        self.auto_sync_reports = bool(auto_sync_reports)
+        self.report_syncs: list[dict[str, Any]] = []
         self.verification = ProposalVerificationService(
             store,
             authorize_verification=lambda actor, sub: self._authorize_verification(actor, sub),
@@ -142,7 +149,70 @@ class RollbackRetestCoordinator:
         return self.provider.submit(request)
 
     def _lookup(self, request: VerificationRequest) -> VerificationMetricBatch | None:
-        return self.provider.lookup(request)
+        batch = self.provider.lookup(request)
+        if batch is not None:
+            self._sync_report(request, batch)
+        return batch
+
+    def _sync_report(
+        self, request: VerificationRequest, batch: VerificationMetricBatch,
+    ) -> dict[str, Any] | None:
+        """Idempotently project this request's report store into management DB.
+
+        The source batch stays untouched.  Only the locked-scope report store
+        under this request's deterministic directory is read; the shared
+        ``eval/report_store.db`` is never used as a retest source.
+        """
+        if not self.auto_sync_reports:
+            return None
+        connection = getattr(self.store, "connection", None)
+        if connection is None:
+            connection = getattr(self.store, "_conn", None)
+        path_for = getattr(self.provider, "report_store_path_for", None)
+        if connection is None or not callable(path_for):
+            raise ProposalLifecycleError(
+                "REPORT_SYNC_FAILED",
+                "自动同步管理库缺少管理连接或 provider 报告路径；拒绝无关联的观察记录",
+            )
+        report_store = path_for(request.binding.request_id)
+        if not Path(report_store).is_file():
+            raise ProposalLifecycleError(
+                "REPORT_SYNC_FAILED",
+                f"自动同步找不到本请求的独立报告库：{report_store}；不会改用共享库",
+            )
+        from openkb_eval.agent_sync import sync_latest_runs
+
+        cycle_id = request.binding.cycle_id
+        purpose = (
+            "gain_observation" if cycle_id.startswith("observation-")
+            else "rollback_recovery" if cycle_id.startswith("rollback:")
+            else "retest"
+        )
+        context = {
+            "request_id": request.binding.request_id,
+            "task_id": batch.task_id,
+            "batch_id": batch.batch_id,
+            "proposal_ref": request.binding.proposal_ref,
+            "cycle_id": cycle_id,
+            "purpose": purpose,
+            "source_report_store": str(report_store),
+        }
+        try:
+            summary = sync_latest_runs(connection, report_store, context=context)
+        except Exception as exc:  # noqa: BLE001 - fail closed before observation
+            raise ProposalLifecycleError(
+                "REPORT_SYNC_FAILED",
+                f"本请求报告库同步管理库失败：{type(exc).__name__}: {exc}",
+            ) from exc
+        self.report_syncs.append({
+            "request_id": request.binding.request_id,
+            "task_id": batch.task_id,
+            "batch_id": batch.batch_id,
+            "report_store": str(report_store),
+            "summary": dict(summary),
+            "at": datetime.now(timezone.utc).isoformat(),
+        })
+        return summary
 
     def ensure_plan(self, proposal_ref: str) -> None:
         record = self.store.get(proposal_ref)

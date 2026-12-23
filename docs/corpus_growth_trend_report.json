@@ -1,6 +1,6 @@
 {
   "schema": "openkb.corpus_growth_trend.v1",
-  "generated_at": "2026-12-23T06:14:54+00:00",
+  "generated_at": "2026-12-23T13:06:24+00:00",
   "generator": "openkb_eval.evolve.corpus_trend.build_trend_report",
   "read_only": true,
   "preview_only": true,
@@ -13,19 +13,19 @@
   "llm_calls": 0,
   "write_operations": 0,
   "source": {
-    "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+    "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
     "shared_db_sha256": "e3e351fef5c6fee2b5a6668751b9390b5a3c51e7ace20e7c493d9fd68c467442",
     "shared_db_unchanged": true,
-    "manifest": "D:\\学习\\KEYAN\\openkb-eval_src\\openkb-eval-main\\openkb-eval-main\\eval\\agent_input\\simulation_manifest.json",
+    "manifest": "<tool>\\eval\\agent_input\\simulation_manifest.json",
     "manifest_sha256": "78adce7959b27970197e94dd46c352213e5054bbcc8d8de3a642b31a8cc88827",
-    "rules": "D:\\学习\\KEYAN\\EvalAgent_B_ALIGN_20261223_1340\\config\\rules\\retrieval_weekly_review.yaml",
+    "rules": "<candidate>\\config\\rules\\retrieval_weekly_review.yaml",
     "rules_sha256": "5f587e7e6f68d8c804a46d2c315c8a0cc42a79e6687790b20125a24c26a2f9ac",
     "declaration_origin": "local_validation_supplement",
     "local_validation_supplement": true,
     "read_only": true
   },
   "rules": {
-    "path": "D:\\学习\\KEYAN\\EvalAgent_B_ALIGN_20261223_1340\\config\\rules\\retrieval_weekly_review.yaml",
+    "path": "<candidate>\\config\\rules\\retrieval_weekly_review.yaml",
     "rules_version": "retrieval-weekly-20261214-review",
     "rules_sha256": "5f587e7e6f68d8c804a46d2c315c8a0cc42a79e6687790b20125a24c26a2f9ac",
     "is_example": false,
@@ -80,7 +80,7 @@
     ]
   },
   "manifest": {
-    "path": "D:\\学习\\KEYAN\\openkb-eval_src\\openkb-eval-main\\openkb-eval-main\\eval\\agent_input\\simulation_manifest.json",
+    "path": "<tool>\\eval\\agent_input\\simulation_manifest.json",
     "description": "Simulated FastGPT corpus growth for EvalAgent shared-input trend check",
     "target_system": "fastgpt",
     "adapter": "fg_whitebox",
@@ -235,6 +235,13 @@
       "recall_in_domain",
       "recall_multi_hop"
     ],
+    "declared_metric_ids_note": "本地允许范围 ∩ 上游声明；仅三项 recall 可受控跨语料比较",
+    "local_allowed_metric_ids": [
+      "recall_cross_domain",
+      "recall_in_domain",
+      "recall_multi_hop"
+    ],
+    "out_of_scope_declared_metric_ids": [],
     "declared_metrics_on_scopes": [
       "embedding_consistency",
       "entity_schema_rate",
@@ -285,7 +292,7 @@
     },
     "declaration_origin": "local_validation_supplement",
     "declaration_source": {
-      "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+      "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
       "origin": "local_validation_supplement",
       "local_validation_supplement": true
     },
@@ -702,7 +709,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -730,7 +748,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 339,
                 "run_id": 23,
                 "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -828,7 +846,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -856,7 +885,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 358,
                 "run_id": 25,
                 "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -954,7 +983,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -982,7 +1022,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 377,
                 "run_id": 27,
                 "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -1080,7 +1120,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -1108,7 +1159,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 396,
                 "run_id": 29,
                 "run_code": "aa319cc17e4d473a8caf24d9777b98bf",
@@ -1863,7 +1914,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -1891,7 +1953,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 340,
                 "run_id": 23,
                 "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -1989,7 +2051,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -2017,7 +2090,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 359,
                 "run_id": 25,
                 "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -2115,7 +2188,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -2143,7 +2227,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 378,
                 "run_id": 27,
                 "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -2241,7 +2325,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -2269,7 +2364,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 397,
                 "run_id": 29,
                 "run_code": "aa319cc17e4d473a8caf24d9777b98bf",
@@ -3071,7 +3166,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -3099,7 +3205,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 341,
                 "run_id": 23,
                 "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -3197,7 +3303,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -3225,7 +3342,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 360,
                 "run_id": 25,
                 "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -3323,7 +3440,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -3351,7 +3479,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 379,
                 "run_id": 27,
                 "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -3449,7 +3577,18 @@
                   "recall_cross_domain",
                   "recall_in_domain",
                   "recall_multi_hop"
-                ]
+                ],
+                "local_allowed_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "effective_metric_ids": [
+                  "recall_cross_domain",
+                  "recall_in_domain",
+                  "recall_multi_hop"
+                ],
+                "out_of_scope_metric_ids": []
               },
               "comparison_series_authorized": true,
               "comparison_series_issue": null,
@@ -3477,7 +3616,7 @@
                 "issue": null
               },
               "raw_locator": {
-                "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                 "run_metric_id": 398,
                 "run_id": 29,
                 "run_code": "aa319cc17e4d473a8caf24d9777b98bf",
@@ -4433,7 +4572,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -4461,7 +4611,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 339,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -4981,7 +5131,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -5009,7 +5170,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 340,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -5532,7 +5693,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -5560,7 +5732,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 341,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -6340,7 +6512,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -6368,7 +6551,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 339,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -6466,7 +6649,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -6494,7 +6688,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 358,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -7185,7 +7379,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -7213,7 +7418,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 340,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -7311,7 +7516,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -7339,7 +7555,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 359,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -8033,7 +8249,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -8061,7 +8288,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 341,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -8159,7 +8386,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -8187,7 +8425,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 360,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -9148,7 +9386,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -9176,7 +9425,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 339,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -9274,7 +9523,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -9302,7 +9562,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 358,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -9400,7 +9660,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -9428,7 +9699,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 377,
                   "run_id": 27,
                   "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -10173,7 +10444,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -10201,7 +10483,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 340,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -10299,7 +10581,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -10327,7 +10620,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 359,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -10425,7 +10718,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -10453,7 +10757,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 378,
                   "run_id": 27,
                   "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -11201,7 +11505,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -11229,7 +11544,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 341,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -11327,7 +11642,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -11355,7 +11681,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 360,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -11453,7 +11779,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -11481,7 +11818,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 379,
                   "run_id": 27,
                   "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -12506,7 +12843,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -12534,7 +12882,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 339,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -12632,7 +12980,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -12660,7 +13019,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 358,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -12758,7 +13117,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -12786,7 +13156,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 377,
                   "run_id": 27,
                   "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -12884,7 +13254,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -12912,7 +13293,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 396,
                   "run_id": 29,
                   "run_code": "aa319cc17e4d473a8caf24d9777b98bf",
@@ -13667,7 +14048,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -13695,7 +14087,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 340,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -13793,7 +14185,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -13821,7 +14224,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 359,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -13919,7 +14322,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -13947,7 +14361,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 378,
                   "run_id": 27,
                   "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -14045,7 +14459,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -14073,7 +14498,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 397,
                   "run_id": 29,
                   "run_code": "aa319cc17e4d473a8caf24d9777b98bf",
@@ -14875,7 +15300,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -14903,7 +15339,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 341,
                   "run_id": 23,
                   "run_code": "4a53ec74bb144725a2dbde51f53c5685",
@@ -15001,7 +15437,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -15029,7 +15476,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 360,
                   "run_id": 25,
                   "run_code": "ec3d7f5ea5d54bffb89daa1de3c4b214",
@@ -15127,7 +15574,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -15155,7 +15613,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 379,
                   "run_id": 27,
                   "run_code": "dd67ef47585f4137acf666c039e1a552",
@@ -15253,7 +15711,18 @@
                     "recall_cross_domain",
                     "recall_in_domain",
                     "recall_multi_hop"
-                  ]
+                  ],
+                  "local_allowed_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "effective_metric_ids": [
+                    "recall_cross_domain",
+                    "recall_in_domain",
+                    "recall_multi_hop"
+                  ],
+                  "out_of_scope_metric_ids": []
                 },
                 "comparison_series_authorized": true,
                 "comparison_series_issue": null,
@@ -15281,7 +15750,7 @@
                   "issue": null
                 },
                 "raw_locator": {
-                  "shared_db": "D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340\\trend_final\\shared_v13.validation.sqlite3",
+                  "shared_db": "<runtime>\\trend_final\\shared_v13.validation.sqlite3",
                   "run_metric_id": 398,
                   "run_id": 29,
                   "run_code": "aa319cc17e4d473a8caf24d9777b98bf",

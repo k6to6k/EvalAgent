@@ -65,6 +65,9 @@ from openkb_eval.evolve.formal_assembly import (  # noqa: E402
 )
 from openkb_eval.evolve.runtime_gate import RuntimeGateTimeout, mutation_gate  # noqa: E402
 from openkb_eval.evolve.proposal_capability import assess_proposal_capability  # noqa: E402
+from openkb_eval.evolve.report_store_retest import build_fresh_measurement_provider  # noqa: E402
+from openkb_eval.evolve.fresh_measurement import FreshMeasurementService  # noqa: E402
+from openkb_eval.evolve.retest_runner_compat import probe_runner_capabilities  # noqa: E402
 
 
 def load_accounts(path: Path) -> tuple[dict[str, dict[str, str]], ApprovalRoster]:
@@ -1453,6 +1456,42 @@ def main() -> None:
         if not retest_path.is_file():
             retest_path = None
 
+    # ---- N1 formal fresh measurement wiring (real repository Runner) --------
+    measurement_provider = None
+    measurement_wiring: dict[str, Any] = {
+        "wired": False, "runner_ok": False, "error": "未配置复测/测量配置",
+    }
+    if retest_path is not None:
+        try:
+            measurement_provider = build_fresh_measurement_provider(
+                retest_path, base_dir=ROOT,
+            )
+            caps = probe_runner_capabilities(measurement_provider.runner_script)
+            runner_ok = bool(
+                caps.supports_identity_flags and caps.supports_fg_whitebox
+                and caps.supports_metric_filter
+            )
+            measurement_wiring = {
+                "wired": True,
+                "runner_ok": runner_ok,
+                "runner": caps.as_dict(),
+                "runner_script": str(measurement_provider.runner_script),
+                "base_url": measurement_provider.base_url,
+                "metric_ids": list(measurement_provider.metric_ids),
+                "k": 5,
+                "measurements_dir": str(measurement_provider.retests_dir),
+                "task_id_prefix": measurement_provider.task_id_prefix,
+                "system_version": "unverified:fastgpt-effective-version-unavailable",
+                "system_version_bound": False,
+                "error": None if runner_ok else "Runner 缺少身份 flags / fg_whitebox / --metric-ids",
+            }
+        except Exception as exc:  # noqa: BLE001
+            measurement_provider = None
+            measurement_wiring = {
+                "wired": False, "runner_ok": False,
+                "error": f"{type(exc).__name__}: {str(exc)[:240]}",
+            }
+
     def _capabilities(*, write_audit: bool = False) -> dict[str, Any]:
         baseline_report: dict[str, Any] | None = None
         if retest_path is not None:
@@ -1472,6 +1511,7 @@ def main() -> None:
             runner=runner, executor_names=executor_names, async_diagnostics=True,
             retest_config_path=str(retest_path) if retest_path else None,
             baseline_report=baseline_report,
+            measurement_wiring=measurement_wiring,
         )
 
     capabilities = _capabilities(write_audit=False)
@@ -1488,6 +1528,11 @@ def main() -> None:
         args.db, roster=roster, router=router, evidence_dir=evidence_dir,
         runner=runner, async_diagnostics=True,
     )
+    if measurement_provider is not None:
+        service._measurement_service = FreshMeasurementService(
+            measurement_provider, service,
+            metric_ids=measurement_provider.metric_ids,
+        )
     ensure_runtime_catalog(service.connection, root=ROOT, config_path=config_path)
     if retest_path is not None:
         service._retest_coordinator = build_retest_coordinator(

@@ -333,6 +333,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mode", default="extract", choices=["extract", "none"])
     ap.add_argument("--trigger-level", choices=["T0", "T1", "T2", "T3"], default=None,
                     help="分级档位；不传时跑全量 36 项")
+    ap.add_argument("--metric-ids", default="",
+                    help="可选：逗号分隔的锁定指标范围（如 recall_in_domain）；仅执行所列指标，"
+                         "报告批次只含该范围，避免无关指标将整批拖成 partial")
     ap.add_argument("--formal", action="store_true",
                     help="只跑该档位的正式合同清单；需要 --trigger-level")
     ap.add_argument("--targets", default="config/metric_targets.json",
@@ -354,6 +357,9 @@ def main(argv: list[str] | None = None) -> int:
         ap.error("--safety-replay 只适用于 --trigger-level T0")
     if args.formal and args.safety_replay:
         ap.error("--formal 与 --safety-replay 不能同时使用")
+    metric_filter = [item.strip() for item in str(args.metric_ids or "").split(",") if item.strip()]
+    if args.metric_ids and not metric_filter:
+        ap.error("--metric-ids 需要至少一个指标编码")
     replay = None
     if args.safety_replay:
         from openkb_eval.metrics.safety_replay import load_safety_replay
@@ -374,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
 def _run(args: argparse.Namespace, adapter, *, safety_replay=None) -> int:
     import json
 
+    metric_filter = [item.strip() for item in str(getattr(args, "metric_ids", "") or "").split(",") if item.strip()]
     qa_path = Path(args.qa)
     if not qa_path.exists():
         print(f"找不到题集：{qa_path}", file=sys.stderr)
@@ -448,7 +455,8 @@ def _run(args: argparse.Namespace, adapter, *, safety_replay=None) -> int:
             safety_replay=safety_replay,
             targets=targets or None,
             on_progress=on_progress if (printer is not None or live is not None) else None,
-            result_store=result_store)
+            result_store=result_store,
+            metric_ids=metric_filter or None)
     except Exception:
         if live is not None:
             live.fail("指标计算异常")

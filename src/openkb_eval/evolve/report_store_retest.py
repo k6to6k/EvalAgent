@@ -290,7 +290,9 @@ class ReportStoreRetestProvider:
         transport: str = "httpjson",
         kb: str | None = None,
         allow_remote: bool = False,
-        require_system_version: bool = False,
+        require_system_version: bool | None = None,
+        runner_metric_ids: Sequence[str] = (),
+        task_id_prefix: str = "RETEST",
         lease_seconds: float | None = None,
         wait_seconds: float = 30.0,
         poll_interval_s: float = 0.05,
@@ -364,9 +366,18 @@ class ReportStoreRetestProvider:
         # when the runner omitted it from the returned report row.  The
         # current target version already comes from a fresh read in
         # _check_request; require the per-row provenance to bind to it.
+        # None preserves the historical contract: a formal provider requires
+        # the target version in per-row provenance.  A caller may explicitly
+        # pass False for a locked-scope observation that records the version
+        # as unavailable (never for gain confirmation).
         self.require_system_version = (
-            True if self.formal else bool(require_system_version)
+            bool(self.formal) if require_system_version is None
+            else bool(require_system_version)
         )
+        self.runner_metric_ids = tuple(
+            dict.fromkeys(str(code).strip() for code in runner_metric_ids if str(code).strip())
+        )
+        self.task_id_prefix = str(task_id_prefix or "RETEST").strip() or "RETEST"
         self.runner_identity = str(runner_identity or "auto").strip().lower()
         if self.runner_identity not in _RUNNER_IDENTITY_MODES:
             raise ValueError("runner_identity 须为 auto / flags / backfill")
@@ -539,12 +550,16 @@ class ReportStoreRetestProvider:
         raw = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         return sha256(raw.encode("utf-8")).hexdigest()
 
-    @staticmethod
-    def _task_id(request_id: str) -> str:
-        return "RETEST-" + sha256(request_id.encode("utf-8")).hexdigest()[:20]
+    def _task_id(self, request_id: str) -> str:
+        prefix = str(getattr(self, "task_id_prefix", "RETEST") or "RETEST")
+        return f"{prefix}-" + sha256(request_id.encode("utf-8")).hexdigest()[:20]
 
     def _out_dir(self, request_id: str) -> Path:
         return self.retests_dir / "requests" / sha256(request_id.encode("utf-8")).hexdigest()[:24]
+
+    def report_store_path_for(self, request_id: str) -> Path:
+        """Deterministic per-request report store path (never the shared root)."""
+        return self._out_dir(request_id) / "report_store.db"
 
     @staticmethod
     def _row(conn: sqlite3.Connection, request_id: str) -> sqlite3.Row | None:
@@ -597,6 +612,26 @@ class ReportStoreRetestProvider:
             )
         out_dir = Path(existing["out_dir"]) if existing is not None else self._out_dir(request_id)
         task_id = str(existing["task_id"]) if existing is not None else self._task_id(request_id)
+        if (
+            existing is not None and existing["status"] == "completed"
+            and existing["run_id"] and existing["batch_id"]
+        ):
+            # Exact replay: the ledger's RUN/batch is immutable.  A later
+            # appended batch (even a valid same-scope one) must not alter the
+            # completed request's readback.
+            run_id, batch_id, payload = self._exact_batch(
+                out_dir, request, run_id=str(existing["run_id"]),
+                batch_id=str(existing["batch_id"]), task_id=task_id,
+            )
+            batch_status = str(payload.get("status") or "")
+            if existing["batch_status"] is None:
+                conn.execute(
+                    "UPDATE retest_requests SET batch_status=?, updated_at=? "
+                    "WHERE request_id=? AND status='completed' AND batch_status IS NULL",
+                    (batch_status, utcnow().isoformat(), request_id),
+                )
+                return self._row(conn, request_id)
+            return existing
         recovered, _reasons = self._select_completed(out_dir, request, task_id=task_id)
         if recovered is None:
             return existing
@@ -1209,6 +1244,56 @@ class ReportStoreRetestProvider:
             return (batch.run_id, batch.batch_id, batch.payload), reasons
         return None, reasons
 
+    def _exact_batch(
+        self, out_dir: Path, request: VerificationRequest, *,
+        run_id: str, batch_id: str, task_id: str,
+    ) -> tuple[str, str, dict[str, Any]]:
+        """Read exactly the RUN/batch bound in the ledger; never pick newest.
+
+        The ledger is the immutable identity of a completed request.  A later
+        appended batch for the same scope must not change replay/lookup, and a
+        missing or conflicting original batch must fail closed rather than
+        silently rebinding the request to a different measurement.
+        """
+        store = out_dir / "report_store.db"
+        scan = scan_report_store(store)
+        if not scan.exists:
+            raise self._invalid(f"账本指定的报告档案不存在：{store}")
+        if scan.error:
+            raise self._invalid(f"账本指定的报告档案不可读：{scan.error}")
+        match = next(
+            (item for item in scan.batches
+             if item.batch_id == batch_id and item.run_id == run_id),
+            None,
+        )
+        if match is None:
+            raise self._invalid(
+                f"提供器账本与 report store 的 RUN/批次不一致：账本指定 "
+                f"run_id={run_id} batch_id={batch_id} 在报告档案中不存在；拒绝改用其他批次"
+            )
+        rejection = self._candidate_rejection(match, request)
+        if rejection:
+            raise self._invalid(
+                f"提供器账本与 report store 的 RUN/批次不一致（{run_id}/{batch_id}）："
+                f"{rejection}；拒绝改用其他批次"
+            )
+        assert match.payload is not None
+        try:
+            converted = self._batch(
+                run_id, batch_id, match.payload, task_id=task_id,
+                system_version=request.system_version, request=request,
+                store_path=store,
+            )
+        except ProposalLifecycleError:
+            raise
+        except (TypeError, ValueError, ValidationError) as exc:
+            raise self._invalid(
+                f"账本指定批次字段校验失败（{run_id}/{batch_id}）：{type(exc).__name__}: {exc}"
+            ) from exc
+        if converted is None:
+            raise self._invalid("账本指定批次不是终态")
+        return run_id, batch_id, match.payload
+
     def _load_completed(
         self, out_dir: Path, *, request: VerificationRequest | None = None,
         task_id: str | None = None,
@@ -1328,21 +1413,12 @@ class ReportStoreRetestProvider:
         self, request: VerificationRequest, row: sqlite3.Row,
     ) -> VerificationMetricBatch:
         out_dir = Path(row["out_dir"])
-        loaded, reasons = self._select_completed(
-            out_dir, request, task_id=str(row["task_id"]),
+        if row["status"] != "completed" or not row["run_id"] or not row["batch_id"]:
+            raise self._invalid("提供器账本尚未绑定完成的 RUN/批次")
+        run_id, batch_id, payload = self._exact_batch(
+            out_dir, request, run_id=str(row["run_id"]), batch_id=str(row["batch_id"]),
+            task_id=str(row["task_id"]),
         )
-        if row["status"] != "completed" or loaded is None:
-            detail = "提供器账本已完成但找不到真实复测批次"
-            if reasons:
-                shown = "；".join(
-                    (str(item) if len(str(item)) <= 260 else str(item)[:257] + "...")
-                    for item in reasons[:4]
-                )
-                detail += f"：{shown}"
-            raise self._invalid(detail)
-        run_id, batch_id, payload = loaded
-        if (run_id, batch_id) != (row["run_id"], row["batch_id"]):
-            raise self._invalid("提供器账本与 report store 的 RUN/批次不一致")
         batch = self._batch(
             run_id, batch_id, payload, task_id=str(row["task_id"]),
             system_version=request.system_version, request=request,
@@ -1485,6 +1561,12 @@ class ReportStoreRetestProvider:
                 f"OPENKB_EVAL_PROBE_SERVICE_URL 分支）：{self.runner_script}；"
                 "拒绝回退到 httpjson 或 Wiki 本地执行器",
             )
+        if self.runner_metric_ids and not capabilities.supports_metric_filter:
+            raise ProposalLifecycleError(
+                "METRIC_SUBMISSION_REJECTED",
+                "配置要求锁定指标范围的 Runner，但当前 runner 不支持 --metric-ids："
+                f"{self.runner_script}；拒绝退回整批执行（无关指标会拖成 partial）",
+            )
         identity_flags = self._uses_identity_flags()
         target_version = self._target_version_for_env()
         env = {
@@ -1544,6 +1626,8 @@ class ReportStoreRetestProvider:
             command += ["--config", str(self.adapter_config), "--kb", self.kb or self.prefix]
         if self.formal:
             command.append("--formal")
+        if self.runner_metric_ids:
+            command += ["--metric-ids", ",".join(self.runner_metric_ids)]
         log_path = out_dir / "runner.log"
         audit: dict[str, Any] = {
             "at": utcnow().isoformat(),
@@ -1551,6 +1635,7 @@ class ReportStoreRetestProvider:
             "runner_sha256": capabilities.sha256,
             "identity_mode": "flags" if identity_flags else "backfill",
             "transport": self.transport,
+            "runner_metric_ids": list(self.runner_metric_ids),
             "command": command,
             "cwd": str(self.dependency_root),
             "target_version_bound": target_version is not None,
@@ -1727,7 +1812,11 @@ def build_report_store_retest_coordinator(
         ),
         kb=cfg.get("kb"),
         allow_remote=bool(cfg.get("allow_remote") or cfg.get("allow_remote_probe", False)),
-        require_system_version=bool(cfg.get("require_system_version", False)),
+        require_system_version=(
+            cfg["require_system_version"] if "require_system_version" in cfg else None
+        ),
+        runner_metric_ids=tuple(cfg.get("runner_metric_ids") or ()),
+        task_id_prefix=str(cfg.get("task_id_prefix") or "RETEST"),
         lease_seconds=(
             cfg["lease_s"] if "lease_s" in cfg
             else cfg["lease_seconds"] if "lease_seconds" in cfg else None
@@ -1745,11 +1834,106 @@ def build_report_store_retest_coordinator(
         gain_policy=gain_policy,
         gain_period=gain_period,
         gain_actor_id=gain_actor_id,
+        auto_sync_reports=bool(cfg.get("auto_sync_reports", False)),
+    )
+
+
+def build_fresh_measurement_provider(
+    config_path: str | Path, *,
+    base_dir: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    measurements_dir: str | Path | None = None,
+    metric_ids: Sequence[str] | None = None,
+) -> ReportStoreRetestProvider:
+    """Build the real runner provider used by the formal fresh-measurement API.
+
+    It reuses the same locked baseline/scope/runner contract as retests but
+    lives in a separate deterministic directory and ledger, uses a ``MEASURE-``
+    task prefix, executes only the locked metric scope (so the produced batch
+    can be genuinely ``completed``), and records the unavailable FastGPT
+    effective version as an explicit observation sentinel (never as a real
+    version or gain proof).
+    """
+    config_file = Path(config_path).resolve()
+    cfg = json.loads(config_file.read_text(encoding="utf-8-sig"))
+    if not isinstance(cfg, dict):
+        raise ValueError("测量配置须为 JSON 对象")
+    base = Path(base_dir).resolve() if base_dir is not None else retest_config_base_dir(config_file)
+    cfg = resolve_retest_config_paths(
+        cfg, config_path=config_file, base_dir=base, environ=environ,
+    )
+    current = cfg.get("current_version") or {}
+    sentinel = str(cfg.get("baseline_system_version") or "").strip()
+    if not sentinel:
+        raise ValueError("测量配置缺少 baseline_system_version 观察哨兵")
+    # Measurement never reads a real target version: unavailable => fixed
+    # sentinel so request/scope remain deterministic; _batch does not bind it
+    # into metric provenance and the result is explicitly marked unverified.
+    def _current() -> str:
+        return sentinel
+
+    qa_path = Path(cfg["qa_path"])
+    dataset_version = sha256(qa_path.read_bytes()).hexdigest()[:16]
+    chosen = tuple(
+        metric_ids if metric_ids is not None
+        else (cfg.get("measurement_metric_ids") or cfg.get("metric_ids") or ())
+    )
+    if not chosen:
+        raise ValueError("测量配置需要至少一个锁定指标")
+    runner_metric_ids = tuple(
+        cfg.get("measurement_runner_metric_ids") or chosen
+    )
+    retests_dir = Path(measurements_dir) if measurements_dir is not None else Path(
+        cfg.get("measurements_dir") or (str(cfg["retests_dir"]).rstrip("/\\") + "_measurements")
+    )
+    if not retests_dir.is_absolute():
+        retests_dir = (base / retests_dir).resolve()
+    return ReportStoreRetestProvider(
+        baseline_store=cfg["baseline_store"],
+        baseline_task_id=cfg["baseline_task_id"],
+        baseline_batch_id=cfg["baseline_batch_id"],
+        baseline_system_version=sentinel,
+        current_version=_current,
+        current_version_is_live=False,
+        dependency_root=cfg["dependency_root"],
+        adapter_config=cfg.get("adapter_config"),
+        base_url=cfg["base_url"],
+        qa_path=qa_path,
+        dataset_id=cfg["dataset_id"],
+        dataset_version=dataset_version,
+        target_id=cfg["target_id"],
+        adapter_id=cfg["adapter_id"],
+        track=cfg["track"],
+        metric_ids=chosen,
+        retests_dir=retests_dir,
+        token_env=cfg.get("token_env"),
+        runner_script=cfg.get("runner_script"),
+        python_executable=cfg.get("python_executable"),
+        runner_identity=str(cfg.get("runner_identity") or "auto"),
+        level=str(cfg.get("level", "T2")),
+        formal=True,
+        timeout_s=float(cfg.get("timeout_s", 300.0)),
+        prefix=str(cfg.get("prefix") or cfg.get("target_id") or "fastgpt"),
+        transport=str(cfg.get("transport") or "fg_whitebox"),
+        kb=cfg.get("kb"),
+        allow_remote=bool(cfg.get("allow_remote") or cfg.get("allow_remote_probe", False)),
+        require_system_version=False,
+        runner_metric_ids=runner_metric_ids,
+        task_id_prefix="MEASURE",
+        lease_seconds=(
+            cfg["lease_s"] if "lease_s" in cfg
+            else cfg["lease_seconds"] if "lease_seconds" in cfg else None
+        ),
+        wait_seconds=float(cfg.get("wait_s", cfg.get("wait_seconds", 30.0))),
+        poll_interval_s=float(cfg.get("poll_interval_s", 0.05)),
+        max_attempts=int(cfg.get("max_attempts", 3)),
+        allow_unreportable=False,
     )
 
 
 __all__ = [
     "ReportStoreRetestProvider", "build_report_store_retest_coordinator",
+    "build_fresh_measurement_provider",
     "build_version_reader", "expand_config_env", "resolve_retest_config_paths",
     "retest_config_base_dir",
 ]

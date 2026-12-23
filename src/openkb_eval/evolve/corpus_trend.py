@@ -31,6 +31,7 @@ from openkb_eval.agent_core.models import TriggerLevel
 from openkb_eval.evolve.context import BudgetLedger, RunContext, utcnow
 from openkb_eval.evolve.rules import DegradationRule, RuleSet, load_ruleset
 from openkb_eval.evolve.shared_input import (
+    COMPARISON_SERIES_ALLOWED_METRICS,
     COMPARISON_SERIES_AXES,
     COMPARISON_SERIES_POLICY,
     COMPARISON_SERIES_VERSION,
@@ -778,7 +779,7 @@ def _point_summary(
         "status": point.status,
         "status_reason": point.reason,
         "comparison_issue": point.comparison_issue,
-        "comparison_series": point.comparison_series.as_dict()
+        "comparison_series": point.comparison_series.as_report_dict()
         if point.comparison_series is not None and point.comparison_series_issue is None else None,
         "comparison_series_authorized": point.comparison_series_authorized,
         "comparison_series_issue": point.comparison_series_issue,
@@ -1661,8 +1662,10 @@ def build_trend_report(
     versions = sorted({series.version for series in declared_series})
     axes = sorted({series.corpus_axis for series in declared_series})
     whitelist: set[str] = set()
+    out_of_scope_declared: set[str] = set()
     for series in declared_series:
-        whitelist.update(series.metric_ids)
+        whitelist.update(series.effective_metric_ids)
+        out_of_scope_declared.update(series.out_of_scope_metric_ids)
     declared_metrics = sorted({point.metric_id for point in anchor_points if point.comparison_series})
     controlled_metrics = [
         entry["metric_id"] for entry in current["metrics"]
@@ -1696,6 +1699,9 @@ def build_trend_report(
         "version": versions[0] if len(versions) == 1 else None,
         "corpus_axis": axes[0] if len(axes) == 1 else None,
         "declared_metric_ids": sorted(whitelist),
+        "declared_metric_ids_note": "本地允许范围 ∩ 上游声明；仅三项 recall 可受控跨语料比较",
+        "local_allowed_metric_ids": sorted(COMPARISON_SERIES_ALLOWED_METRICS),
+        "out_of_scope_declared_metric_ids": sorted(out_of_scope_declared),
         "declared_metrics_on_scopes": declared_metrics,
         "invalid_declarations": declared_invalid,
         "controlled_metrics": controlled_metrics,

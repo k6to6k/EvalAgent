@@ -1183,6 +1183,28 @@ class ManagementService:
         with self._lock:
             row = self._find_run(run_id)
             data = self._run_summary(row)
+            if self._table_exists("management_run_origin"):
+                origin = self._connection.execute(
+                    "SELECT batch_id, request_id, task_id, proposal_ref, cycle_id, "
+                    "purpose, source_report_store, synced_at, extra_json "
+                    "FROM management_run_origin WHERE run_id = ?",
+                    (int(row["id"]),),
+                ).fetchone()
+                if origin is not None:
+                    item = dict(origin)
+                    try:
+                        item["extra"] = json.loads(item.pop("extra_json") or "{}")
+                    except (TypeError, ValueError):
+                        item["extra"] = {}
+                    data["origin"] = item
+            if self._table_exists("management_run_meta"):
+                run_meta = self._connection.execute(
+                    "SELECT request_id, idempotency_key, shared_run, anchor_kind "
+                    "FROM management_run_meta WHERE run_id = ?",
+                    (int(row["id"]),),
+                ).fetchone()
+                if run_meta is not None:
+                    data["run_meta"] = dict(run_meta)
             live = None
             if str(row["status"]) not in _TERMINAL_RUN_STATUS:
                 live = self._live_progress.get(str(row["run_code"]))
@@ -3277,6 +3299,39 @@ class ManagementService:
         except sqlite3.OperationalError:
             data["run_id"] = None
         return data
+
+    # -- N1 formal fresh measurement -------------------------------------
+
+    def _require_measurement_service(self) -> Any:
+        measurement = getattr(self, "_measurement_service", None)
+        if measurement is None:
+            raise ApiError(
+                3003,
+                "fresh_measurement 未装配：需要可用的真实 Runner 配置、8110 探针、"
+                "已认可的 D1 前测基线与独立测量目录；拒绝用历史批次或复制报告库冒充",
+            )
+        return measurement
+
+    def start_measurement(self, payload: Any, meta: RequestMeta) -> Response:
+        meta.require_write()
+        measurement = self._require_measurement_service()
+        data = measurement.start(payload if payload is not None else {}, meta)
+        status = str(data.get("status") or "")
+        http_status = 200 if status == "completed" else 202
+        message = (
+            "新测量已完成：真实 Runner 独立落库、账本/managed RUN 回读可用"
+            if status == "completed" else "新测量已受理/运行中；请用同一 request_id 或 task_id 回查"
+        )
+        return success(data, message=message, meta=meta, http_status=http_status)
+
+    def get_measurement(self, identifier: str, meta: RequestMeta) -> Response:
+        measurement = self._require_measurement_service()
+        return success(measurement.lookup(identifier, meta), meta=meta)
+
+    def list_measurements(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
+        measurement = self._require_measurement_service()
+        limit, offset = parse_pagination(args)
+        return success(measurement.list(limit=limit, offset=offset), meta=meta)
 
     def evolution_archive(self, args: Mapping[str, Any], meta: RequestMeta) -> Response:
         """Same-order archive listing with safe filters (T4).

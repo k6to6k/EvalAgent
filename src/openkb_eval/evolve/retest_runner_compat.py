@@ -47,6 +47,7 @@ class RunnerCapabilities:
     supports_identity_flags: bool
     supports_fg_whitebox: bool
     supports_probe_transport: bool
+    supports_metric_filter: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -55,6 +56,7 @@ class RunnerCapabilities:
             "supports_identity_flags": self.supports_identity_flags,
             "supports_fg_whitebox": self.supports_fg_whitebox,
             "supports_probe_transport": self.supports_probe_transport,
+            "supports_metric_filter": self.supports_metric_filter,
         }
 
 
@@ -77,6 +79,7 @@ def probe_runner_capabilities(path: str | Path) -> RunnerCapabilities:
             "fg_whitebox" in text and "OPENKB_EVAL_PROBE_SERVICE_URL" in text
         ),
         supports_probe_transport=("probe" in text),
+        supports_metric_filter=("--metric-ids" in text),
     )
 
 

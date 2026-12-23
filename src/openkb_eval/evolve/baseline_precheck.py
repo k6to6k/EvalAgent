@@ -248,6 +248,11 @@ def qualify_configured_baseline(
             require_gold=True,
         )
         _attach_qa_mapping(report, qa_mapping)
+        # Evaluator-recognised QA-D1 baseline: measurement-only acceptance that
+        # leaves the old frozen c639 checks and gain confirmation untouched.
+        from openkb_eval.evolve.baseline_acceptance import apply_baseline_acceptance
+
+        report = apply_baseline_acceptance(report, config_path=path, cfg=cfg)
         report["kind"] = kind
         report["config_path"] = str(path)
         report["target_version_at_precheck"] = version_at_precheck

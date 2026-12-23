@@ -25,6 +25,12 @@ _MOCK_OPERATORS = frozenset({"mock-handoff", "agent-offline"})
 COMPARISON_SERIES_POLICY = "controlled_corpus_drift"
 COMPARISON_SERIES_VERSION = 1
 COMPARISON_SERIES_AXES = frozenset({"snapshot_version"})
+#: 评测侧 2026-12-23 回复：跨语料版本比较只授权三项 recall 指标。
+#: 上游声明只作为候选；实际授权 = 上游 metric_ids ∩ 本固定范围，即使上游
+#: 把 ndcg 等写入声明，也不得跨语料比较。
+COMPARISON_SERIES_ALLOWED_METRICS = frozenset({
+    "recall_in_domain", "recall_cross_domain", "recall_multi_hop",
+})
 _COMPARISON_SERIES_KEYS = frozenset({
     "series_id", "policy", "version", "corpus_axis", "metric_ids",
 })
@@ -41,15 +47,34 @@ class ComparisonSeries:
     metric_ids: tuple[str, ...]
 
     def authorizes(self, metric_id: str) -> bool:
-        return metric_id in self.metric_ids
+        return metric_id in COMPARISON_SERIES_ALLOWED_METRICS and metric_id in self.metric_ids
+
+    @property
+    def effective_metric_ids(self) -> tuple[str, ...]:
+        """Declared ∩ local allowlist (only these may use the controlled key)."""
+        return tuple(sorted(set(self.metric_ids) & COMPARISON_SERIES_ALLOWED_METRICS))
+
+    @property
+    def out_of_scope_metric_ids(self) -> tuple[str, ...]:
+        return tuple(sorted(set(self.metric_ids) - COMPARISON_SERIES_ALLOWED_METRICS))
 
     def as_dict(self) -> dict[str, Any]:
+        """Exact upstream wire shape (5 keys); safe to persist/re-parse."""
         return {
             "series_id": self.series_id,
             "policy": self.policy,
             "version": self.version,
             "corpus_axis": self.corpus_axis,
             "metric_ids": list(self.metric_ids),
+        }
+
+    def as_report_dict(self) -> dict[str, Any]:
+        """Wire declaration plus local allowlist intersection for reports."""
+        return {
+            **self.as_dict(),
+            "local_allowed_metric_ids": sorted(COMPARISON_SERIES_ALLOWED_METRICS),
+            "effective_metric_ids": list(self.effective_metric_ids),
+            "out_of_scope_metric_ids": list(self.out_of_scope_metric_ids),
         }
 
 
@@ -202,7 +227,7 @@ class SharedPoint:
         return _json([
             COMPARISON_SERIES_POLICY,
             series.series_id, series.policy, series.version, series.corpus_axis,
-            list(series.metric_ids),
+            list(series.effective_metric_ids),
             # 提案键之外显式纳入 target_id / adapter_code：load_shared_batch 已按
             # system + adapter 过滤，这里再在 SharedPoint 层保证不跨目标/适配器混序列。
             self.target_id, self.adapter_code,

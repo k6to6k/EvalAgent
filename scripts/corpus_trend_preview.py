@@ -210,7 +210,7 @@ def _markdown(report: Mapping[str, Any], strict: Mapping[str, Any] | None, prep:
         "完整字段说明见 `corpus_growth_trend_contract.md`。最小读取路径：`current.metrics[]`（当前值/上一期/首期/差值/rule_window/state/reason）、`windows[]`（1..N 期逐期窗口）、`state_matrix`/`window_matrix`（状态矩阵）、`growth`（语料增长标识）、`stages[]`（文档量/批次/版本/时间）。",
         "",
     ]
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def _contract() -> str:
@@ -257,6 +257,8 @@ schema: `openkb.corpus_growth_trend.v1`（只读、仅预览）。B 侧独立预
 
 ## 4. 可比性边界
 
+- **评测侧 2026-12-23 范围限制（N3）**：只有 `recall_in_domain`、`recall_cross_domain`、`recall_multi_hop` 三项允许跨语料版本比较。实际授权 = 上游声明 `metric_ids` ∩ 本地固定允许范围；上游即使写入 `ndcg` 等指标，非三项仍按原始语料指纹严格比较。
+- wire `comparison_series` 保持 5 字段；报告只读视图附 `local_allowed_metric_ids/effective_metric_ids/out_of_scope_metric_ids`；`growth.declared_metric_ids` 仅列生效三项。
 - 只有 `comparison_series` 声明完整一致、指标在 `metric_ids` 白名单、且各期原始 `fingerprints.corpus` 存在时，才允许语料版本沿 `snapshot_version` 轴变化；其余 target/adapter/track/dataset/题卷版本/指标版本/单位/目标线等继续严格校验。
 - 缺声明、混序列、未知 policy、缺原始指纹 → 严格比较并拒绝；`state=incomparable`。
 - 原始报告库/工具共享库不被修改；`comparison_series` 当前仅存在于本地隔离验证副本，需评测侧正式写入后才可用于正式联调。
@@ -408,6 +410,35 @@ def _write(path: str | Path | None, text: str) -> None:
     target.write_text(text, encoding="utf-8", newline="\n")
 
 
+def _sanitize_machine_paths(value: Any) -> Any:
+    """Replace local absolute workspace prefixes in generated public docs.
+
+    Runtime evidence keeps real paths; repository docs should be portable and
+    not disclose a developer's local directory layout.  Hashes/versions are
+    untouched.
+    """
+    replacements = (
+        ("D:\\学习\\KEYAN\\openkb-eval_src\\_b_n1n4_runtime_20261223_2000", "<runtime>"),
+        ("D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340", "<runtime>"),
+        ("D:\\学习\\KEYAN\\openkb-eval_src\\openkb-eval-main\\openkb-eval-main", "<tool>"),
+        ("D:\\学习\\KEYAN\\EvalAgent_B_ALIGN_20261223_1340", "<candidate>"),
+        ("D:\\学习\\KEYAN\\openkb-eval_src", "<workspace>"),
+        ("D:\\学习\\KEYAN", "<workspace>"),
+        ("D:/学习/KEYAN/openkb-eval_src", "<workspace>"),
+        ("D:/学习/KEYAN", "<workspace>"),
+    )
+    if isinstance(value, str):
+        out = value
+        for old, new in replacements:
+            out = out.replace(old, new)
+        return out
+    if isinstance(value, list):
+        return [_sanitize_machine_paths(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _sanitize_machine_paths(item) for key, item in value.items()}
+    return value
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="P0-13 real four-period corpus-growth trend preview")
     ap.add_argument("--source-db", required=True)
@@ -420,6 +451,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--markdown-out", default=None)
     ap.add_argument("--html-out", default=None)
     ap.add_argument("--contract-out", default=None)
+    ap.add_argument("--sanitize-machine-paths", action="store_true",
+                    help="replace local workspace prefixes with placeholders in generated docs (runtime evidence untouched)")
     args = ap.parse_args(argv)
 
     out_dir = Path(args.out_dir).resolve()
@@ -445,6 +478,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             args.source_db, args.manifest, rules_path=args.rules, anchors=anchors,
             declaration_origin="original_no_declaration",
         )
+    if args.sanitize_machine_paths:
+        report = _sanitize_machine_paths(report)
+        strict = _sanitize_machine_paths(strict)
     json_out = Path(args.json_out) if args.json_out else out_dir / "corpus_growth_trend_report.json"
     md_out = Path(args.markdown_out) if args.markdown_out else out_dir / "corpus_growth_trend_report.md"
     html_out = Path(args.html_out) if args.html_out else out_dir / "corpus_trend.html"

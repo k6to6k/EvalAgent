@@ -780,6 +780,7 @@ def inspect_formal_capabilities(
     async_diagnostics: bool | None = None,
     retest_config_path: str | Path | None = None,
     baseline_report: dict[str, Any] | None = None,
+    measurement_wiring: Mapping[str, Any] | None = None,
     live_service_check: bool = True,
 ) -> dict[str, Any]:
     """Inspect configuration, actual injected binding and reachable dependencies.
@@ -937,14 +938,43 @@ def inspect_formal_capabilities(
         metric_cap = _metric_capability(settings)
         llm_cap = _llm_capability(settings)
         capabilities.extend([probe_cap, dataset_cap, metric_cap, llm_cap])
-        fresh = bool(metric_cap.get("available") and metric_cap.get("fresh_measurement", True))
-        capabilities.append(_cap(
-            "fresh_measurement", fresh,
-            "指标来源可产生新测量" if fresh else
-            "指标来源仅回放已存结果（通用 Eval Provider 按 profile/版本读取历史），不能作为新复测或收益证据",
-            metric_kind=metric_cap.get("kind"),
-            fresh_measurement=metric_cap.get("fresh_measurement"),
-        ))
+        if measurement_wiring is not None:
+            wired = bool(measurement_wiring.get("wired"))
+            runner_ok = bool(measurement_wiring.get("runner_ok"))
+            baseline_ok = bool(baseline_report and baseline_report.get("qualified"))
+            fresh = bool(probe_cap.get("available") and wired and runner_ok and baseline_ok)
+            reasons = []
+            if not probe_cap.get("available"):
+                reasons.append("8110 探针不可达")
+            if not wired:
+                reasons.append("未装配真实新测量 provider：" + str(measurement_wiring.get("error") or "unknown"))
+            if not runner_ok:
+                reasons.append("Runner 缺少身份 flags / fg_whitebox / --metric-ids 能力")
+            if not baseline_ok:
+                reasons.append("前测基线尚未通过资格（e5bc 测量认可未生效）")
+            capabilities.append(_cap(
+                "fresh_measurement", fresh,
+                "已装配真实 Runner 新测量：8110 探针 + 认可 D1 基线 + 独立落库/回读"
+                if fresh else "新测量暂不可用：" + "；".join(reasons),
+                source="formal_entry_runner",
+                provider_kind="report_store_runner",
+                runner_ok=runner_ok,
+                baseline_accepted=bool(
+                    baseline_report and (baseline_report.get("acceptance") or {}).get("matched")
+                ),
+                measurement_wiring=dict(measurement_wiring),
+                metric_provider_kind=metric_cap.get("kind"),
+                note="与 8900 只读历史 Provider 分开；不改变指标口径/K/门槛",
+            ))
+        else:
+            fresh = bool(metric_cap.get("available") and metric_cap.get("fresh_measurement", True))
+            capabilities.append(_cap(
+                "fresh_measurement", fresh,
+                "指标来源可产生新测量" if fresh else
+                "指标来源仅回放已存结果（通用 Eval Provider 按 profile/版本读取历史），不能作为新复测或收益证据",
+                metric_kind=metric_cap.get("kind"),
+                fresh_measurement=metric_cap.get("fresh_measurement"),
+            ))
     else:
         for name in ("probe", "dataset", "metric", "llm"):
             capabilities.append(_cap(name, False, "跳过实时可用性探测"))

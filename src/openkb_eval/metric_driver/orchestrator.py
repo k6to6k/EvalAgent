@@ -675,7 +675,8 @@ def compute_via_pipeline(items: Sequence[dict], *, adapter: Any,
                          safety_replay: Any = None,
                          targets: Mapping[str, Any] | None = None,
                          on_progress: Callable[[dict[str, Any]], None] | None = None,
-                         result_store: Any = None) -> dict:
+                         result_store: Any = None,
+                         metric_ids: Sequence[str] | None = None) -> dict:
     """用组员的执行器算一遍；指标行、编号、结构全部按他的注册表。
 
     **一行 = 他的一个 code**（他的计算单位），并带 ``requirement_id``
@@ -690,6 +691,10 @@ def compute_via_pipeline(items: Sequence[dict], *, adapter: Any,
         task_id / adapter_id / tested_system: 执行范围标识。
         collections / corpus / audit: 仅用于 RUN 记录与资产类原因，不参与算分。
         result_store: 可选的报告中心运行档案；传入时按轨道分别保存 RunResult。
+        metric_ids: 可选的锁定指标范围（如单一 recall_in_domain）。只运行所列
+            指标，其余 36 行在 RUN 台账中仍以 N/A 保留并说明“不在本次范围”；
+            这样报告批次只包含锁定范围，批次状态不被他项失败拖成 partial。
+            这是复测/新测量“锁定范围”的执行范围，不改变指标口径或阈值。
 
     Returns:
         ``n / cases / metrics / counts / k_dist / corpus``；``metrics`` 是他的记录形状。
@@ -719,6 +724,17 @@ def compute_via_pipeline(items: Sequence[dict], *, adapter: Any,
             diagnostic_replay=safety_replay is not None,
         ))
         codes = [c for c in codes if c in allowed]
+    if metric_ids is not None:
+        requested = [str(item).strip() for item in metric_ids if str(item).strip()]
+        if not requested:
+            raise ValueError("metric_ids 必须为非空指标名列表")
+        unknown = sorted(set(requested) - set(CODE_DATASET))
+        if unknown:
+            raise ValueError("metric_ids 含未知指标：" + ",".join(unknown))
+        requested_set = set(requested)
+        codes = [c for c in codes if c in requested_set]
+        if not codes:
+            raise ValueError("metric_ids 在当前 trigger_level/formal 下没有可执行指标")
     client = OurProbeClient(adapter)
 
     # 引擎要求**单一轨道**：安全卷只能 PRIVATE、其余只能 PUBLIC。一批题里两类都有
@@ -809,6 +825,7 @@ def compute_via_pipeline(items: Sequence[dict], *, adapter: Any,
             "formal": bool(formal),
             "diagnostic_replay": safety_replay is not None,
             "codes": sorted(codes),
+            "metric_filter": sorted(requested) if metric_ids is not None else None,
         },
         # seen_docs 只留了文档 ID（执行器不需要分数入档），这里还原成最小 chunk 视图，
         # 让 cases.jsonl 的字段与旧 RUN 保持同名同义。

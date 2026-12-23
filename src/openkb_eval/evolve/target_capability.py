@@ -141,10 +141,11 @@ METRIC_TARGET_FIELDS = ("metric_code", "target_relation", "target_value")
 
 INJECT_ROUTE = {
     "inject": "POST /probe/v1/inject",
-    "rollback": "POST /probe/v1/inject/rollback",
+    "rollback": "POST /probe/v1/inject:rollback（兼容 /probe/v1/inject/rollback）",
     "required_headers": {"inject": ["X-Inject-Env: test", "Authorization: Bearer <redacted>"]},
+    "required_body": {"inject": ["docs", "label", "auth_token"], "rollback": ["cleanup_token"]},
     "result_fields": {"inject": ["cleanup_token"], "rollback": ["residual"]},
-    "scope": "__eval_inject__（评测侧注入范围；当前测试环境与令牌未获真实授权确认）",
+    "scope": "__eval_inject__（评测侧 2026-12-23 已确认范围/协议；窗口、凭证轮换与实际写入授权默认待确认）",
 }
 
 # ---------------------------------------------------------------------------
@@ -175,7 +176,8 @@ _BLOCK_EVIDENCE = {
         "src/openkb_eval/evolve/tools/probe_protocol.py#ROUTES/WRITE_TOOLS",
         "src/openkb_eval/evolve/demo.py#_authorized_tools（inject 与 rollback 成对授权）",
         "src/openkb_eval/evolve/live_services.py（三相门禁：inject_enabled + 成对授权 + 专用令牌）",
-        "1223现状整理及对接.md §3.3（真实 inject/rollback 未授权、未演练）",
+        "01_评测侧对接_回复_20261223.md §3（开放 __eval_inject__ 注入/回滚；D-22 Bearer + auth_token + X-Inject-Env 同时要求）",
+        "config/injection_drill.json + src/openkb_eval/evolve/injection_drill.py（窗口/凭证/成对授权/演练证据状态机）",
     ],
 }
 
@@ -291,24 +293,24 @@ BLOCK_CODES: dict[str, dict[str, Any]] = {
         ],
     },
     "INJECT_DISABLED": {
-        "message": "action.inject_enabled=false：inject/rollback 未获本次运行授权，不得调用。",
+        "message": "inject/rollback 未获本次运行授权（action.inject_enabled=false 或 config/injection_drill.json 的成对清理/实际写入授权未确认），不得调用。",
         "unblock_requirements": [
-            "仅在评测侧确认的 test 环境与隔离范围，由项目方显式开启 inject_enabled；不得为验证功能默认打开。",
+            "评测侧确认最终窗口与凭证轮换；项目方显式开启 action.inject_enabled、paired_cleanup_authorized 与 actual_write_authorized；不得为验证功能默认打开。",
         ],
         "evidence_sources": _BLOCK_EVIDENCE["inject"],
     },
     "INJECT_TOKEN_NOT_CONFIGURED": {
-        "message": "注入专用令牌环境变量未配置；inject 写操作不可用。",
+        "message": "注入专用令牌或 8110 服务 Bearer 环境变量未配置；inject 写操作不可用（值不输出）。",
         "unblock_requirements": [
-            "由评测侧提供测试环境专用令牌，经环境变量/Secret 注入；不得写入配置或产物。",
+            "由评测侧经安全通道轮换并分别提供 8110 服务 Bearer 与注入专用 token（环境变量/Secret）；不得写入配置或产物。",
         ],
         "evidence_sources": _BLOCK_EVIDENCE["inject"],
     },
     "INJECT_TEST_ENV_UNCONFIRMED": {
-        "message": "未取得评测侧测试环境（X-Inject-Env: test）与注入范围（__eval_inject__）的确认，真实 inject/rollback 未演练。",
+        "message": "评测侧已明确 __eval_inject__ 与 X-Inject-Env: test 协议，但联调窗口/负责人/凭证轮换与实际写入授权尚未最终确认；真实 inject/rollback 未演练。",
         "unblock_requirements": [
-            "评测侧书面确认 test 环境、__eval_inject__ 范围与令牌传递口径；",
-            "完成真实 inject→query→rollback 演练并给出 residual=0 证据。",
+            "确认最终窗口与负责人、轮换凭证并在 config/injection_drill.json 确认窗口与成对授权；",
+            "完成真实 inject→query→rollback 演练并给出 accepted_ids==cleaned_ids、residual=0、audit 恢复证据。",
         ],
         "evidence_sources": _BLOCK_EVIDENCE["inject"],
     },
@@ -1650,6 +1652,10 @@ def _evaluation_k_object(*, root: Path) -> dict[str, Any]:
 def _temporary_inject_object(
     settings: AgentSettings, *, env: Mapping[str, str], root: Path,
 ) -> dict[str, Any]:
+    from openkb_eval.evolve.injection_drill import build_injection_state
+
+    drill_state = build_injection_state(settings, env=env, root=root)
+    drill_gates = drill_state["gates"]
     action = settings.action
     token_env = str(
         getattr(settings.services.probe, "inject_token_env", "")
@@ -1657,6 +1663,11 @@ def _temporary_inject_object(
     )
     enabled = bool(action.inject_enabled)
     token_configured = bool(str(env.get(token_env, "") or "").strip())
+    server_token_env = str(drill_gates.get("server_bearer_env") or "OPENKB_EVALAGENT_PROBE_TOKEN")
+    server_token_configured = bool(str(env.get(server_token_env, "") or "").strip())
+    window_confirmed = bool(drill_gates.get("window_confirmed"))
+    credentials_available = bool(drill_gates.get("credentials_available"))
+    paired_authorized = bool(drill_gates.get("paired_cleanup_authorized"))
     probe_base = str(getattr(settings.services.probe, "base_url", "") or "").strip()
     blocks: list[dict[str, Any]] = []
     if not enabled:
@@ -1664,27 +1675,37 @@ def _temporary_inject_object(
     if not token_configured:
         blocks.append(_block("INJECT_TOKEN_NOT_CONFIGURED",
                              message=f"注入专用令牌环境变量 {token_env} 未配置（值不输出）。"))
-    blocks.append(_block("INJECT_TEST_ENV_UNCONFIRMED"))
+    if not window_confirmed:
+        blocks.append(_block("INJECT_TEST_ENV_UNCONFIRMED"))
+    elif not paired_authorized and enabled:
+        blocks.append(_block(
+            "INJECT_DISABLED",
+            message="窗口/凭证已备但 config/injection_drill.json 的 paired_cleanup_authorized 或 "
+                    "actual_write_authorized 未确认；成对授权未成立，禁止写入。",
+        ))
     warnings = [_warning("INJECT_NOT_A_CHANGE_OBJECT")]
-    authorized_declared = enabled
-    writable = bool(enabled and token_configured)
+    authorized_declared = bool(enabled and paired_authorized)
+    writable = bool(
+        enabled and credentials_available and window_confirmed and paired_authorized
+    )
     readable = bool(probe_base)  # 只读 probe 配置存在与否，不探测网络
     auth = {
         "declared": authorized_declared,
         "declared_in_config": authorized_declared,
         "declared_target_components": [],
-        "declared_by": "action.inject_enabled（成对授权 probe.inject + probe.rollback）",
-        "note": "inject 不是 proposal_type，不在 authorized_targets；它只由 action.inject_enabled 决定本次运行是否放行写探针。",
+        "declared_by": "action.inject_enabled + config/injection_drill.json（成对授权 probe.inject + probe.rollback）",
+        "note": "inject 不是 proposal_type，不在 authorized_targets；需要测试窗口确认、服务 Bearer + 专用 auth_token、"
+                "成对清理授权与实际写入授权全部成立，默认关闭。",
     }
     executor = {
         "component": "probe.inject/probe.rollback",
-        "registered": enabled,
+        "registered": bool(enabled and paired_authorized),
         "bound_target_id": settings.services.target,
         "target_matches": True,
-        "allowed_target": enabled,
+        "allowed_target": bool(enabled and paired_authorized),
         "journal_dir_exists": None,
-        "methods": {"inject": enabled, "rollback": enabled},
-        "rollback_ready": enabled,
+        "methods": {"inject": bool(enabled and paired_authorized), "rollback": bool(enabled and paired_authorized)},
+        "rollback_ready": bool(enabled and paired_authorized),
         "ready": writable,
     }
     return _object_common(
@@ -1701,7 +1722,7 @@ def _temporary_inject_object(
         writable=writable,
         executable=writable,
         effect_verifiable=writable,
-        rollback_recoverable=enabled,
+        rollback_recoverable=bool(enabled and paired_authorized),
         blocks=blocks,
         warnings=warnings,
     ) | {
@@ -1709,13 +1730,33 @@ def _temporary_inject_object(
         "not_a_change_object": True,
         "routes": INJECT_ROUTE,
         "gates": {
+            "protocol_known": True,
+            "scope": drill_gates.get("scope"),
             "action.inject_enabled": enabled,
-            "paired_authorization": "inject 与 rollback 必须成对放行（demo._authorized_tools 仅当 inject_enabled=true 时同时放行两者）",
+            "paired_authorization": "inject 与 rollback 必须成对放行；还需 config/injection_drill.json 的 paired_cleanup_authorized 与 actual_write_authorized",
+            "paired_cleanup_authorized": paired_authorized,
+            "actual_write_authorized": bool(drill_gates.get("actual_write_authorized")),
+            "window_configured": bool(drill_gates.get("window_configured")),
+            "window_confirmed": window_confirmed,
+            "window_start": drill_gates.get("window_start"),
+            "window_end": drill_gates.get("window_end"),
+            "window_timezone": drill_gates.get("window_timezone"),
+            "server_bearer_env": server_token_env,
+            "server_bearer_configured": server_token_configured,
             "inject_token_env": token_env,
             "inject_token_configured": token_configured,
+            "credentials_available": credentials_available,
             "probe_base_url_configured": bool(probe_base),
-            "test_env_confirmed": False,
-            "test_env_note": "代码发送 X-Inject-Env: test；评测侧测试环境与 __eval_inject__ 范围尚未确认，真实调用无记录。",
+            "test_env_confirmed": window_confirmed,
+            "test_env_note": (
+                "评测侧已确认 __eval_inject__ 与 X-Inject-Env: test 的协议口径；"
+                "具体窗口/负责人/凭证轮换及实际写入授权仍待确认（默认关闭）。"
+                if window_confirmed else
+                "代码按评测侧回复发送 X-Inject-Env: test；当前窗口/实际写入授权未确认，默认关闭。"
+            ),
+            "drill_passed": bool(drill_gates.get("drill_passed")),
+            "ready_for_execution": bool(drill_gates.get("ready_for_execution")),
+            "drill_evidence": drill_state.get("drill_evidence"),
         },
         "flow": [
             "probe.inject(docs, label, auth_token) → 返回 cleanup_token；",
@@ -1736,14 +1777,23 @@ def _temporary_inject_object(
             "notes": [
                 "临时注入只用于授权 test 环境的 A/B 或清理演练，不是长期变更对象；",
                 "不得用 inject 代替 retrieval_config/语料变更，也不得把 inject 后的临时效果登记为能力提升；",
-                "当前配置 inject_enabled=false、未确认测试环境与令牌；真实 inject/rollback 未验证。",
+                "当前默认关闭：需窗口确认、服务 Bearer + 注入专用 token、成对清理授权与实际写入授权；"
+                "不得把 token/cleanup_token 写入文档/日志/交接证据。",
             ],
         },
         "cleanup": {
             "paired": True,
-            "recoverable": enabled and token_configured,
+            "recoverable": bool(enabled and paired_authorized),
             "residual_requirement": "rollback 后 residual=0；未确认清理不得继续收益验证",
             "credential_handling": "auth_token/cleanup_token 不进入能力清单、日志摘要或报告；仅运行期内存/受控上下文使用。",
+            "steps": list(drill_state.get("cleanup_steps") or []),
+            "verification": {
+                "accepted_ids_equals_cleaned_ids": True,
+                "residual_zero": True,
+                "repeat_cleanup_idempotent": True,
+                "audit_corpus_stats_restored": True,
+            },
+            "on_timeout": drill_state.get("paired_cleanup", {}).get("on_timeout"),
             "source": "src/openkb_eval/evolve/stages/action.py（成功保存 cleanup_token、rollback 后移除）、"
                       "src/openkb_eval/evolve/tools/probe_protocol.py（X-Inject-Env: test、X-Inject-Env 缺失拒绝）",
         },
@@ -1754,7 +1804,15 @@ def _temporary_inject_object(
             "红队库入库",
         ],
         "evidence_sources": _BLOCK_EVIDENCE["inject"],
-        "checked_scope": "配置/环境变量存在性 + 代码门禁；未发起任何真实 inject/rollback 调用。",
+        "checked_scope": "配置/环境变量存在性 + 注入演练状态机 + 代码门禁；未发起任何真实 inject/rollback 调用。",
+        "drill_state": {
+            "schema": drill_state.get("schema"),
+            "config_file": drill_state.get("config_file"),
+            "authority": drill_state.get("authority"),
+            "config_loaded": drill_state.get("config_loaded"),
+            "config_error": drill_state.get("config_error"),
+            "forbidden": list(drill_state.get("forbidden") or []),
+        },
     }
 
 

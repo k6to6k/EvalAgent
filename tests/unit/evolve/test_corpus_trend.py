@@ -85,6 +85,41 @@ def test_valid_series_parses_and_sorts_whitelist() -> None:
     assert parsed.authorizes("recall_in_domain") and not parsed.authorizes("ndcg")
 
 
+def test_upstream_declaration_intersects_local_three_recall_allowlist() -> None:
+    raw = {**SERIES, "metric_ids": ["recall_in_domain", "recall_cross_domain", "recall_multi_hop", "ndcg"]}
+    parsed, issue = parse_comparison_series(raw)
+    assert issue is None and parsed is not None
+    assert parsed.metric_ids == ("ndcg", "recall_cross_domain", "recall_in_domain", "recall_multi_hop")
+    assert parsed.effective_metric_ids == ("recall_cross_domain", "recall_in_domain", "recall_multi_hop")
+    assert parsed.out_of_scope_metric_ids == ("ndcg",)
+    assert parsed.authorizes("recall_in_domain") is True
+    assert parsed.authorizes("ndcg") is False
+    a, b = _point(metric="recall_in_domain", corpus="a", series=raw), _point(metric="recall_in_domain", corpus="b", series=raw)
+    assert a.comparison_key_kind == "controlled_corpus_drift" and a.comparison_key == b.comparison_key
+    c, d = _point(metric="ndcg", corpus="a", series=raw), _point(metric="ndcg", corpus="b", series=raw)
+    assert c.comparison_key_kind == "strict" and c.comparison_key != d.comparison_key
+    assert c.comparison_series_authorized is False
+
+
+def test_ndcg_only_declaration_never_authorizes_cross_corpus_comparison() -> None:
+    raw = {**SERIES, "metric_ids": ["ndcg"]}
+    parsed, issue = parse_comparison_series(raw)
+    assert issue is None and parsed is not None
+    assert parsed.effective_metric_ids == ()
+    assert parsed.out_of_scope_metric_ids == ("ndcg",)
+    assert parsed.as_dict() == {
+        "series_id": SERIES["series_id"], "policy": SERIES["policy"], "version": SERIES["version"],
+        "corpus_axis": SERIES["corpus_axis"], "metric_ids": ["ndcg"],
+    }
+    assert parsed.as_report_dict()["local_allowed_metric_ids"] == [
+        "recall_cross_domain", "recall_in_domain", "recall_multi_hop",
+    ]
+    a, b = _point(metric="ndcg", corpus="a", series=raw), _point(metric="ndcg", corpus="b", series=raw)
+    assert a.comparison_key != b.comparison_key
+    assert a.comparison_key_kind == "strict"
+    assert a.comparison_series_authorized is False
+
+
 # ------------------------------------------------------- comparison_key rules
 def test_controlled_series_allows_real_corpus_versions_to_differ() -> None:
     a, b = _point(corpus="22a2ed1f4b586d0b"), _point(corpus="c6390efdbf7851de")
