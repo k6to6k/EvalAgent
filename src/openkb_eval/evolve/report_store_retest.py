@@ -1749,6 +1749,29 @@ def _version_reader(config: Mapping[str, Any]) -> Callable[[], str]:
 _UNAVAILABLE_VERSION_KINDS = frozenset({"unavailable", "engineering", "none", "unverified"})
 
 
+def validate_scoped_retest_config(cfg: Mapping[str, Any]) -> None:
+    """Scheme 2 (locked-scope retest) stays opt-in until A/joint approval.
+
+    N2's ``runner_metric_ids`` lets a retest batch become genuinely completed
+    for the locked scope.  The original plan requires A/joint confirmation
+    before that becomes the production retest policy; default config keeps
+    whole-batch mode and this guard refuses non-empty scoped retest config
+    unless ``scoped_retest_authorization.approved`` is explicitly true.
+    N1 fresh measurements use ``measurement_runner_metric_ids`` and are not
+    governed by this retest policy flag.
+    """
+    ids = tuple(str(x).strip() for x in (cfg.get("runner_metric_ids") or ()) if str(x).strip())
+    if not ids:
+        return
+    auth = cfg.get("scoped_retest_authorization")
+    if not (isinstance(auth, Mapping) and auth.get("approved") is True):
+        raise ValueError(
+            "锁定范围复测（方案二）未获 A/联合确认：runner_metric_ids 非空但 "
+            "scoped_retest_authorization.approved 不为 true；请保持 runner_metric_ids=[] "
+            "使用整批复测，或取得确认后显式设置 approved=true"
+        )
+
+
 def build_report_store_retest_coordinator(
     store: Any, config_path: str | Path, *, actor_id: str = "executor",
     base_dir: str | Path | None = None, environ: Mapping[str, str] | None = None,
@@ -1774,6 +1797,7 @@ def build_report_store_retest_coordinator(
     cfg = resolve_retest_config_paths(
         cfg, config_path=config_file, base_dir=base, environ=environ,
     )
+    validate_scoped_retest_config(cfg)
     gain_policy, gain_period, gain_actor_id = parse_gain_settings(cfg)
     current = cfg.get("current_version") or {}
     current_kind = str(current.get("kind") or "").strip() if isinstance(current, Mapping) else ""

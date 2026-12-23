@@ -22,7 +22,7 @@ from openkb_eval.agent_core.agent_settings import load_agent_settings
 from openkb_eval.evolve.proposal_lifecycle import ProposalLifecycleError
 from openkb_eval.evolve.report_store_retest import (
     ReportStoreRetestProvider, build_report_store_retest_coordinator,
-    resolve_retest_config_paths,
+    resolve_retest_config_paths, validate_scoped_retest_config,
 )
 from openkb_eval.evolve.verification_metric import (
     RetestBinding, VerificationCycle, VerificationRequest,
@@ -372,3 +372,52 @@ def test_runner_without_metric_filter_support_is_rejected_before_running(
     )
     with pytest.raises(ProposalLifecycleError, match="不支持 --metric-ids"):
         provider._run_metrics_runner(tmp_path / "run")
+
+
+def test_scoped_retest_scheme_two_is_opt_in_until_authorized() -> None:
+    # Default / whole-batch config is allowed.
+    validate_scoped_retest_config({})
+    validate_scoped_retest_config({"runner_metric_ids": []})
+    # Scheme 2 (locked-scope real completed) must not silently become policy.
+    with pytest.raises(ValueError, match="方案二.*未获 A/联合确认"):
+        validate_scoped_retest_config({"runner_metric_ids": ["recall_in_domain"]})
+    with pytest.raises(ValueError, match="方案二.*未获 A/联合确认"):
+        validate_scoped_retest_config({
+            "runner_metric_ids": ["recall_in_domain"],
+            "scoped_retest_authorization": {"approved": False},
+        })
+    # Explicit approval (after A/joint confirmation) opens only the scoped retest path.
+    validate_scoped_retest_config({
+        "runner_metric_ids": ["recall_in_domain"],
+        "scoped_retest_authorization": {"approved": True, "approved_by": "A+B-joint"},
+    })
+
+
+@pytest.mark.parametrize("case", [
+    "wrong_dataset_version", "wrong_dataset_id", "wrong_track", "wrong_target",
+    "wrong_adapter", "wrong_system_version",
+])
+def test_wrong_scope_candidates_are_rejected_with_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str,
+) -> None:
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path, formal=True)
+    req = _request(provider, request_id=f"retest:t2:{case}")
+    payload = _payload("RUN-20261223-0001", f"batch-{case}", status="completed", value=0.9)
+    record = payload["results"][0]
+    if case == "wrong_dataset_version":
+        record["datasets"][0]["version"] = "0000000000000000"
+    elif case == "wrong_dataset_id":
+        record["datasets"][0]["dataset_id"] = "QA-D3"
+    elif case == "wrong_track":
+        payload["scope"]["track"] = record["track"] = "PRIVATE"
+    elif case == "wrong_target":
+        payload["scope"]["tested_system"] = record["tested_system"] = "other_system"
+    elif case == "wrong_adapter":
+        payload["scope"]["adapter_id"] = record["adapter_id"] = "httpjson"
+    elif case == "wrong_system_version":
+        record["provenance"]["system_version"] = "snapshot:other-version"
+    out = tmp_path / "cases" / case
+    _store(out / "report_store.db", [("RUN-20261223-0001", f"batch-{case}", payload)])
+    selected, reasons = provider._select_completed(out, req, task_id=req.task_id)
+    assert selected is None and reasons, f"{case} unexpectedly selected: {selected}"

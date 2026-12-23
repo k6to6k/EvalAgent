@@ -152,6 +152,10 @@ def build_eval_handoff(
             "kb": kb.get("name"),
             "n_docs": corpus.get("n_docs"),
             "n_chunks": corpus.get("n_chunks"),
+            "version_hash": corpus.get("versionHash"),
+            "indexed_at": corpus.get("indexed_at"),
+            "overlay_docs": corpus.get("overlay_docs"),
+            "n_collections": corpus.get("n_collections"),
         },
         "metric_versions": dict(metric_versions or {}),
         "system_version": {
@@ -200,12 +204,36 @@ def build_eval_handoff(
         missing.append("dataset.sha256")
     if not (corpus.get("n_docs") and corpus.get("n_chunks")):
         missing.append("corpus.n_docs/n_chunks")
+    if not corpus.get("versionHash"):
+        missing.append("corpus.versionHash")
+    versions_separated = {
+        "dataset_sha256": qa_sha256,
+        "dataset_version": dataset_version,
+        "corpus_version_hash": corpus.get("versionHash"),
+        "retrieval_service_effective_version": {
+            "value": None,
+            "status": "unavailable",
+            "reason": "FastGPT 仅暴露只读 query/retrieve/audit，无受控版本读取接口；不把哨兵或本地 JSON 当生效版本（评测侧 L15-L18）",
+        },
+        "runner_system_version_sentinel": system_version_sentinel,
+        "executor_receipt": {
+            "value": None,
+            "status": "not_applicable",
+            "reason": "N1 为只读新测量，未执行受控变更，无执行器回执",
+        },
+        "same_window_baseline": {
+            "available": False,
+            "validated": False,
+            "reason": "窗口未开始/未取得同窗新基线；当前仅 D1 历史前测（评测侧 L55）。注入或收益前后对照不得把历史 D1 当同窗口 before",
+        },
+    }
     return {
         "schema": HANDOFF_SCHEMA,
         "requirements_source": "评测侧 2026-12-23 回复 L68-L90（新测量方式被认可；请回传至少这些字段）",
         "required_fields": required,
         "required_fields_complete": not missing,
         "missing": missing,
+        "versions": versions_separated,
         "run_artifact": {"path": f"runs/{run_id}.json", "present": bool(run), "sha256": _file_sha256(run_path)},
         "baseline": {
             "source_task_id": source_task_id,
@@ -219,6 +247,32 @@ def build_eval_handoff(
             "逐题结果/原始题目只在请求独立目录/runtime 留档；本响应只回传逐题路径、行数、SHA256，不把题目/答案复制进交接包。",
             "formal/T2/版本指纹来自真实 RUN JSON；若文件缺失则 required_fields_complete=false，不用占位值补齐。",
         ],
+    }
+
+
+def build_separated_eligibility(closeout_eligible: bool) -> dict[str, Any]:
+    """Keep read-only measurement eligibility separate from change/gain rights."""
+    return {
+        "read_only_measurement": {
+            "eligible": bool(closeout_eligible),
+            "basis": "锁定范围真实 completed + 目标指标 MEASURABLE + 题卷/版本/覆盖/可报性校验",
+            "reasons": [] if closeout_eligible else ["锁定范围未全部满足；见 selection/metrics/ledger"],
+        },
+        "authorized_change": {
+            "eligible": False,
+            "reasons": [
+                "FastGPT 无受控检索配置写/撤销协议；retrieval_config/retrieval_executor 未注册",
+                "本请求只读新测量，未执行受控变更，无执行器回执",
+            ],
+        },
+        "formal_gain": {
+            "eligible": False,
+            "reasons": [
+                "无 FastGPT 生效版本/未执行受控变更",
+                "无两周期观察",
+                "D1 历史前测仅 measurement_only，不能作正式收益对照",
+            ],
+        },
     }
 
 
@@ -618,6 +672,14 @@ class FreshMeasurementService:
             source_task_id=request.source_task_id,
             source_batch_id=request.source_batch_id,
         )
+        closeout_eligible = bool(
+            str(row["batch_status"]) == "completed"
+            and only_target
+            and target is not None
+            and target.sample_size
+            and target.sample_size > 0
+            and target.status is MetricResultStatus.MEASURABLE
+        )
         return {
             **base,
             "status": "completed",
@@ -630,20 +692,15 @@ class FreshMeasurementService:
             "per_case": handoff["required_fields"]["per_case_results"],
             "version_fingerprints": handoff["required_fields"]["version_fingerprints"],
             "eval_handoff": handoff,
+            "versions": handoff["versions"],
             "metrics": metrics,
             "selection": {
                 **self._selection_evidence(out_dir, request, batch.batch_id),
                 "target_scope_only": only_target,
                 **selected_rows,
             },
-            "closeout_eligible": bool(
-                str(row["batch_status"]) == "completed"
-                and only_target
-                and target is not None
-                and target.sample_size
-                and target.sample_size > 0
-                and target.status is MetricResultStatus.MEASURABLE
-            ),
+            "closeout_eligible": closeout_eligible,
+            "eligibility": build_separated_eligibility(closeout_eligible),
             "gain_or_change_eligible": False,
             "management_sync": sync,
             "management_run": self._management_run(batch.batch_id),

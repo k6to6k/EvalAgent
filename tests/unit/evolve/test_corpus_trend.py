@@ -35,7 +35,8 @@ def _series_obj(raw=None) -> ComparisonSeries | None:
 def _point(*, metric: str = "recall_in_domain", corpus: str = "c1", series: object = SERIES,
            dataset_version: str = "ed723a175597a21a", target: float = 0.9,
            track: str = "PUBLIC", target_id: str = "fastgpt", adapter: str = "fg_whitebox",
-           dataset: str | None = "dataset-fp", dataset_id: str = "QA-D1") -> SharedPoint:
+           dataset: str | None = "dataset-fp", dataset_id: str = "QA-D1",
+           metric_versions: dict | None = None) -> SharedPoint:
     parsed = _series_obj(series) if series is not None else None
     issue = None
     if series is not None and parsed is None:
@@ -50,7 +51,7 @@ def _point(*, metric: str = "recall_in_domain", corpus: str = "c1", series: obje
         track=track, question_source=None, unit="ratio", record_kind="formal",
         source_status="red", source_reason=None, status="ok", reason=None, value=0.5,
         sample={"valid_count": 220, "total_count": 220}, ci=(0.4, 0.6),
-        metric_versions={"registry_version": "reg-v1"},
+        metric_versions=metric_versions or {"registry_version": "reg-v1"},
         fingerprints=fingerprints,
         effective_target=EffectiveTarget(
             source="system", value=target, relation="gte", tolerance_pp=0.05,
@@ -171,6 +172,7 @@ def test_mixed_series_or_wrong_metric_is_not_allowed_to_compare_across_corpus() 
 @pytest.mark.parametrize("kwargs", [
     {"dataset_version": "different"}, {"target": 0.8}, {"track": "PRIVATE"},
     {"target_id": "other"}, {"adapter": "other"}, {"dataset": "different"},
+    {"metric_versions": {"registry_version": "reg-v2"}},
 ])
 def test_other_dimensions_remain_strict_under_controlled_series(kwargs) -> None:
     a = _point(corpus="a")

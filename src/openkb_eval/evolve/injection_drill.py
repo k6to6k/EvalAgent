@@ -347,6 +347,40 @@ def _safe_error(exc: BaseException) -> str:
     return f"{type(exc).__name__}" + (f": {code}" if code else "")
 
 
+PENDING_SCHEMA = "openkb.injection-drill-pending.v1"
+
+
+def default_recovery_dir() -> Path:
+    """Private recovery state lives outside the repository by default."""
+    override = str(os.environ.get("OPENKB_EVAL_INJECTION_RECOVERY_DIR") or "").strip()
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".openkb-eval" / "injection_drill"
+
+
+def _write_pending_state(path: Path, payload: Mapping[str, Any]) -> None:
+    """Atomic 0600 pending-cleanup state; only place a cleanup_token may live."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+
+
+def _remove_pending_state(path: Path) -> None:
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+
+
 def execute_injection_drill(
     settings: Any, *, env: Mapping[str, str] | None = None,
     root: str | Path | None = None, config_path: str | Path | None = None,
@@ -354,14 +388,20 @@ def execute_injection_drill(
     timeout_ms: int = 30000, now: datetime | None = None,
     label_prefix: str = "b-side-injection-drill",
     doc_text: str | None = None,
+    recovery_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run one guarded inject → retrieve-behavior check → rollback → audit drill.
 
     Default-closed: when any gate is open/credential missing this returns a
     blocked plan result **without creating a client or opening a socket**.
-    The inject token and cleanup token only live in memory; returned evidence
-    contains IDs/aggregates only.  This never performs a formal corpus/config
-    change and never yields a long-term capability or gain conclusion.
+    The inject token stays in memory; after inject succeeds the cleanup_token
+    is written atomically to a 0600 pending-state file **outside the repo**
+    (``recovery_dir`` / ``OPENKB_EVAL_INJECTION_RECOVERY_DIR`` / home state
+    dir) and removed only after verified cleanup, so an interrupted run can
+    be recovered with ``recover_pending_drill``.  Returned evidence contains
+    IDs/aggregates only (never any token).  This never performs a formal
+    corpus/config change and never yields a long-term capability or gain
+    conclusion.
     """
     environment = os.environ if env is None else env
     state = build_injection_state(settings, env=environment, root=root, config_path=config_path)
@@ -398,6 +438,20 @@ def execute_injection_drill(
     label = f"{label_prefix}-{started.strftime('%Y%m%dT%H%M%SZ')}-{nonce[:8]}"
     text = doc_text or f"isolated injection drill {nonce[:12]} marker"
     docs = [{"doc_id": doc_id, "text": text}]
+    recovery_root = Path(recovery_dir).expanduser() if recovery_dir is not None else default_recovery_dir()
+    pending_path = recovery_root / f"pending-{label}.json"
+    try:
+        recovery_root.mkdir(parents=True, exist_ok=True)
+        probe = recovery_root / f".write-probe-{nonce}"
+        probe.write_text("", encoding="utf-8")
+        probe.unlink()
+    except OSError as exc:
+        return {
+            "schema": DRILL_SCHEMA, "ok": False, "blocked": True,
+            "at": started.isoformat(), "scope": gates["scope"], "gates": gates,
+            "blockers": ["recovery_state_not_writable"],
+            "note": f"无法在仓库外恢复目录写 pending 清理状态（{_safe_error(exc)}）；未创建网络客户端、未注入。",
+        }
     from openkb_eval.evolve.tools.probe_http import HttpxReadOnlyProbeTransport
 
     client = HttpxReadOnlyProbeTransport(
@@ -413,6 +467,7 @@ def execute_injection_drill(
         "residual": None, "audit_before": {}, "audit_after": {},
         "repeat_cleanup": {}, "behavior": {}, "checks": {}, "reasons": [],
         "ok": False, "stage": "init",
+        "recovery": {"pending": False, "path": None, "state_dir_outside_repo": str(recovery_root)},
         "authorization": {
             "eval_side_in_principle": bool(state["authorization"].get("eval_side_in_principle")),
             "scope": gates["scope"], "out_of_scope": list(state["authorization"].get("explicitly_not_authorized") or []),
@@ -435,6 +490,17 @@ def execute_injection_drill(
         evidence["rejected"] = list(inject_data.get("rejected") or [])
         if not cleanup_token:
             raise RuntimeError("inject response missing cleanup_token")
+        # Persist recovery state BEFORE behavior check/rollback; removed only
+        # once cleanup is fully verified (including idempotent repeat).
+        _write_pending_state(pending_path, {
+            "schema": PENDING_SCHEMA, "at": started.isoformat(), "scope": gates["scope"],
+            "base_url": resolved_base, "label": label, "doc_id": doc_id,
+            "accepted_ids": list(evidence["accepted_ids"]),
+            "cleanup_token": cleanup_token,
+            "audit_before": evidence["audit_before"],
+            "pid": os.getpid(),
+        })
+        evidence["recovery_state_persisted"] = True
         evidence["stage"] = "behavior_check"
         behavior = {"attempted": True, "verified": False, "query": text, "top_doc_ids": [], "doc_id": doc_id}
         try:
@@ -472,6 +538,13 @@ def execute_injection_drill(
         evidence["ok"] = bool(verification["ok"] and behavior["verified"] and not evidence["rejected"])
         evidence["stage"] = "completed" if evidence["ok"] else "cleanup_unverified_or_behavior_missing"
         evidence["cleanup_verified"] = bool(verification["ok"])
+        if verification["ok"]:
+            _remove_pending_state(pending_path)
+        evidence["recovery"] = {
+            "pending": pending_path.is_file(),
+            "path": str(pending_path) if pending_path.is_file() else None,
+            "state_dir_outside_repo": str(recovery_root),
+        }
     except Exception as exc:  # noqa: BLE001 - never leak tokens; cleanup attempt below
         evidence["stage"] = f"error:{evidence['stage']}"
         evidence["error"] = _safe_error(exc)
@@ -494,6 +567,110 @@ def execute_injection_drill(
                 evidence["cleanup_attempted_after_error"] = True
                 evidence["cleanup_verified"] = False
                 evidence["cleanup_error"] = _safe_error(cleanup_exc)
+        if pending_path.is_file() and evidence.get("cleanup_verified"):
+            _remove_pending_state(pending_path)
+        evidence["recovery"] = {
+            "pending": pending_path.is_file(),
+            "path": str(pending_path) if pending_path.is_file() else None,
+            "state_dir_outside_repo": str(recovery_root),
+        }
+    finally:
+        client.close()
+    return evidence
+
+
+def recover_pending_drill(
+    *, pending_path: str | Path, env: Mapping[str, str] | None = None,
+    base_url: str | None = None, transport: Any = None,
+    timeout_ms: int = 30000, now: datetime | None = None,
+    server_bearer_env: str = "OPENKB_EVALAGENT_PROBE_TOKEN",
+) -> dict[str, Any]:
+    """Retry cleanup of an interrupted drill from its pending state.
+
+    Safety-only: performs audit → rollback(same cleanup_token) → audit →
+    repeat rollback → verify.  Never injects, never needs inject auth token,
+    and is allowed even after the drill window closes, because unfinished
+    cleanup must be recoverable.  The pending file is removed only after
+    verified cleanup; returned evidence never contains tokens.
+    """
+    environment = os.environ if env is None else env
+    path = Path(pending_path).expanduser()
+    started = now or datetime.now(timezone.utc)
+    base_evidence: dict[str, Any] = {
+        "schema": DRILL_SCHEMA, "mode": "recovery", "at": started.isoformat(),
+        "accepted_ids": [], "cleaned_ids": [], "residual": None,
+        "audit_before": {}, "audit_after": {}, "repeat_cleanup": {},
+        "checks": {}, "reasons": [], "ok": False,
+        "recovery": {"source": str(path), "pending": path.is_file()},
+        "note": "仅重试同一 cleanup_token 的清理与核验；不会重新注入；返回不含 token。",
+    }
+    if not path.is_file():
+        return {**base_evidence, "blocked": True, "blockers": ["pending_state_not_found"],
+                "note": "找不到 pending 清理状态文件。"}
+    try:
+        pending = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(pending, Mapping) or pending.get("schema") != PENDING_SCHEMA:
+            raise ValueError("pending state schema invalid")
+        if str(pending.get("scope") or "") != DEFAULT_SCOPE:
+            raise ValueError("pending state scope is not __eval_inject__")
+        cleanup_token = str(pending.get("cleanup_token") or "").strip()
+        accepted_ids = [str(x) for x in (pending.get("accepted_ids") or [])]
+        if not cleanup_token or not accepted_ids:
+            raise ValueError("pending state missing cleanup_token/accepted_ids")
+    except (OSError, ValueError) as exc:
+        return {**base_evidence, "blocked": True, "blockers": ["pending_state_invalid"],
+                "error": _safe_error(exc)}
+    server_env = str(pending.get("server_bearer_env") or server_bearer_env)
+    server_token = str(environment.get(server_env, "") or "").strip()
+    if not server_token:
+        return {**base_evidence, "blocked": True, "blockers": ["server_bearer_token_not_configured"],
+                "scope": pending.get("scope"), "label": pending.get("label"), "doc_id": pending.get("doc_id"),
+                "accepted_ids": accepted_ids}
+    resolved_base = str(base_url or pending.get("base_url") or environment.get("OPENKB_EVALAGENT_PROBE_BASE_URL") or "http://127.0.0.1:8110")
+    from openkb_eval.evolve.tools.probe_http import HttpxReadOnlyProbeTransport
+
+    client = HttpxReadOnlyProbeTransport(
+        resolved_base, server_token, is_mock=False, transport=transport,
+        audit_timeout_ms=timeout_ms, rollback_timeout_ms=timeout_ms,
+    )
+    evidence = {
+        **base_evidence, "scope": pending.get("scope"), "label": pending.get("label"),
+        "doc_id": pending.get("doc_id"), "accepted_ids": accepted_ids,
+        "audit_before": dict(pending.get("audit_before") or {}),
+    }
+    try:
+        rollback = client.call("probe.rollback", {"cleanup_token": cleanup_token}, timeout_ms=timeout_ms)
+        rb = rollback.data()
+        evidence["cleaned_ids"] = [str(x) for x in (rb.get("cleaned_ids") or [])]
+        evidence["residual"] = rb.get("residual")
+        evidence["already_rolled_back_first"] = bool(rb.get("already_rolled_back"))
+        evidence["audit_after"] = _audit_snapshot(client, timeout_ms)
+        repeat = client.call("probe.rollback", {"cleanup_token": cleanup_token}, timeout_ms=timeout_ms)
+        repeat_data = repeat.data()
+        evidence["repeat_cleanup"] = {
+            "residual": repeat_data.get("residual"),
+            "already_rolled_back": bool(repeat_data.get("already_rolled_back")),
+        }
+        verification = verify_cleanup_evidence(
+            accepted_ids=evidence["accepted_ids"], cleaned_ids=evidence["cleaned_ids"],
+            residual=evidence["residual"], audit_before=evidence["audit_before"],
+            audit_after=evidence["audit_after"], repeat_cleanup=evidence["repeat_cleanup"],
+        )
+        evidence["checks"] = verification["checks"]
+        evidence["reasons"] = list(verification["reasons"])
+        evidence["cleanup_verified"] = bool(verification["ok"])
+        evidence["ok"] = bool(verification["ok"])
+        if evidence["ok"]:
+            _remove_pending_state(path)
+        evidence["recovery"] = {
+            "source": str(path), "pending": path.is_file(),
+            "removed": not path.is_file(),
+            "already_rolled_back_first": evidence.get("already_rolled_back_first"),
+        }
+    except Exception as exc:  # noqa: BLE001 - never leak token
+        evidence["error"] = _safe_error(exc)
+        evidence["ok"] = False
+        evidence["recovery"] = {"source": str(path), "pending": path.is_file(), "removed": False}
     finally:
         client.close()
     return evidence
@@ -501,6 +678,7 @@ def execute_injection_drill(
 
 __all__ = [
     "CLEANUP_STEPS", "DEFAULT_HEADER", "DEFAULT_SCOPE", "DRILL_SCHEMA",
-    "FORBIDDEN", "ROUTES", "build_drill_plan", "build_injection_state",
-    "execute_injection_drill", "verify_cleanup_evidence", "verify_drill_payload",
+    "FORBIDDEN", "PENDING_SCHEMA", "ROUTES", "build_drill_plan", "build_injection_state",
+    "default_recovery_dir", "execute_injection_drill", "recover_pending_drill",
+    "verify_cleanup_evidence", "verify_drill_payload",
 ]

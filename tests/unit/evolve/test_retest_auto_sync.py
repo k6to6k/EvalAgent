@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from openkb_eval import agent_sync
 from openkb_eval.evolve.management.common import ApiError
 from openkb_eval.evolve.management.service import ManagementService
 from openkb_eval.evolve.proposal_lifecycle import ProposalLifecycleError
@@ -184,5 +185,48 @@ def test_auto_sync_registers_rollback_recovery_purpose(tmp_path: Path) -> None:
         assert row is not None and row["purpose"] == "rollback_recovery"
         assert row["cycle_id"] == "rollback:proposal-event:e8d14c1e"
         assert row["request_id"] == "retest:auto-sync"
+    finally:
+        svc.close()
+
+
+def test_auto_sync_after_interruption_replays_and_completes_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Simulated crash before projection: retry/restart re-syncs same request once."""
+    svc, coord, _out = _management(tmp_path, _payload(status="completed"))
+    real_sync = agent_sync.sync_latest_runs
+    calls = {"n": 0}
+
+    def flaky_sync(connection, report_store, *, context=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("simulated interruption before management projection")
+        return real_sync(connection, report_store, context=context)
+
+    monkeypatch.setattr(agent_sync, "sync_latest_runs", flaky_sync)
+    try:
+        with pytest.raises(ProposalLifecycleError, match="本请求报告库同步管理库失败"):
+            coord._lookup(_request())
+        assert svc.connection.execute("SELECT COUNT(*) FROM run").fetchone()[0] == 0
+        # Retry / restart: same request re-reads the completed batch and re-syncs.
+        batch = coord._lookup(_request())
+        assert batch is not None and batch.batch_id == BATCH
+        run = svc.connection.execute("SELECT * FROM run WHERE run_code=?", (BATCH,)).fetchone()
+        assert run is not None and run["status"] == "completed"
+        origin = svc.connection.execute("SELECT * FROM management_run_origin").fetchone()
+        assert origin is not None and origin["request_id"] == "retest:auto-sync"
+        assert origin["purpose"] == "gain_observation"
+        assert calls["n"] == 2 and len(coord.report_syncs) == 1
+        # Projection was repaired once; binding still resolves to the synced RUN.
+        event = {"id": 100, "run_id": 999, "adapter_id": int(run["adapter_id"]), "target_id": "fastgpt"}
+        bound = svc._bind_observation_batch(
+            event,
+            {"batch_id": BATCH, "task_id": TASK, "metrics": [{
+                "metric_id": "recall_in_domain",
+                "result_ref": f"report-store://{BATCH}/recall_in_domain?run={RUN}&task={TASK}",
+            }]},
+            cycle_id="observation-1",
+        )
+        assert bound["run_id"] == int(run["id"]) and bound["source"] == "management_run_meta.request_id"
     finally:
         svc.close()

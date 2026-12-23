@@ -18,7 +18,14 @@
   "measurement_metric_ids": ["recall_in_domain"],
   "measurement_runner_metric_ids": ["recall_in_domain"],
   "measurements_dir": "results/measurements",
-  "runner_metric_ids": ["recall_in_domain"],
+  "runner_metric_ids": [],
+  "scoped_retest_mode": "whole_batch",
+  "scoped_retest_authorization": {
+    "approved": false,
+    "approved_by": null,
+    "scheme": "方案二：锁定范围单独建立真 completed 验证记录",
+    "pending": "需 A/联合确认目标级 vs 整批完成口径；确认前默认 runner_metric_ids=[]（整批模式），旧 partial 仍 2041；N1 正式新测量不受此开关影响（measurement_runner_metric_ids 单独控制）"
+  },
   "auto_sync_reports": true,
   "target_id": "fastgpt",
   "adapter_id": "fg_whitebox",

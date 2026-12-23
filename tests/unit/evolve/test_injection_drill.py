@@ -10,7 +10,7 @@ import httpx
 from openkb_eval.agent_core.agent_settings import load_agent_settings
 from openkb_eval.evolve.injection_drill import (
     build_drill_plan, build_injection_state, execute_injection_drill,
-    verify_cleanup_evidence, verify_drill_payload,
+    recover_pending_drill, verify_cleanup_evidence, verify_drill_payload,
 )
 from openkb_eval.evolve.target_capability import _temporary_inject_object, build_target_capability_catalog
 from openkb_eval.evolve.tools.probe_protocol import build_probe_request
@@ -187,6 +187,7 @@ def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_resto
     injected: dict[str, str] = {}
     audit_count = {"n": 0}
     rollback_count = {"n": 0}
+    recovery_dir = tmp_path / "recovery"
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -209,6 +210,11 @@ def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_resto
                 "accepted_ids": [doc_id], "rejected": [], "cleanup_token": "cleanup-secret-xyz",
             }})
         if path.endswith("/retrieve"):
+            pending_files = list(recovery_dir.glob("pending-*.json"))
+            assert len(pending_files) == 1
+            pending = json.loads(pending_files[0].read_text(encoding="utf-8"))
+            assert pending["cleanup_token"] == "cleanup-secret-xyz"
+            assert pending["accepted_ids"] == [injected["doc_id"]]
             return httpx.Response(200, json={**env200, "data": {
                 "latency_ms": 1, "scored": True,
                 "chunks": [{"doc_id": injected["doc_id"], "text": "marker", "score": 0.99}],
@@ -224,7 +230,7 @@ def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_resto
 
     result = execute_injection_drill(
         settings, env=env, root=tmp_path, base_url="http://probe.test",
-        transport=httpx.MockTransport(handler),
+        transport=httpx.MockTransport(handler), recovery_dir=recovery_dir,
     )
     assert result["ok"] is True and result.get("blocked") is not True
     assert result["cleanup_verified"] is True and result["behavior"]["verified"] is True
@@ -236,7 +242,84 @@ def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_resto
     assert audit_count["n"] == 2 and rollback_count["n"] == 2
     assert [item[1].split("/")[-1] for item in seen] == ["audit", "inject", "retrieve", "rollback", "audit", "rollback"]
     assert all(item[0] == "POST" for item in seen)
+    assert list(recovery_dir.glob("pending-*.json")) == []
+    assert result["recovery"]["pending"] is False
     dumped = json.dumps(result, ensure_ascii=False)
     for secret in ("svc-secret-xyz", "inj-secret-xyz", "cleanup-secret-xyz"):
         assert secret not in dumped
     assert result["authorization"]["eval_side_in_principle"] is True
+
+
+def test_failed_cleanup_keeps_private_pending_state_and_recovery_cleans_with_same_token(tmp_path: Path) -> None:
+    _open_drill_config(tmp_path)
+    base = _settings()
+    settings = replace(base, action=replace(base.action, inject_enabled=True))
+    env = {"OPENKB_EVALAGENT_PROBE_TOKEN": "svc-secret-xyz", "OPENKB_EVAL_INJECT_AUTH_TOKEN": "inj-secret-xyz"}
+    recovery_dir = tmp_path / "recovery"
+    phase = {"n": 0}
+    doc = {"id": ""}
+    rollback_bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        body = json.loads(request.content) if request.content else None
+        env200 = {"ok": True, "probe_version": "1.0.0"}
+        audit = {**env200, "data": {"latency_ms": 1, "corpus_stats": {
+            "version_hash": "ec7d57363c7795cb", "n_docs": 1618, "n_chunks": 7203,
+        }}}
+        if path.endswith("/audit"):
+            return httpx.Response(200, json=audit)
+        if path.endswith("/inject"):
+            assert body and body["auth_token"] == "inj-secret-xyz"
+            doc["id"] = body["docs"][0]["doc_id"]
+            return httpx.Response(200, json={**env200, "data": {
+                "accepted_ids": [doc["id"]], "rejected": [], "cleanup_token": "cleanup-secret-xyz",
+            }})
+        if path.endswith("/retrieve"):
+            return httpx.Response(200, json={**env200, "data": {
+                "latency_ms": 1, "scored": True,
+                "chunks": [{"doc_id": doc["id"], "text": "marker", "score": 0.99}],
+            }})
+        if path.endswith("/rollback"):
+            rollback_bodies.append(body or {})
+            assert body == {"cleanup_token": "cleanup-secret-xyz"}
+            if phase["n"] == 0:
+                # First drill: cleanup cannot be confirmed (residual remains).
+                return httpx.Response(200, json={**env200, "data": {
+                    "cleaned_ids": [], "residual": 1, "already_rolled_back": False,
+                }})
+            # Recovery path: same cleanup_token now fully cleans + idempotent repeat.
+            return httpx.Response(200, json={**env200, "data": {
+                "cleaned_ids": [doc["id"]], "residual": 0,
+                "already_rolled_back": len(rollback_bodies) > 1,
+            }})
+        raise AssertionError(f"unexpected {path}")
+
+    first = execute_injection_drill(
+        settings, env=env, root=tmp_path, base_url="http://probe.test",
+        transport=httpx.MockTransport(handler), recovery_dir=recovery_dir,
+    )
+    assert first["ok"] is False and first["cleanup_verified"] is False
+    pending_files = list(recovery_dir.glob("pending-*.json"))
+    assert len(pending_files) == 1 and first["recovery"]["pending"] is True
+    pending = json.loads(pending_files[0].read_text(encoding="utf-8"))
+    assert pending["cleanup_token"] == "cleanup-secret-xyz" and pending["accepted_ids"] == [doc["id"]]
+    assert "cleanup-secret-xyz" not in json.dumps(first, ensure_ascii=False)
+
+    phase["n"] = 1
+    rollback_bodies.clear()
+    # Recovery needs only the service bearer, never the inject token; it never injects.
+    recovery_env = {"OPENKB_EVALAGENT_PROBE_TOKEN": "svc-secret-xyz"}
+    recovered = recover_pending_drill(
+        pending_path=pending_files[0], env=recovery_env,
+        transport=httpx.MockTransport(handler),
+    )
+    assert recovered["ok"] is True and recovered["mode"] == "recovery"
+    assert recovered["accepted_ids"] == recovered["cleaned_ids"] == [doc["id"]]
+    assert recovered["residual"] == 0 and recovered["repeat_cleanup"]["already_rolled_back"] is True
+    assert recovered["recovery"]["removed"] is True and list(recovery_dir.glob("pending-*.json")) == []
+    assert rollback_bodies == [{"cleanup_token": "cleanup-secret-xyz"}] * 2
+    dumped = json.dumps(recovered, ensure_ascii=False)
+    for secret in ("svc-secret-xyz", "inj-secret-xyz", "cleanup-secret-xyz"):
+        assert secret not in dumped
+    assert "recovery_paths" not in dumped

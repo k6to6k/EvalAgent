@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from openkb_eval.evolve.fresh_measurement import (
-    FreshMeasurementService, build_eval_handoff,
+    FreshMeasurementService, build_eval_handoff, build_separated_eligibility,
 )
 from openkb_eval.evolve.management.common import ApiError, RequestMeta
 from openkb_eval.evolve.report_store_retest import build_fresh_measurement_provider
@@ -100,7 +100,8 @@ def test_eval_handoff_exposes_required_fields_and_flag_missing_artifact(tmp_path
         "run_id": "RUN-X", "formal": True, "trigger_level": "T2",
         "versions": {"embed_model": "bge-base-zh-v1.5", "dim": 768, "probe_version": "1.0.0"},
         "dataset": {"sha256": "a" * 64, "n": 751},
-        "corpus": {"n_docs": 1618, "n_chunks": 7203},
+        "corpus": {"n_docs": 1618, "n_chunks": 7203, "versionHash": "ec7d57363c7795cb",
+                   "indexed_at": "2026-12-23T20:26:00", "overlay_docs": 5, "n_collections": 14},
         "kb": {"name": "fg_whitebox"},
     }), encoding="utf-8")
     (runs / "RUN-X.cases.jsonl").write_text('{"qid":"q1"}\n{"qid":"q2"}\n', encoding="utf-8")
@@ -122,7 +123,16 @@ def test_eval_handoff_exposes_required_fields_and_flag_missing_artifact(tmp_path
     assert len(required["per_case_results"]["sha256"]) == 64
     assert required["per_case_results"]["content_included"] is False
     assert required["version_fingerprints"]["probe_version"] == "1.0.0"
-    assert required["version_fingerprints"]["corpus"] == {"kb": "fg_whitebox", "n_docs": 1618, "n_chunks": 7203}
+    assert required["version_fingerprints"]["corpus"] == {
+        "kb": "fg_whitebox", "n_docs": 1618, "n_chunks": 7203,
+        "version_hash": "ec7d57363c7795cb", "indexed_at": "2026-12-23T20:26:00",
+        "overlay_docs": 5, "n_collections": 14,
+    }
+    assert handoff["versions"]["corpus_version_hash"] == "ec7d57363c7795cb"
+    assert handoff["versions"]["retrieval_service_effective_version"]["status"] == "unavailable"
+    assert handoff["versions"]["retrieval_service_effective_version"]["value"] is None
+    assert handoff["versions"]["executor_receipt"]["status"] == "not_applicable"
+    assert handoff["versions"]["same_window_baseline"]["available"] is False
     assert required["version_fingerprints"]["metric_versions"] == {"recall_in_domain": "m-v1"}
     assert required["version_fingerprints"]["system_version"]["bound"] is False
     assert handoff["baseline"]["measurement_only"] is True and handoff["baseline"]["gain_confirmation_eligible"] is False
@@ -133,4 +143,15 @@ def test_eval_handoff_exposes_required_fields_and_flag_missing_artifact(tmp_path
     (runs / "RUN-X.json").unlink()
     missing = build_eval_handoff(**kwargs)
     assert missing["required_fields_complete"] is False
-    assert {"formal", "trigger_level(T2)", "per_case_results", "version_fingerprints.versions"} <= set(missing["missing"])
+    assert {"formal", "trigger_level(T2)", "per_case_results", "version_fingerprints.versions", "corpus.versionHash"} <= set(missing["missing"])
+
+
+def test_eligibility_separates_readonly_measurement_change_and_gain() -> None:
+    eligible = build_separated_eligibility(True)
+    assert eligible["read_only_measurement"]["eligible"] is True and eligible["read_only_measurement"]["reasons"] == []
+    assert eligible["authorized_change"]["eligible"] is False
+    assert eligible["formal_gain"]["eligible"] is False
+    assert "无受控检索配置写/撤销协议" in eligible["authorized_change"]["reasons"][0]
+    assert "无两周期观察" in eligible["formal_gain"]["reasons"]
+    blocked = build_separated_eligibility(False)
+    assert blocked["read_only_measurement"]["eligible"] is False and blocked["read_only_measurement"]["reasons"]
