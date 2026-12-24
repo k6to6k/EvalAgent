@@ -549,9 +549,30 @@ def _sync_batch(
 
 
 def _sync_report(connection: sqlite3.Connection, report_code: str, created: str, payload: dict[str, Any], now: str) -> bool:
-    if connection.execute(
-        "SELECT 1 FROM report WHERE report_code = ?", (report_code,)
-    ).fetchone() is not None:
+    existing = connection.execute(
+        "SELECT id, run_id FROM report WHERE report_code = ?", (report_code,)
+    ).fetchone()
+    if existing is not None:
+        # Repair a legacy orphan: a report imported while its RUN projection
+        # was missing stays without run_id.  Later successful target sync may
+        # link it; never reassign a report already linked to another run.
+        if existing["run_id"] is None:
+            linked_run = None
+            source_batches = payload.get("source_batch_ids") or []
+            if isinstance(source_batches, list):
+                for batch in source_batches:
+                    row = connection.execute(
+                        "SELECT id FROM run WHERE run_code = ?", (str(batch),)
+                    ).fetchone()
+                    if row is not None:
+                        linked_run = int(row[0])
+                        break
+            if linked_run is not None:
+                connection.execute(
+                    "UPDATE report SET run_id = ? WHERE id = ? AND run_id IS NULL",
+                    (linked_run, int(existing["id"])),
+                )
+                return True
         return False
     report_type = str(payload.get("type") or "")
     if report_type not in {"R1", "R2", "R3", "R4", "R5", "R6"}:
@@ -716,7 +737,7 @@ def sync_latest_runs(
     summary: dict[str, Any] = {
         "runs": 0, "skipped": 0, "metrics": 0, "datasets": 0, "errors": 0,
         "reports": 0, "reports_skipped": 0, "report_errors": 0,
-        "conflicts": 0, "reports_out_of_scope": 0,
+        "conflicts": 0, "reports_out_of_scope": 0, "reports_deferred": 0,
         "errors_detail": [], "report_errors_detail": [], "conflicts_detail": [],
     }
     target_batch = ""
@@ -884,7 +905,14 @@ def sync_latest_runs(
                 "batch_id": target_batch, "issues": verification["issues"],
             })
 
-    for row in report_rows:
+    reports_ready = (not targeted) or (
+        summary["target_synced"] and summary["errors"] == 0
+    )
+    if targeted and not reports_ready:
+        # Never create an orphan report whose target RUN failed to project;
+        # the retry after repair will insert the report and link run_id.
+        summary["reports_deferred"] = len(report_rows)
+    for row in (report_rows if reports_ready else []):
         try:
             payload = json.loads(row["payload"])
             if not isinstance(payload, dict):

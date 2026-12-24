@@ -740,10 +740,13 @@ class FreshMeasurementService:
                 },
             }
         report_errors = int(summary.get("report_errors", 0))
+        reports_deferred = int(summary.get("reports_deferred", 0))
         report_state = (
             "failed" if report_errors else (
-                "complete" if (summary.get("reports", 0) or summary.get("reports_skipped", 0))
-                else "none"
+                "pending" if reports_deferred and not summary.get("target_synced") else (
+                    "complete" if (summary.get("reports", 0) or summary.get("reports_skipped", 0))
+                    else "none"
+                )
             )
         )
         result = {
@@ -764,6 +767,7 @@ class FreshMeasurementService:
                 "skipped": int(summary.get("reports_skipped", 0)),
                 "pending": report_errors,
                 "out_of_scope": int(summary.get("reports_out_of_scope", 0)),
+                "deferred": reports_deferred,
                 "errors": report_errors,
             },
             "summary": summary,
@@ -1111,16 +1115,48 @@ class FreshMeasurementService:
             result["idempotent_replay"] = True
             result["allowed_actions"] = ["re_read"] if meta.can_write else []
             return result
+        submit_info: dict[str, Any] = {}
+
+        def _take_submit_info() -> dict[str, Any]:
+            if hasattr(self.provider, "take_submit_info"):
+                return self.provider.take_submit_info()
+            return {}
+
         try:
-            task_id = self.provider.submit(request)
+            # Concurrent first starts with the same request key may both have
+            # generated a fresh VerificationRequest before either claimed the
+            # ledger row.  The loser sees RETEST_REQUEST_CONFLICT on its
+            # timestamp-bearing fingerprint; re-read the winner's immutable
+            # request and join it instead of failing or dispatching again.
+            def _submit_joining(req: VerificationRequest) -> tuple[str, VerificationRequest]:
+                try:
+                    return self.provider.submit(req), req
+                except ProposalLifecycleError as conflict:
+                    if conflict.error_code == "RETEST_REQUEST_CONFLICT":
+                        existing = self._ledger_row(request_id)
+                        if existing is not None:
+                            winner = self._request_from_row(existing)
+                            return self.provider.submit(winner), winner
+                    raise
+
+            task_id, request = _submit_joining(request)
+            submit_info = _take_submit_info()
         except TimeoutError as exc:
+            submit_info = _take_submit_info()
             row = self._ledger_row(request_id)
             if row is not None:
                 result = self._result(row, request, note=note)
                 after = self._invocation_count(Path(row["out_dir"]))
-                dispatched = after > invocations_before
+                dispatched = (
+                    bool(submit_info.get("dispatched"))
+                    if submit_info else after > invocations_before
+                )
                 result["replay"] = self._replay_info(
-                    action="timeout", dispatched=dispatched, runner_invoked=dispatched,
+                    action="timeout", dispatched=dispatched,
+                    runner_invoked=(
+                        bool(submit_info.get("runner_invoked"))
+                        if submit_info else dispatched
+                    ),
                     pre_row=pre_row, post_row=row,
                     invocations_before=invocations_before, invocations_after=after,
                     idempotent=False,
@@ -1135,7 +1171,14 @@ class FreshMeasurementService:
         if row is None:
             raise ApiError(3003, "测量账本记录缺失", data={"request_id": request_id, "task_id": task_id})
         after = self._invocation_count(Path(row["out_dir"]))
-        dispatched = after > invocations_before
+        dispatched = (
+            bool(submit_info.get("dispatched"))
+            if submit_info else after > invocations_before
+        )
+        runner_invoked = (
+            bool(submit_info.get("runner_invoked"))
+            if submit_info else dispatched
+        )
         attempts_before = int(pre_row["attempts"] or 0) if pre_row is not None else 0
         attempts_after = int(row["attempts"] or 0)
         if row["status"] == "completed":
@@ -1158,7 +1201,7 @@ class FreshMeasurementService:
             not dispatched and pre_row is not None and pre_row["status"] == "completed"
         )
         replay = self._replay_info(
-            action=action, dispatched=dispatched, runner_invoked=dispatched,
+            action=action, dispatched=dispatched, runner_invoked=runner_invoked,
             pre_row=pre_row, post_row=row,
             invocations_before=invocations_before, invocations_after=after,
             idempotent=idempotent,

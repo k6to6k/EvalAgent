@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import sqlite3
+import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -44,6 +45,8 @@ marker = out.parent / "fail_once.txt"
 if marker.exists() and marker.read_text(encoding="utf-8").strip() == "fail":
     marker.write_text("ok", encoding="utf-8")
     raise SystemExit(1)
+if (out.parent / "slow.txt").exists():
+    time.sleep(2.5)
 now = datetime.now(timezone.utc).isoformat()
 bid = uuid.uuid4().hex
 run_id = "RUN-20261224-0001"
@@ -144,6 +147,8 @@ def test_n1_sync_failure_is_not_reported_as_complete_and_lookup_repairs(tmp_path
         assert result["management_sync"]["errors"] == 1
         assert result["management_run"] is None
         assert conn.execute("SELECT COUNT(*) FROM run").fetchone()[0] == 0
+        # Reports must not become orphans while the target RUN is absent.
+        assert conn.execute("SELECT COUNT(*) FROM report").fetchone()[0] == 0
         assert _invocations(provider) == 1
         calls = _invocations(provider)
 
@@ -161,6 +166,8 @@ def test_n1_sync_failure_is_not_reported_as_complete_and_lookup_repairs(tmp_path
         assert _invocations(provider) == calls == 1
         assert conn.execute("SELECT COUNT(*) FROM run").fetchone()[0] == 1
         assert conn.execute("SELECT COUNT(*) FROM management_run_origin").fetchone()[0] == 1
+        report = conn.execute("SELECT run_id FROM report").fetchone()
+        assert report is not None and report["run_id"] == conn.execute("SELECT id FROM run").fetchone()[0]
         assert verify_management_projection(
             conn, repaired["batch_id"],
             {"request_id": "measurement:n1-test-key-1", "task_id": repaired["task_id"],
@@ -200,6 +207,9 @@ def test_n1_report_failure_is_partial_and_lookup_completes_report_projection(tmp
         assert repaired["management_sync"]["state"] == "complete"
         assert repaired["management_sync"]["reports"]["state"] == "complete"
         assert conn.execute("SELECT COUNT(*) FROM report").fetchone()[0] == 1
+        assert conn.execute("SELECT run_id FROM report").fetchone()[0] == conn.execute(
+            "SELECT id FROM run WHERE run_code=?", (repaired["batch_id"],)
+        ).fetchone()[0]
         assert conn.execute("SELECT COUNT(*) FROM run").fetchone()[0] == 1
         assert _invocations(provider) == 1
     finally:
@@ -310,6 +320,65 @@ def test_n1_failure_then_retry_is_not_labeled_idempotent_replay(tmp_path: Path) 
         assert second["management_sync"]["ok"] is True
     finally:
         management.close()
+
+
+def test_concurrent_start_joins_running_and_never_runs_twice(tmp_path: Path) -> None:
+    runner = _write_runner(tmp_path)
+    provider_a = _provider(
+        tmp_path, formal=True, runner_script=runner, require_system_version=False,
+        task_id_prefix="MEASURE",
+    )
+    provider_b = _provider(
+        tmp_path / "p2", formal=True, runner_script=runner, require_system_version=False,
+        task_id_prefix="MEASURE", retests_dir=tmp_path / "retests",
+    )
+    out_dir = provider_a._out_dir("measurement:n1-concurrent")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "slow.txt").write_text("slow", encoding="utf-8")
+    barrier = threading.Barrier(2)
+    results: list[dict] = []
+    errors: list[BaseException] = []
+    lock = threading.Lock()
+
+    def worker(provider: ReportStoreRetestProvider, index: int) -> None:
+        mgmt = ManagementService(str(tmp_path / f"mgmt-concurrent-{index}.sqlite"))
+        service = FreshMeasurementService(provider, mgmt)
+        try:
+            barrier.wait(timeout=10)
+            result = service.start({}, _meta("n1-concurrent"))
+            with lock:
+                results.append(result)
+        except BaseException as exc:  # noqa: BLE001
+            with lock:
+                errors.append(exc)
+        finally:
+            mgmt.close()
+
+    threads = [
+        threading.Thread(target=worker, args=(provider_a, 0)),
+        threading.Thread(target=worker, args=(provider_b, 1)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=30)
+    assert not errors, errors
+    assert len(results) == 2
+    assert {r["task_id"] for r in results} == {
+        "MEASURE-" + hashlib.sha256(b"measurement:n1-concurrent").hexdigest()[:20]
+    }
+    assert {r["batch_id"] for r in results} == {results[0]["batch_id"]}
+    assert _invocations(provider_a, "n1-concurrent") == 1
+    actions = [r["replay"]["action"] for r in results]
+    assert actions.count("dispatched") == 1
+    # A concurrent joiner may observe the owner's completed artifact before
+    # the owner updates the ledger, in which case it legitimately reports
+    # recovered_from_artifact rather than joined_*; it still never ran Runner.
+    assert any(a in {"joined_running", "joined_completed", "recovered_from_artifact"} for a in actions), actions
+    assert all(a in {"dispatched", "joined_running", "joined_completed", "recovered_from_artifact", "replayed_completed"} for a in actions)
+    assert sum(1 for r in results if r["replay"]["runner_invoked"]) == 1
+    assert all(r["ledger"]["attempts"] == 1 for r in results)
+    assert all(r["management_sync"]["ok"] is True for r in results)
 
 
 def _expire_ledger(service: FreshMeasurementService, key: str, *, days: int = 40) -> None:

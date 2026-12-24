@@ -411,6 +411,7 @@ class ReportStoreRetestProvider:
         self.wait_seconds = float(wait_seconds)
         if self.wait_seconds < 0:
             raise ValueError("真实复测并发等待时长不能为负数")
+        self._submit_local = threading.local()
         self.poll_interval_s = float(poll_interval_s)
         if self.poll_interval_s <= 0:
             raise ValueError("真实复测并发轮询间隔须为正数")
@@ -1505,6 +1506,10 @@ class ReportStoreRetestProvider:
         return batch
 
     def submit(self, request: VerificationRequest) -> str:
+        self._submit_local.info = {
+            "dispatched": False, "runner_invoked": False,
+            "joined": False, "action": "not_started",
+        }
         self._check_request(request)
         if (
             request.task_id is not None
@@ -1513,14 +1518,32 @@ class ReportStoreRetestProvider:
             raise self._invalid("复测任务标识与提供器账本不一致")
         lease = self._claim(request)
         if lease.row["status"] == "completed":
+            self._submit_local.info.update(action="already_completed")
             return str(lease.row["task_id"])
         if lease.exhausted:
+            self._submit_local.info.update(action="exhausted")
             raise self._exhausted_error(lease.row)
         if lease.owner is not None:
+            self._submit_local.info.update(action="dispatched")
             return self._execute_claimed(request, lease)
         # Another live executor owns this request.  The task id is stable and
         # already accepted by the ledger; waiters never start a second runner.
+        self._submit_local.info.update(action="joined_live", joined=True)
         return str(lease.row["task_id"])
+
+    def take_submit_info(self) -> dict[str, Any]:
+        """Thread-local attribution for the last ``submit`` call.
+
+        ``submit`` historically returned only the stable task id, so callers
+        could not tell a real owner dispatch from a waiter joining an existing
+        live/completed row.  This side channel lets the service classify
+        ``dispatched``/``joined`` by fact instead of by invocation-count deltas
+        (which are shared across concurrent callers).  It never carries
+        credentials or request data.
+        """
+        info = getattr(self._submit_local, "info", None)
+        self._submit_local.info = None
+        return dict(info or {})
 
     def lookup(self, request: VerificationRequest) -> VerificationMetricBatch | None:
         self._check_request(request)
@@ -1626,6 +1649,11 @@ class ReportStoreRetestProvider:
             stop, heartbeat = self._start_heartbeat(lease)
             try:
                 try:
+                    info = getattr(self._submit_local, "info", None)
+                    if isinstance(info, dict):
+                        info.update(
+                            dispatched=True, runner_invoked=True, action="dispatched",
+                        )
                     self._run_metrics_runner(out_dir)
                 except TimeoutError:
                     # The runner timed out and may have died before committing
