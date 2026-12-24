@@ -180,6 +180,10 @@ def test_f3_0012_scope_does_not_claim_fastgpt_remote_effect() -> None:
     assert "被测系统（FastGPT 知识库）的检索能力" not in text
     assert "执行回执已确认生效（APPLIED）" not in text
     assert "APPLIED: '已生效'" not in text
+    # APPLIED / resume toasts must not claim the target took effect remotely.
+    assert "已确认真实实施生效" not in text
+    assert "执行回执已确认生效。" not in text
+    assert "变更进入生效队列" not in text
     # 新口径必须存在：按 target_type 区分本地配置对象，APPLIED 显示为“已实施”。
     assert "本地配置变更（" in text
     assert "APPLIED: '已实施'" in text

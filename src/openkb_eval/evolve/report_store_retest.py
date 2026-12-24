@@ -1972,6 +1972,32 @@ def validate_scoped_retest_config(cfg: Mapping[str, Any]) -> None:
             "config/retest.linked_test.json（approved=true 仅限联调，不伪造批准人），"
             "正式环境启用范围及相关授权须另行确认"
         )
+    if auth.get("linked_test_only") is True:
+        mode = str(cfg.get("scoped_retest_mode") or "").strip()
+        if mode != "scoped_linked_test":
+            raise ValueError(
+                "受控联调配置（linked_test_only=true）必须显式声明 "
+                "scoped_retest_mode=scoped_linked_test，不能混作正式限定范围配置"
+            )
+
+
+def validate_linked_test_profile(cfg: Mapping[str, Any], *, profile: str) -> None:
+    """Keep the linked-test-only approval out of the formal production profile.
+
+    A's 2026-12-24 reply authorizes development/merge/controlled linked-test
+    only.  A linked-test config (``linked_test_only: true``) may run under the
+    isolated/controlled profile, but not under ``--profile formal``; enabling
+    formal production requires a separately authorized config without that
+    linked-test marker.  This is a code boundary in addition to the operator
+    instruction, not a claim that a CLI flag itself grants approval.
+    """
+    auth = cfg.get("scoped_retest_authorization")
+    if isinstance(auth, Mapping) and auth.get("linked_test_only") is True:
+        if str(profile or "").strip().lower() == "formal":
+            raise ValueError(
+                "linked_test_only 配置仅限受控联调（--profile isolated）；"
+                "--profile formal 的正式环境启用需使用另行独立授权的正式配置"
+            )
 
 
 def build_report_store_retest_coordinator(

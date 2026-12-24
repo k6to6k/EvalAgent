@@ -23,6 +23,7 @@ from openkb_eval.evolve.proposal_lifecycle import ProposalLifecycleError
 from openkb_eval.evolve.report_store_retest import (
     ReportStoreRetestProvider, build_report_store_retest_coordinator,
     resolve_retest_config_paths, validate_scoped_retest_config,
+    validate_linked_test_profile,
 )
 from openkb_eval.evolve.verification_metric import (
     RetestBinding, VerificationCycle, VerificationRequest,
@@ -557,6 +558,23 @@ def test_retest_config_default_and_linked_test_files_are_consistent() -> None:
     assert linked["adapter_id"] == "fg_whitebox"
     assert linked["dataset_id"] == "QA-D1"
     assert linked["metric_ids"] == ["recall_in_domain"]
+
+
+def test_linked_test_config_is_isolated_to_controlled_profile() -> None:
+    """linked_test_only approval must not open the formal production profile."""
+    linked = json.loads((ROOT / "config" / "retest.linked_test.json").read_text(encoding="utf-8-sig"))
+    validate_scoped_retest_config(linked)
+    validate_linked_test_profile(linked, profile="isolated")
+    with pytest.raises(ValueError, match="仅限受控联调"):
+        validate_linked_test_profile(linked, profile="formal")
+
+
+def test_linked_test_marker_requires_scoped_linked_mode() -> None:
+    linked = json.loads((ROOT / "config" / "retest.linked_test.json").read_text(encoding="utf-8-sig"))
+    wrong = dict(linked)
+    wrong["scoped_retest_mode"] = "whole_batch"
+    with pytest.raises(ValueError, match="scoped_linked_test"):
+        validate_scoped_retest_config(wrong)
 
 
 @pytest.mark.parametrize("case", [

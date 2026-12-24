@@ -219,26 +219,28 @@ function formalFixtures() {
     source_run_id: 'RUN-20261221-02', batch: { batch_id: 'BATCH-20261221-02' }, task_id: 'TASK-20261221-02',
   };
   put({
-    chg_id: 'CHG-20261221-002', risk_level: 'medium', target_type: 'retrieval_config',
-    target_name: 'wiki_zh/retrieval', title: '开启查询分解并降低误召回', summary: '真实撤销后复测归档',
+    // Shape mirrors the real historical 0012 payload (target_type=config,
+    // target_name=fastgpt.retrieval, execution_capability.proposal_type=retrieval_config).
+    chg_id: 'CHG-20261221-002', risk_level: 'high', target_type: 'config',
+    target_name: 'fastgpt.retrieval', title: '开启查询分解并降低误召回', summary: '本地检索配置实施与撤销历史',
     suggested_by: 'agent', created_at: '2026-12-21T08:00:00+08:00',
-    status: 'ROLLED_BACK', required_approvals: 2, current_approvals: 2, rollback_status: 'ROLLED_BACK',
+    status: 'APPLIED', required_approvals: 2, current_approvals: 2, rollback_status: 'ROLLED_BACK',
     allowed_actions: [], approvals: [
       { user: 'reviewer_a', role: 'quality', status: 'approved', note: '同意', decided_at: '2026-12-21T08:08:00+08:00' },
       { user: 'reviewer_b', role: 'operations', status: 'approved', note: '同意', decided_at: '2026-12-21T08:09:00+08:00' },
     ],
-    change: { target: 'wiki_zh/retrieval', before: { rerank_enabled: false }, after: { rerank_enabled: true } },
+    change: { target: 'fastgpt.retrieval', before: { rerank_enabled: false }, after: { rerank_enabled: true } },
     rationale: '降低误召回', expected_benefit: { value: '+1pp' }, rollback_plan: '恢复关闭状态',
     evidence_links: ['EV-002'], cycle_id: 'RUN-20261221-02',
     execution_capability: {
-      supported: true, change_component: 'retrieval_config', target_component: 'wiki_zh/retrieval',
-      registered_components: ['judge', 'retrieval'], checked_scope: '真实目标与参数预检',
-      proposal_type: 'retrieval_config',
+      supported: false, change_component: 'retrieval', target_component: 'fastgpt.retrieval',
+      registered_components: ['judge'], checked_scope: '真实目标与参数预检',
+      proposal_type: 'retrieval_config', codes: ['EXECUTOR_NOT_REGISTERED', 'FASTGPT_REMOTE_PROTOCOL_UNAVAILABLE'],
     },
     implementation_result: {
       status: 'APPLIED',
       receipts: [{ event_type: 'IMPLEMENTATION', outcome: 'APPLIED', receipt_ref: 'RCPT-IMPL-1', occurred_at: '2026-12-21T08:15:00+08:00' }],
-      warning: 'approved 仅表示签署完成，不等于 APPLIED；仅真实执行回执可以确认生效',
+      warning: 'approved 仅表示签署完成，不等于 APPLIED；APPLIED 仅表示存在执行回执，生效范围以实际执行对象为准，不代表远端生效',
     },
     rollback_result: {
       status: 'ROLLED_BACK',
@@ -369,7 +371,7 @@ function formalHandler() {
         implementation_result: {
           status: 'APPLIED',
           receipts: [{ event_type: 'IMPLEMENTATION', outcome: 'APPLIED', receipt_ref: 'RCPT-RESUME-1', occurred_at: '2026-12-21T10:00:00+08:00' }],
-          warning: 'approved 仅表示签署完成，不等于 APPLIED；仅真实执行回执可以确认生效',
+          warning: 'approved 仅表示签署完成，不等于 APPLIED；APPLIED 仅表示存在执行回执，生效范围以实际执行对象为准，不代表远端生效',
         },
         timeline: current.timeline.concat([{
           event_ref: 'EVT-RESUME-1', event_type: 'IMPLEMENTATION', phase: 'APPLY', actor: 'executor',
@@ -491,6 +493,11 @@ async function scenarioFormal() {
   check('formal: rollback_recovery_archive rendered', queue.includes('恢复归档 · rollback_recovery_archive') && queue.includes('ARCH-20261221-01') && queue.includes('TASK-20261221-02') && queue.includes('BATCH-20261221-02'));
   check('formal: timeline rendered', queue.includes('生命周期时间线 · timeline') && queue.includes('EVT-RB-1') && queue.includes('EVT-SUBMIT-1'));
   check('formal: approved-not-applied warning rendered', queue.includes('已批准 ≠ 已生效') && queue.includes('AWAITING_AUTHORIZED_RESUME'));
+  check('formal: local config change labelled as local JSON, not FastGPT retrieval',
+    queue.includes('本地配置变更（fastgpt.retrieval）') && !queue.includes('被测系统（FastGPT 知识库）的检索能力'));
+  check('formal: local APPLIED banner says implemented with receipt and no remote-effect evidence',
+    queue.includes('已实施（APPLIED，存在执行回执）') && queue.includes('无远端（FastGPT）生效证据')
+    && !queue.includes('执行回执已确认生效（APPLIED）'));
   check('formal: resume button rendered for approved proposal', queue.includes('续办实施') && queue.includes('data-resume'));
   check('formal: viewer/allowed actions rendered', queue.includes('probe_operator') && queue.includes('后端允许动作'));
   check('formal: raw payload details available', queue.includes('查看提案原始载荷') && queue.includes('prompt_version'));

@@ -65,7 +65,10 @@ from openkb_eval.evolve.formal_assembly import (  # noqa: E402
 )
 from openkb_eval.evolve.runtime_gate import RuntimeGateTimeout, mutation_gate  # noqa: E402
 from openkb_eval.evolve.proposal_capability import assess_proposal_capability  # noqa: E402
-from openkb_eval.evolve.report_store_retest import build_fresh_measurement_provider  # noqa: E402
+from openkb_eval.evolve.report_store_retest import (  # noqa: E402
+    build_fresh_measurement_provider,
+    validate_linked_test_profile,
+)
 from openkb_eval.evolve.fresh_measurement import FreshMeasurementService  # noqa: E402
 from openkb_eval.evolve.retest_runner_compat import probe_runner_capabilities  # noqa: E402
 
@@ -1311,7 +1314,7 @@ class FormalManagementService(ManagementService):
                     "FAILED_OR_UNCONFIRMED" if data.get("status") == "approved" and approvals else "NOT_IMPLEMENTED"
                 ),
                 "receipts": [item for item in timeline if item["event_type"] == "IMPLEMENTATION" and item.get("receipt_ref")],
-                "warning": "approved 仅表示签署完成，不等于 APPLIED；仅真实执行回执可以确认生效",
+                "warning": "approved 仅表示签署完成，不等于 APPLIED；APPLIED 仅表示存在执行回执，生效范围以实际执行对象为准，不代表远端生效",
             }
             data["rollback_result"] = {
                 "status": data.get("rollback_status"),
@@ -1455,6 +1458,16 @@ def main() -> None:
             raise SystemExit(f"retest config not found: {retest_path}")
         if not retest_path.is_file():
             retest_path = None
+    if retest_path is not None:
+        try:
+            _retest_cfg = json.loads(retest_path.read_text(encoding="utf-8-sig"))
+        except Exception as exc:  # noqa: BLE001
+            raise SystemExit(f"retest config unreadable: {retest_path}: {exc}") from exc
+        if isinstance(_retest_cfg, dict):
+            try:
+                validate_linked_test_profile(_retest_cfg, profile=args.profile)
+            except ValueError as exc:
+                raise SystemExit(f"RETEST_CONFIG_NOT_ALLOWED: {exc}") from exc
 
     # ---- N1 formal fresh measurement wiring (real repository Runner) --------
     measurement_provider = None

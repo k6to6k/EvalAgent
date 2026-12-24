@@ -417,16 +417,26 @@ def _sanitize_machine_paths(value: Any) -> Any:
     not disclose a developer's local directory layout.  Hashes/versions are
     untouched.
     """
-    replacements = (
-        ("D:\\学习\\KEYAN\\openkb-eval_src\\_b_n1n4_runtime_20261223_2000", "<runtime>"),
-        ("D:\\学习\\KEYAN\\openkb-eval_src\\_b_align_runtime_20261223_1340", "<runtime>"),
-        ("D:\\学习\\KEYAN\\openkb-eval_src\\openkb-eval-main\\openkb-eval-main", "<tool>"),
-        ("D:\\学习\\KEYAN\\EvalAgent_B_ALIGN_20261223_1340", "<candidate>"),
-        ("D:\\学习\\KEYAN\\openkb-eval_src", "<workspace>"),
-        ("D:\\学习\\KEYAN", "<workspace>"),
-        ("D:/学习/KEYAN/openkb-eval_src", "<workspace>"),
-        ("D:/学习/KEYAN", "<workspace>"),
-    )
+    # Derive the roots instead of publishing one machine's absolute layout.
+    # Candidate repo lives at <workspace-parent>/<candidate>; the materials
+    # root R is a sibling of the candidate repo.
+    candidate_root = Path(__file__).resolve().parents[1]
+    keyan_root = candidate_root.parent
+    workspace_root = keyan_root / "openkb-eval_src"
+    tool_root = workspace_root / "openkb-eval-main" / "openkb-eval-main"
+    pairs: list[tuple[str, str]] = [(str(tool_root), "<tool>")]
+    for runtime in sorted(workspace_root.glob("_b_*")):
+        if runtime.is_dir():
+            pairs.append((str(runtime), "<runtime>"))
+    pairs.extend([
+        (str(candidate_root), "<candidate>"),
+        (str(workspace_root), "<workspace>"),
+        (str(keyan_root), "<workspace>"),
+        (candidate_root.as_posix(), "<candidate>"),
+        (workspace_root.as_posix(), "<workspace>"),
+        (keyan_root.as_posix(), "<workspace>"),
+    ])
+    replacements = tuple(pairs)
     if isinstance(value, str):
         out = value
         for old, new in replacements:

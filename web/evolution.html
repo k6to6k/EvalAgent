@@ -1415,12 +1415,16 @@ function formalNotice(d) {
   }
   if (['APPLIED', 'VERIFYING', 'CONFIRMED', 'EXPIRED'].includes(status)) {
     const rec = d.implementation_result && d.implementation_result.receipts;
+    const hasReceipts = !!(rec && rec.length);
     // 生效范围按真实执行对象区分：本地 config 写入不等于远端（FastGPT）生效。
     const isLocalConfig = cap.proposal_type === 'retrieval_config' || cap.change_component === 'retrieval';
     const scopeNote = isLocalConfig
       ? '生效对象为本地检索配置文件 results/wiki_retrieval_config.json，无远端（FastGPT）生效证据。'
       : 'APPLIED 仅表示存在真实实施回执，生效范围以实际执行对象为准。';
-    return `<div class="banner"><b>已实施（APPLIED，存在执行回执）。</b>${scopeNote}${rec && rec.length ? ' 回执：' + esc(rec.map(x => x.receipt_ref || x.outcome).join(', ')) : ''} ${(d.verification_progress && d.verification_progress.archive) ? '后续恢复复测已归档。' : ''}</div>`;
+    const heading = hasReceipts
+      ? '已实施（APPLIED，存在执行回执）。'
+      : '状态为已实施（APPLIED），但未返回执行回执；不得据此认定生效。';
+    return `<div class="banner"><b>${heading}</b>${scopeNote}${hasReceipts ? ' 回执：' + esc(rec.map(x => x.receipt_ref || x.outcome).join(', ')) : ''} ${(d.verification_progress && d.verification_progress.archive) ? '后续恢复复测已归档。' : ''}</div>`;
   }
   if (status === 'partially_approved') return '<div class="banner warn">已有一名审批人签署。首签不得写目标；同人重复签不计为第二签。</div>';
   return '';
@@ -1722,7 +1726,7 @@ function renderChgCard(c) {
 async function doApprove(chgId) {
   try {
     await api(`/change-requests/${encodeURIComponent(chgId)}/approve`, { method: 'POST', body: JSON.stringify({ note: '批准' }) });
-    toast('已批准 · 变更进入生效队列');
+    toast('已批准 · 等待受控实施与执行回执');
     await loadAll();
   } catch (e) {
     toast('批准失败：' + e.message, true);
@@ -1788,7 +1792,7 @@ async function submitAction(id, action, noteText) {
   try {
     const result = await request(path, { method: 'POST', body: JSON.stringify(body) });
     if (action === 'approve') {
-      if (result.status === 'APPLIED') toast('签署成功，后端已确认真实实施生效并重新读取事实。');
+      if (result.status === 'APPLIED') toast('签署成功，后端已回读为 APPLIED（存在执行回执）；生效范围以实际执行对象为准，不代表远端生效。');
       else if (result.status === 'approved') toast('请求已处理；当前仍为已批准但未确认生效（重复请求未计为新增签署）。');
       else if (result.status === 'partially_approved') toast('本次签署已记录（如为新签）；尚需其他角色签署，目标尚未写入。');
       else toast('已回读后端实际状态：' + (result.status || '未知') + '；未据此宣称已生效。');
@@ -1798,7 +1802,7 @@ async function submitAction(id, action, noteText) {
     } else if (action === 'retest') {
       toast('复测回读状态：' + (result.status || result.retest_state || '未知'));
     } else if (action === 'resume') {
-      toast(result.status === 'APPLIED' ? '续办成功，执行回执已确认生效。' : '续办请求已处理；回读状态为 ' + (result.status || '未知') + '，未据此宣称已生效。');
+      toast(result.status === 'APPLIED' ? '续办成功，回读为 APPLIED（存在执行回执）；生效范围以实际执行对象为准，不代表远端生效。' : '续办请求已处理；回读状态为 ' + (result.status || '未知') + '，未据此宣称已生效。');
     } else {
       toast('请求已处理；以后端重新读取的状态为准。');
     }
