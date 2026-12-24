@@ -305,8 +305,10 @@ def _http_json(
     timeout: float = 3.0,
 ) -> tuple[int, Any, str | None]:
     request = urllib.request.Request(url, headers={"Accept": "application/json", **(headers or {})})
+    # 能力探测必须直连评测侧地址（Tailscale 内网），禁用系统代理，否则代理会拦截超时。
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             status = getattr(response, "status", None) or response.getcode()
             raw = response.read(2_000_000)
         try:

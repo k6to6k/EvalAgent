@@ -21,10 +21,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-#: Current formal FastGPT snapshot (2026-12-21).  These constants are the
-#: accepted boundary for the current delivery; the frozen copy is also stored
-#: in ``data/fastgpt_e2e/input_freeze.json`` for evidence.
-FASTGPT_CORPUS_FINGERPRINT = "c6390efdbf7851de"
+#: Current formal FastGPT snapshot (2026-12-23, per evaluator reply
+#: ``01_评测侧对接_回复_20261223.md`` L27/L49/L55).  The frozen 12-21 copy
+#: ``c6390efdbf7851de`` remains in ``data/fastgpt_e2e/input_freeze.json`` and
+#: in ``PERIOD_SNAPSHOTS`` for historical/trend replay only.
+FASTGPT_CORPUS_FINGERPRINT = "ec7d57363c7795cb"
 FASTGPT_QA_VERSION = "ed723a175597a21a"
 FASTGPT_DATASETS = ("QA-D1", "QA-D2", "QA-D3")
 FORMAL_SNAPSHOT_REQUIREMENTS: dict[str, dict[str, Any]] = {
@@ -32,7 +33,7 @@ FORMAL_SNAPSHOT_REQUIREMENTS: dict[str, dict[str, Any]] = {
         "corpus": FASTGPT_CORPUS_FINGERPRINT,
         "dataset_version": FASTGPT_QA_VERSION,
         "datasets": FASTGPT_DATASETS,
-        "min_docs": 1613,
+        "min_docs": 1618,
     },
 }
 

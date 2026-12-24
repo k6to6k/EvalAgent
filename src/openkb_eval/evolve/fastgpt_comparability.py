@@ -50,10 +50,10 @@ METRIC_DATASETS = {
 #: rise or fall.  Production re-computes every number from the current QA row
 #: and the actual retrieval/scoring evidence below.
 EXPECTED_SNAPSHOT = {
-    "corpus": "c6390efdbf7851de",
-    "n_docs": 1613,
-    "n_chunks": 7198,
-    "unique_doc_keys": 1597,
+    "corpus": "ec7d57363c7795cb",
+    "n_docs": 1618,
+    "n_chunks": 7203,
+    "unique_doc_keys": 1597,  # TODO: evaluator reply omits ec7d unique_doc_keys; refresh from audit document_meta_total
 }
 #: Controlled-growth periods (historical replay only; not current formal).
 PERIOD_SNAPSHOTS = {
@@ -451,7 +451,10 @@ def assess_fastgpt_run(
         corpus_version = str(corpus_snapshot.get("corpus") or "")
         period = PERIOD_SNAPSHOTS.get(corpus_version)
         if corpus_snapshot:
-            if period is None:
+            if corpus_version == EXPECTED_SNAPSHOT["corpus"]:
+                # 当前正式快照（如 12-23 基线 ec7d）不在四期历史快照里也合法。
+                report.snapshot["is_current_formal_snapshot"] = True
+            elif period is None:
                 report.reasons.append(
                     f"语料快照指纹 {corpus_version or '空'} 不在四期已知快照中"
                 )
@@ -461,11 +464,8 @@ def assess_fastgpt_run(
                         report.reasons.append(
                             f"语料快照 {corpus_version} 的 {key}={corpus_snapshot.get(key)} != {period[key]}"
                         )
-                if corpus_version != EXPECTED_SNAPSHOT["corpus"]:
-                    report.snapshot["is_current_formal_snapshot"] = False
-                    report.snapshot["period_stage"] = period.get("stage")
-                else:
-                    report.snapshot["is_current_formal_snapshot"] = True
+                report.snapshot["is_current_formal_snapshot"] = False
+                report.snapshot["period_stage"] = period.get("stage")
         report.snapshot["gold_docs_in_corpus"] = len(
             {x for row in d123 for x in row.get("gold_doc_ids", [])} & corpus_docs
         )
