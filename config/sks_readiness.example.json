@@ -1,0 +1,33 @@
+{
+  "schema_version": "sks-readiness/v1",
+  "notice": "通用只读前置检查；不是 SKS 官方协议，不代表甲方资格、正式接入、变更能力或收益成立。带 <甲方待提供...> 的字段与 official_contract_supplied=false 是有意保留的占位符：未补齐前运行只返回 NOT_CONFIGURED，不发起任何网络请求。本文件不含令牌值；只读凭据只能来自环境变量。",
+  "target": {
+    "id": "sks",
+    "display_name": "<甲方待提供：SKS 服务/环境名称>"
+  },
+  "service": {
+    "base_url": "<甲方待提供：SKS 只读端点根地址，例如 https://host>",
+    "auth": {
+      "mode": "bearer_env",
+      "token_env": "OPENKB_EVAL_SKS_READ_TOKEN"
+    }
+  },
+  "contract": {
+    "mode": "generic_probe_v1",
+    "official_contract_supplied": false,
+    "official_contract_ref": "<甲方待提供：SKS 正式接入契约编号/版本/可访问位置>",
+    "authorization_ref": "<甲方待提供：只读访问授权/窗口/工单号>"
+  },
+  "probe": {
+    "capability_path": "/probe/v1/capability",
+    "timeout_ms": 3000,
+    "expected_probe_version": "1.0.0"
+  },
+  "expect": {
+    "required_probes": [
+      "retrieve"
+    ],
+    "required_modes": [],
+    "required_scopes": []
+  }
+}
