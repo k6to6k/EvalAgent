@@ -169,6 +169,24 @@ def test_node_vm_harness_covers_local_and_formal_js_paths() -> None:
     assert "formal: logout returns to login view" in names
 
 
+def test_f3_0012_scope_does_not_claim_fastgpt_remote_effect() -> None:
+    """F3: 0012 仅操作本地 results/wiki_retrieval_config.json。
+
+    前端不得按 target_name 的 retrieval 字样推断“FastGPT 知识库检索能力”，
+    也不得把 APPLIED 直接显示为“已生效/已确认生效（远端有效）”。
+    """
+    text = _page_text()
+    # 旧误导口径必须移除。
+    assert "被测系统（FastGPT 知识库）的检索能力" not in text
+    assert "执行回执已确认生效（APPLIED）" not in text
+    assert "APPLIED: '已生效'" not in text
+    # 新口径必须存在：按 target_type 区分本地配置对象，APPLIED 显示为“已实施”。
+    assert "本地配置变更（" in text
+    assert "APPLIED: '已实施'" in text
+    assert "无远端（FastGPT）生效证据" in text
+    assert "写入本地 JSON 状态文件，不代表远端生效" in text
+
+
 # --------------------------------------------------------------------------- #
 # Local serve_agent mode: real build_service on a fresh temp DB
 # --------------------------------------------------------------------------- #

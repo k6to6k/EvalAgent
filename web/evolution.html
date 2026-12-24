@@ -1120,7 +1120,7 @@ const RISK_LABEL = { high: '高风险 · 强制人批', medium: '中风险 · �
 const RISK_CSS = { high: 'risk-high', medium: 'risk-mid', low: 'risk-low' };
 const STATUS_LABEL = {
   pending: '待审批', partially_approved: '待会签', approved: '已批准',
-  APPLIED: '已生效', VERIFYING: '复测中', CONFIRMED: '已确认', EXPIRED: '已失效',
+  APPLIED: '已实施', VERIFYING: '复测中', CONFIRMED: '已确认', EXPIRED: '已失效',
   rejected: '已驳回', REJECTED: '已驳回', deferred: '已延后',
   ROLLED_BACK: '已撤销',
 };
@@ -1409,12 +1409,18 @@ function viewerBox(d) {
 
 function formalNotice(d) {
   const status = d.status || '';
+  const cap = d.execution_capability || {};
   if (status === 'approved') {
     return `<div class="banner warn"><b>已批准 ≠ 已生效。</b>签署完成不等于写入目标；目前没有可确认的 APPLIED 回执。${d.pending_disposition ? '<div class="small">' + esc(d.pending_disposition) + '</div>' : ''}</div>`;
   }
   if (['APPLIED', 'VERIFYING', 'CONFIRMED', 'EXPIRED'].includes(status)) {
     const rec = d.implementation_result && d.implementation_result.receipts;
-    return `<div class="banner"><b>执行回执已确认生效（APPLIED）。</b>${rec && rec.length ? ' 回执：' + esc(rec.map(x => x.receipt_ref || x.outcome).join(', ')) : ''} ${(d.verification_progress && d.verification_progress.archive) ? '后续恢复复测已归档。' : ''}</div>`;
+    // 生效范围按真实执行对象区分：本地 config 写入不等于远端（FastGPT）生效。
+    const isLocalConfig = cap.proposal_type === 'retrieval_config' || cap.change_component === 'retrieval';
+    const scopeNote = isLocalConfig
+      ? '生效对象为本地检索配置文件 results/wiki_retrieval_config.json，无远端（FastGPT）生效证据。'
+      : 'APPLIED 仅表示存在真实实施回执，生效范围以实际执行对象为准。';
+    return `<div class="banner"><b>已实施（APPLIED，存在执行回执）。</b>${scopeNote}${rec && rec.length ? ' 回执：' + esc(rec.map(x => x.receipt_ref || x.outcome).join(', ')) : ''} ${(d.verification_progress && d.verification_progress.archive) ? '后续恢复复测已归档。' : ''}</div>`;
   }
   if (status === 'partially_approved') return '<div class="banner warn">已有一名审批人签署。首签不得写目标；同人重复签不计为第二签。</div>';
   return '';
@@ -1569,19 +1575,25 @@ function metricsFromSummary(text) {
 }
 
 function bizTitle(c) {
-  const t = c.target_name || '';
-  if (t.indexOf('retrieval') >= 0) return '检索优化方案';
-  if (t.indexOf('corpus') >= 0) return '语料调整方案';
-  if (t.indexOf('judge') >= 0) return '裁判校准方案';
+  // 标题按 proposal_type（→ target_type）命名，禁止按 target_name 的 retrieval
+  // 字样推断“检索优化/FastGPT”；本地 config 写入不代表远端检索能力变更。
+  const type = String(c.target_type || '');
+  if (type === 'config') return '本地配置调整方案';
+  if (type === 'dataset') return '语料/数据调整方案';
+  if (type === 'prompt') return '裁判校准方案';
   return '改进方案';
 }
 
 function scopeLabel(c) {
   const t = String(c.target_name || '');
-  if (t.indexOf('retrieval') >= 0) return '被测系统（FastGPT 知识库）的检索能力';
-  if (t.indexOf('corpus') >= 0) return '被测系统（FastGPT 知识库）的语料';
-  if (t.indexOf('judge') >= 0) return '被测系统的裁判（打分）能力';
-  return t ? ((c.target_type || '变更') + ' · ' + t) : (c.target_type || '变更');
+  const type = String(c.target_type || '');
+  // 变更对象由 proposal_type（→ target_type）决定，禁止按 target_name 里的
+  // retrieval 字样推断“FastGPT 知识库检索能力”。config 类为本地 JSON 状态文件
+  // 写入（如 results/wiki_retrieval_config.json），不代表远端生效。
+  if (type === 'config') return '本地配置变更（' + (t || '未知配置对象') + '）——写入本地 JSON 状态文件，不代表远端生效';
+  if (type === 'dataset') return '被测数据变更（' + (t || '目标数据') + '）';
+  if (type === 'prompt') return '裁判/提示词配置（' + (t || 'prompt') + '）';
+  return t ? (type + ' · ' + t) : (type || '变更');
 }
 
 function approvalLine(c) {
@@ -1598,7 +1610,7 @@ function approvalLine(c) {
 function executionLine(c) {
   const impl = c.implementation_result || {};
   const s = impl.status || 'NOT_IMPLEMENTED';
-  const map = { NOT_IMPLEMENTED: '尚未实施（审批通过后才执行）', APPLIED: '已生效', FAILED: '实施失败' };
+  const map = { NOT_IMPLEMENTED: '尚未实施（审批通过后才执行）', APPLIED: '已实施（存在执行回执；生效范围以实际执行对象为准）', FAILED: '实施失败' };
   return map[s] || s;
 }
 
@@ -1672,7 +1684,7 @@ function renderChgCard(c) {
   let hitlNote = '';
   if (canApprove && needCS) hitlNote = '高风险需两人会签';
   else if (canApprove) hitlNote = '安全类变更强制 HITL';
-  else if (canRevoke) hitlNote = '变更已生效，可发起撤销';
+  else if (canRevoke) hitlNote = '变更已实施，可发起撤销';
   else if (canResume) hitlNote = '已批准未确认生效 · 可受控续办（不重复计签）';
   else if (rolledBack) hitlNote = '已撤销，可复测回归验证';
 
