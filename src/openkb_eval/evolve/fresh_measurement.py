@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 import json
+import os
 import re
 import sqlite3
 
@@ -541,20 +542,179 @@ class FreshMeasurementService:
             "run_meta": meta,
         }
 
-    def _sync(self, request: VerificationRequest, batch: Any, *, note: str | None = None) -> dict[str, Any]:
+    def _invocation_count(self, out_dir: Path | None) -> int:
+        if out_dir is None:
+            return 0
+        path = Path(out_dir) / "runner_invocations.jsonl"
+        try:
+            if path.is_file():
+                return sum(
+                    1 for line in path.read_text(encoding="utf-8", errors="replace").splitlines()
+                    if line.strip()
+                )
+        except OSError:
+            return 0
+        return 0
+
+    def _resolve_completed_evidence(
+        self, row: sqlite3.Row, request: VerificationRequest,
+    ) -> tuple[Any | None, dict[str, Any]]:
+        """Locate a completed request's report store and verify its identity.
+
+        The ledger ``out_dir`` is authoritative.  If that directory (or its
+        report store) was moved, the deterministic request directory under the
+        provider's configured measurements dir is tried as a *restricted*
+        relocation; the store must still contain exactly the ledger's
+        RUN/batch and pass the normal scope/version/timeline gates.  A wrong
+        database or another batch is never substituted.
+        """
+        ledger_dir = Path(row["out_dir"])
+        run_id = str(row["run_id"] or "")
+        batch_id = str(row["batch_id"] or "")
+        task_id = str(row["task_id"] or "")
+        evidence: dict[str, Any] = {
+            "available": False, "state": "missing", "relocated": False,
+            "ledger_out_dir": str(ledger_dir), "resolved_out_dir": None,
+            "report_store": None, "archive_available": True,
+            "relocation_basis": None, "attempts": [],
+        }
+        if not run_id or not batch_id:
+            evidence["state"] = "missing_identity"
+            return None, evidence
+        candidates: list[tuple[Path, str]] = [(ledger_dir, "ledger")]
+        try:
+            deterministic = Path(self.provider._out_dir(request.binding.request_id))
+            if os.path.normcase(str(deterministic.resolve())) != os.path.normcase(
+                str(ledger_dir.resolve())
+            ):
+                candidates.append((deterministic, "relocated"))
+        except OSError:
+            pass
+        for index, (candidate, origin) in enumerate(candidates):
+            store = candidate / "report_store.db"
+            attempt = {"path": str(candidate), "origin": origin, "state": "missing"}
+            evidence["attempts"].append(attempt)
+            if not store.is_file():
+                continue
+            try:
+                batch = self.provider.read_completed_batch(
+                    request, run_id=run_id, batch_id=batch_id, task_id=task_id,
+                    out_dir=candidate,
+                )
+            except ProposalLifecycleError as exc:
+                attempt["state"] = "identity_mismatch"
+                attempt["error"] = str(exc)[:600]
+                # A ledger path holding a different database is a conflict, not
+                # a reason to silently read another directory.  A *missing*
+                # ledger store still allows the restricted relocation attempt.
+                if origin == "ledger":
+                    evidence.update({
+                        "state": "identity_mismatch",
+                        "reason": "账本目录的报告库存在，但不包含账本锁定的 RUN/批次或校验失败",
+                        "error": str(exc)[:600],
+                    })
+                    return None, evidence
+                continue
+            except Exception as exc:  # noqa: BLE001
+                attempt["state"] = "unreadable"
+                attempt["error"] = f"{type(exc).__name__}: {exc}"[:600]
+                continue
+            attempt["state"] = "available"
+            evidence.update({
+                "available": True,
+                "state": "available" if origin == "ledger" else "relocated",
+                "relocated": origin == "relocated",
+                "resolved_out_dir": str(candidate),
+                "report_store": str(store),
+                "relocation_basis": (
+                    None if origin == "ledger" else
+                    "deterministic request dir under configured measurements_dir + exact ledger run/batch identity match"
+                ),
+            })
+            return batch, evidence
+        if not evidence["available"]:
+            mismatch = any(item.get("state") == "identity_mismatch" for item in evidence["attempts"])
+            evidence["state"] = "identity_mismatch" if mismatch else "missing"
+            evidence["reason"] = (
+                "报告档案目录不存在或缺少 report_store.db；仅保留账本档案，不替换其他批次"
+                if not mismatch else "候选报告库不包含账本锁定的 RUN/批次"
+            )
+        return None, evidence
+
+    def _readback_info(
+        self, request: VerificationRequest, *, completed: bool, evidence: dict[str, Any] | None,
+        dispatched: bool = False, runner_invoked: bool = False,
+    ) -> dict[str, Any]:
+        now = _utcnow()
+        active = bool(request.cycle.starts_at <= now < request.cycle.ends_at)
+        return {
+            "mode": "live" if active else "historical_read_only",
+            "window_active": active,
+            "completed": completed,
+            "historical": completed and not active,
+            "dispatched": dispatched,
+            "runner_invoked": runner_invoked,
+            "evidence_available": bool((evidence or {}).get("available")),
+            "evidence_state": (evidence or {}).get("state"),
+            "evidence_relocated": bool((evidence or {}).get("relocated")),
+        }
+
+    def _states(
+        self, *, measurement_scope_complete: bool, management_sync: Mapping[str, Any],
+        evidence_available: bool, historical_readback: bool,
+    ) -> dict[str, Any]:
+        return {
+            "measurement_scope_complete": bool(measurement_scope_complete),
+            "management_sync_complete": bool(management_sync.get("ok")),
+            "management_sync_target_synced": bool(management_sync.get("target_synced")),
+            "management_sync_state": management_sync.get("state"),
+            "controlled_change_eligible": False,
+            "formal_gain_confirmed": False,
+            "evidence_available": bool(evidence_available),
+            "historical_readback": bool(historical_readback),
+        }
+
+    def _sync(
+        self, request: VerificationRequest, batch: Any, *, note: str | None = None,
+        run_id: str | None = None, report_store: str | Path | None = None,
+        ledger_source_store: str | Path | None = None,
+    ) -> dict[str, Any]:
         conn = getattr(self.management, "connection", None)
         if conn is None:
-            return {"ok": False, "error": "management connection unavailable"}
-        report_store = self.provider.report_store_path_for(request.binding.request_id)
+            return {
+                "ok": False, "state": "failed", "target_synced": False,
+                "target_consistent": False, "errors": 1, "report_errors": 0,
+                "conflicts": 0, "error": "management connection unavailable",
+                "report_store": str(report_store or ""),
+            }
+        store_path = Path(
+            report_store if report_store is not None
+            else self.provider.report_store_path_for(request.binding.request_id)
+        )
         target = batch.by_metric.get(self.metric_ids[0])
+        declared_source = str(
+            ledger_source_store
+            if ledger_source_store is not None
+            else store_path
+        )
+        relocated = False
+        try:
+            relocated = os.path.normcase(os.path.abspath(declared_source)) != os.path.normcase(
+                os.path.abspath(str(store_path))
+            )
+        except (OSError, ValueError):
+            relocated = False
         context = {
             "request_id": request.binding.request_id,
             "task_id": batch.task_id,
             "batch_id": batch.batch_id,
+            "run_id": str(run_id or ""),
             "proposal_ref": request.binding.proposal_ref,
             "cycle_id": request.binding.cycle_id,
             "purpose": "fresh_measurement",
-            "source_report_store": str(report_store),
+            "source_report_store": declared_source,
+            "source_report_store_actual": str(store_path),
+            "relocated": relocated,
             "dataset_id": self.provider.dataset_id,
             "dataset_version": self.provider.dataset_version,
             "metric_ids": list(self.metric_ids),
@@ -566,13 +726,140 @@ class FreshMeasurementService:
             "note": note,
         }
         try:
-            summary = _agent_sync.sync_latest_runs(conn, report_store, context=context)
+            summary = _agent_sync.sync_latest_runs(conn, store_path, context=context)
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": f"{type(exc).__name__}: {exc}", "report_store": str(report_store)}
-        return {"ok": True, "summary": summary, "report_store": str(report_store)}
+            return {
+                "ok": False, "state": "failed", "target_synced": False,
+                "target_consistent": False, "errors": 1, "report_errors": 0,
+                "conflicts": 0, "error": f"{type(exc).__name__}: {exc}",
+                "report_store": str(store_path),
+                "recovery": {
+                    "action": "re_read", "label": "重新回读 / 仅补同步（不会重跑 Runner）",
+                    "method": "GET",
+                    "path": f"/api/v1/measurements/{request.binding.request_id}",
+                },
+            }
+        report_errors = int(summary.get("report_errors", 0))
+        report_state = (
+            "failed" if report_errors else (
+                "complete" if (summary.get("reports", 0) or summary.get("reports_skipped", 0))
+                else "none"
+            )
+        )
+        result = {
+            "ok": bool(summary.get("ok")),
+            "state": str(summary.get("state") or "failed"),
+            "target_synced": bool(summary.get("target_synced")),
+            "target_consistent": bool(summary.get("target_consistent")),
+            "target_run_db_id": summary.get("target_run_db_id"),
+            "errors": int(summary.get("errors", 0)),
+            "report_errors": report_errors,
+            "conflicts": int(summary.get("conflicts", 0)),
+            "errors_detail": summary.get("errors_detail") or [],
+            "report_errors_detail": summary.get("report_errors_detail") or [],
+            "conflicts_detail": summary.get("conflicts_detail") or [],
+            "reports": {
+                "state": report_state,
+                "inserted": int(summary.get("reports", 0)),
+                "skipped": int(summary.get("reports_skipped", 0)),
+                "pending": report_errors,
+                "out_of_scope": int(summary.get("reports_out_of_scope", 0)),
+                "errors": report_errors,
+            },
+            "summary": summary,
+            "report_store": str(store_path),
+            "recovery": {
+                "action": "re_read", "label": "重新回读 / 仅补同步（不会重跑 Runner）",
+                "method": "GET",
+                "path": f"/api/v1/measurements/{request.binding.request_id}",
+            },
+        }
+        if not result["ok"]:
+            result["recovery"]["note"] = (
+                "只重新读取既有报告并按原批次补同步；证据不可用或来源冲突时不会重跑 Runner、不会换批次"
+            )
+        return result
 
-    def _result(self, row: sqlite3.Row, request: VerificationRequest, *, note: str | None = None) -> dict[str, Any]:
+    def _management_sync_from_db(
+        self, row: sqlite3.Row, request: VerificationRequest,
+    ) -> dict[str, Any]:
+        """Verify an already-existing projection when the source evidence is gone."""
+        conn = getattr(self.management, "connection", None)
+        verification: dict[str, Any] = {
+            "batch_id": str(row["batch_id"] or ""), "target_synced": False,
+            "consistent": False, "run_db_id": None, "issues": [],
+        }
+        reports_existing = 0
+        if conn is not None and row["batch_id"]:
+            context = {
+                "request_id": row["request_id"],
+                "task_id": row["task_id"],
+                "batch_id": row["batch_id"],
+                "run_id": row["run_id"],
+                "proposal_ref": request.binding.proposal_ref,
+                "cycle_id": request.binding.cycle_id,
+                "purpose": "fresh_measurement",
+                "source_report_store": str(Path(row["out_dir"]) / "report_store.db"),
+            }
+            try:
+                verification = _agent_sync.verify_management_projection(
+                    conn, str(row["batch_id"]), context,
+                )
+                run_db_id = verification.get("run_db_id")
+                if run_db_id is not None:
+                    reports_existing = int(conn.execute(
+                        "SELECT COUNT(*) FROM report WHERE run_id = ?", (int(run_db_id),),
+                    ).fetchone()[0])
+            except Exception as exc:  # noqa: BLE001
+                verification = {
+                    "batch_id": str(row["batch_id"]), "target_synced": False,
+                    "consistent": False, "run_db_id": None,
+                    "issues": [{"field": "management_db", "error": str(exc)[:300]}],
+                }
+        target = bool(verification.get("consistent"))
+        return {
+            "ok": target,
+            "state": "complete" if target else "failed",
+            "target_synced": target,
+            "target_consistent": target,
+            "target_run_db_id": verification.get("run_db_id"),
+            "errors": 0 if target else 1,
+            "report_errors": 0,
+            "conflicts": 0,
+            "errors_detail": [] if target else verification.get("issues", []),
+            "report_errors_detail": [],
+            "conflicts_detail": [],
+            "reports": {
+                "state": "complete" if reports_existing else "none",
+                "inserted": 0, "skipped": reports_existing,
+                "pending": 0, "out_of_scope": 0, "errors": 0,
+            },
+            "source_available": False,
+            "archive_only": True,
+            "verification": verification,
+            "recovery": {
+                "action": "restore_evidence",
+                "label": "恢复或迁移原始报告目录后重新回读；当前无法从来源补同步",
+                "method": "GET",
+                "path": f"/api/v1/measurements/{row['request_id']}",
+            },
+        }
+
+    def _result(
+        self, row: sqlite3.Row, request: VerificationRequest, *,
+        note: str | None = None,
+    ) -> dict[str, Any]:
+        completed = str(row["status"]) == "completed"
+        batch: Any | None = None
+        evidence: dict[str, Any] | None = None
         out_dir = Path(row["out_dir"])
+        if completed:
+            batch, evidence = self._resolve_completed_evidence(row, request)
+            if evidence.get("available") and evidence.get("resolved_out_dir"):
+                out_dir = Path(str(evidence["resolved_out_dir"]))
+        now = _utcnow()
+        window_active = bool(request.cycle.starts_at <= now < request.cycle.ends_at)
+        historical = bool(completed and not window_active)
         base = {
             "request_id": row["request_id"],
             "task_id": row["task_id"],
@@ -607,6 +894,7 @@ class FreshMeasurementService:
             },
             "artifacts": {
                 "out_dir": str(out_dir),
+                "ledger_out_dir": str(Path(row["out_dir"])),
                 "report_store": str(out_dir / "report_store.db"),
                 "runs_dir": str(out_dir / "runs"),
                 "cases": str(out_dir / "runs" / f"{row['run_id']}.cases.jsonl") if row["run_id"] else None,
@@ -615,32 +903,83 @@ class FreshMeasurementService:
                 "agent_shared_db": str(out_dir / "agent_shared_v13.sqlite3"),
                 "ledger": str(self.ledger_path),
             },
+            "evidence": evidence,
+            "evidence_available": bool((evidence or {}).get("available")),
+            "archive": {
+                "available": True,
+                "request_id": row["request_id"],
+                "task_id": row["task_id"],
+                "run_id": row["run_id"],
+                "batch_id": row["batch_id"],
+                "batch_status": row["batch_status"],
+                "evidence_available": bool((evidence or {}).get("available")),
+                "evidence_state": (evidence or {}).get("state"),
+            },
+            "readback": self._readback_info(
+                request, completed=completed, evidence=evidence,
+            ),
             "runner": self._runner_capabilities(),
             "runner_invocation": self._runner_invocation(out_dir),
         }
-        if row["status"] != "completed":
+        if not completed:
             return {
                 **base,
                 "status": row["status"] if row["status"] in {"pending", "running", "failed", "unknown"} else "pending",
                 "closeout_eligible": False,
+                "measurement_scope_complete": False,
+                "gain_or_change_eligible": False,
+                "eligibility": build_separated_eligibility(False),
                 "management_run": None,
-                "management_sync": {"ok": False, "error": "measurement not completed yet"},
+                "management_sync": {"ok": False, "error": "measurement not completed yet", "state": "pending", "target_synced": False},
+                "states": self._states(
+                    measurement_scope_complete=False,
+                    management_sync={"ok": False, "state": "pending", "target_synced": False},
+                    evidence_available=False, historical_readback=False,
+                ),
                 "selection": self._selection_evidence(out_dir, request, None),
             }
-        try:
-            batch = self.provider.lookup(request)
-        except ProposalLifecycleError as exc:
-            raise ApiError(2042, str(exc), data={"request_id": row["request_id"], "task_id": row["task_id"]}) from exc
         if batch is None:
+            management_sync = self._management_sync_from_db(row, request)
+            management_run = self._management_run(str(row["batch_id"] or ""))
+            states = self._states(
+                measurement_scope_complete=False, management_sync=management_sync,
+                evidence_available=False, historical_readback=historical,
+            )
             return {
                 **base,
-                "status": "running",
+                "status": "completed",
+                "run_id": str(row["run_id"] or ""),
+                "run_code": str(row["run_id"] or ""),
+                "batch_id": str(row["batch_id"] or ""),
+                "batch_status": str(row["batch_status"] or ""),
+                "formal": None,
+                "trigger_level": None,
+                "per_case": None,
+                "version_fingerprints": None,
+                "eval_handoff": None,
+                "versions": None,
+                "metrics": [],
+                "metric_evidence_available": False,
+                "selection": {
+                    "batches": [], "selection_policy": "ledger identity exact readback",
+                    "reason": "原始报告证据不可用；仅保留账本与既有管理投影，不替换其他批次",
+                },
                 "closeout_eligible": False,
-                "management_run": None,
-                "management_sync": {"ok": False, "error": "runner still running"},
-                "selection": self._selection_evidence(out_dir, request, None),
+                "measurement_scope_complete": False,
+                "measurement_scope_reasons": [
+                    "原始报告证据不可用，无法复核锁定范围 completed/覆盖/可报告性",
+                ],
+                "eligibility": build_separated_eligibility(False),
+                "gain_or_change_eligible": False,
+                "management_sync": management_sync,
+                "management_run": management_run,
+                "states": states,
             }
-        sync = self._sync(request, batch, note=note)
+        sync = self._sync(
+            request, batch, note=note, run_id=str(row["run_id"] or ""),
+            report_store=out_dir / "report_store.db",
+            ledger_source_store=Path(row["out_dir"]) / "report_store.db",
+        )
         metrics = self._target_metrics(batch)
         target = batch.by_metric.get(self.metric_ids[0])
         only_target = len(batch.metrics) == len(self.metric_ids) and all(
@@ -680,6 +1019,14 @@ class FreshMeasurementService:
             and target.sample_size > 0
             and target.status is MetricResultStatus.MEASURABLE
         )
+        eligibility = build_separated_eligibility(closeout_eligible)
+        management_run = self._management_run(batch.batch_id)
+        states = self._states(
+            measurement_scope_complete=closeout_eligible,
+            management_sync=sync,
+            evidence_available=True,
+            historical_readback=historical,
+        )
         return {
             **base,
             "status": "completed",
@@ -694,16 +1041,43 @@ class FreshMeasurementService:
             "eval_handoff": handoff,
             "versions": handoff["versions"],
             "metrics": metrics,
+            "metric_evidence_available": True,
             "selection": {
                 **self._selection_evidence(out_dir, request, batch.batch_id),
                 "target_scope_only": only_target,
                 **selected_rows,
             },
             "closeout_eligible": closeout_eligible,
-            "eligibility": build_separated_eligibility(closeout_eligible),
+            "measurement_scope_complete": closeout_eligible,
+            "eligibility": eligibility,
             "gain_or_change_eligible": False,
             "management_sync": sync,
-            "management_run": self._management_run(batch.batch_id),
+            "management_run": management_run,
+            "states": states,
+        }
+
+    def _replay_info(
+        self, *, action: str, dispatched: bool, runner_invoked: bool,
+        pre_row: sqlite3.Row | None, post_row: sqlite3.Row | None,
+        invocations_before: int, invocations_after: int, idempotent: bool,
+    ) -> dict[str, Any]:
+        return {
+            "idempotent_replay": bool(idempotent),
+            "action": action,
+            "dispatched": bool(dispatched),
+            "runner_invoked": bool(runner_invoked),
+            "no_new_dispatch": not dispatched,
+            "previous_status": pre_row["status"] if pre_row is not None else None,
+            "attempts_before": int(pre_row["attempts"] or 0) if pre_row is not None else 0,
+            "attempts_after": int(post_row["attempts"] or 0) if post_row is not None else None,
+            "recovered_from": post_row["recovered_from"] if post_row is not None else None,
+            "recovery_count": int(post_row["recovery_count"] or 0) if post_row is not None else None,
+            "runner_invocations_before": int(invocations_before),
+            "runner_invocations_after": int(invocations_after),
+            "existing_binding_before": bool(
+                pre_row is not None and pre_row["status"] == "completed"
+                and pre_row["run_id"] and pre_row["batch_id"]
+            ),
         }
 
     # ---------------------------------------------------------------- API ops
@@ -713,23 +1087,87 @@ class FreshMeasurementService:
         key = self._request_key(body, meta)
         request_id, request = self._request_for(key, body)
         note = body.get("note")
+        pre_row = self._ledger_row(request_id)
+        pre_dir = (
+            Path(pre_row["out_dir"]) if pre_row is not None and pre_row["out_dir"]
+            else Path(self.provider._out_dir(request_id))
+        )
+        invocations_before = self._invocation_count(pre_dir)
+        if (
+            pre_row is not None and pre_row["status"] == "completed"
+            and pre_row["run_id"] and pre_row["batch_id"]
+        ):
+            # Completed binding is immutable: never claim/re-run for a replay,
+            # even when the request window is long closed or the report store
+            # was relocated.
+            result = self._result(pre_row, request, note=note)
+            replay = self._replay_info(
+                action="replayed_completed", dispatched=False, runner_invoked=False,
+                pre_row=pre_row, post_row=pre_row,
+                invocations_before=invocations_before,
+                invocations_after=invocations_before, idempotent=True,
+            )
+            result["replay"] = replay
+            result["idempotent_replay"] = True
+            result["allowed_actions"] = ["re_read"] if meta.can_write else []
+            return result
         try:
             task_id = self.provider.submit(request)
         except TimeoutError as exc:
             row = self._ledger_row(request_id)
             if row is not None:
-                return self._result(row, request, note=note)
+                result = self._result(row, request, note=note)
+                after = self._invocation_count(Path(row["out_dir"]))
+                dispatched = after > invocations_before
+                result["replay"] = self._replay_info(
+                    action="timeout", dispatched=dispatched, runner_invoked=dispatched,
+                    pre_row=pre_row, post_row=row,
+                    invocations_before=invocations_before, invocations_after=after,
+                    idempotent=False,
+                )
+                result["idempotent_replay"] = False
+                result["allowed_actions"] = ["re_read"] if meta.can_write else []
+                return result
             raise ApiError(3002, f"新测量 runner 超时：{exc}") from exc
         except ProposalLifecycleError as exc:
             raise ApiError(2042, str(exc), data={"request_id": request_id}) from exc
         row = self._ledger_row(request_id)
         if row is None:
             raise ApiError(3003, "测量账本记录缺失", data={"request_id": request_id, "task_id": task_id})
+        after = self._invocation_count(Path(row["out_dir"]))
+        dispatched = after > invocations_before
+        attempts_before = int(pre_row["attempts"] or 0) if pre_row is not None else 0
+        attempts_after = int(row["attempts"] or 0)
+        if row["status"] == "completed":
+            if dispatched:
+                action = "retry_dispatched" if pre_row is not None else "dispatched"
+            elif pre_row is None and row["recovered_from"]:
+                action = "recovered_from_artifact"
+            elif pre_row is not None and pre_row["status"] == "completed":
+                action = "replayed_completed"
+            elif pre_row is not None and pre_row["status"] == "running":
+                action = "joined_running"
+            else:
+                action = "joined_completed"
+        elif row["status"] in {"failed", "unknown"}:
+            action = "dispatched_failed" if dispatched else "failed_existing"
+        else:
+            action = "dispatched_pending" if dispatched else "pending_existing"
         result = self._result(row, request, note=note)
-        result["idempotent_replay"] = bool(
-            task_id == row["task_id"] and row["created_at"] < row["updated_at"] and row["attempts"] == 0
-            and row["status"] == "completed"
+        idempotent = bool(
+            not dispatched and pre_row is not None and pre_row["status"] == "completed"
         )
+        replay = self._replay_info(
+            action=action, dispatched=dispatched, runner_invoked=dispatched,
+            pre_row=pre_row, post_row=row,
+            invocations_before=invocations_before, invocations_after=after,
+            idempotent=idempotent,
+        )
+        replay["attempts_before"] = attempts_before
+        replay["attempts_after"] = attempts_after
+        result["replay"] = replay
+        result["idempotent_replay"] = idempotent
+        result["allowed_actions"] = ["re_read"] if meta.can_write else []
         return result
 
     def lookup(self, identifier: str, meta: RequestMeta | None = None) -> dict[str, Any]:
@@ -737,18 +1175,37 @@ class FreshMeasurementService:
         if row is None:
             raise ApiError(2001, f"未找到测量请求：{identifier}")
         request = self._request_from_row(row)
-        if row["status"] != "completed":
-            return self._result(row, request)
-        try:
-            batch = self.provider.lookup(request)
-        except ProposalLifecycleError as exc:
-            raise ApiError(2042, str(exc), data={"request_id": row["request_id"], "task_id": row["task_id"]}) from exc
-        if batch is None:
-            return self._result(row, request)
-        # Sync is idempotent; replay on read repairs an interrupted projection.
-        self._sync(request, batch)
-        fresh = self._ledger_row(row["request_id"]) or row
-        return self._result(fresh, request)
+        result = self._result(row, request)
+        evidence = result.get("evidence") or {}
+        readback = self._readback_info(
+            request, completed=str(row["status"]) == "completed", evidence=evidence,
+        )
+        result["readback"] = readback
+        result["allowed_actions"] = [
+            "re_read",
+        ] if (meta is None or meta.can_write) else []
+        if row["status"] == "completed":
+            result["idempotent_replay"] = True
+            result["replay"] = {
+                "idempotent_replay": True,
+                "action": "read_completed" if evidence.get("available") else "read_completed_archive_only",
+                "dispatched": False,
+                "runner_invoked": False,
+                "no_new_dispatch": True,
+                "previous_status": "completed",
+                "attempts_before": int(row["attempts"] or 0),
+                "attempts_after": int(row["attempts"] or 0),
+                "recovered_from": row["recovered_from"],
+                "recovery_count": int(row["recovery_count"] or 0),
+                "runner_invocations_before": self._invocation_count(
+                    Path(str(evidence.get("resolved_out_dir") or row["out_dir"]))
+                ),
+                "runner_invocations_after": self._invocation_count(
+                    Path(str(evidence.get("resolved_out_dir") or row["out_dir"]))
+                ),
+                "existing_binding_before": bool(row["run_id"] and row["batch_id"]),
+            }
+        return result
 
     def list(self, limit: int = 20, offset: int = 0) -> dict[str, Any]:
         if not self.ledger_path.is_file():

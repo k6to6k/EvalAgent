@@ -180,6 +180,23 @@ class RollbackRetestCoordinator:
                 "REPORT_SYNC_FAILED",
                 f"自动同步找不到本请求的独立报告库：{report_store}；不会改用共享库",
             )
+        identity: dict[str, Any] | None = None
+        identity_reader = getattr(self.provider, "ledger_identity", None)
+        if callable(identity_reader):
+            identity = identity_reader(request.binding.request_id)
+            if identity is None:
+                raise ProposalLifecycleError(
+                    "REPORT_SYNC_FAILED",
+                    "自动同步缺少本请求的账本绑定；拒绝把报告库中的某个批次当作目标",
+                )
+            if (
+                str(identity.get("task_id") or "") != str(batch.task_id)
+                or str(identity.get("batch_id") or "") != str(batch.batch_id)
+            ):
+                raise ProposalLifecycleError(
+                    "REPORT_SYNC_FAILED",
+                    "自动同步选中的批次与账本锁定的 task/batch 不一致；拒绝按其他批次推进",
+                )
         from openkb_eval.agent_sync import sync_latest_runs
 
         cycle_id = request.binding.cycle_id
@@ -192,6 +209,7 @@ class RollbackRetestCoordinator:
             "request_id": request.binding.request_id,
             "task_id": batch.task_id,
             "batch_id": batch.batch_id,
+            "run_id": (identity or {}).get("run_id"),
             "proposal_ref": request.binding.proposal_ref,
             "cycle_id": cycle_id,
             "purpose": purpose,
@@ -204,14 +222,34 @@ class RollbackRetestCoordinator:
                 "REPORT_SYNC_FAILED",
                 f"本请求报告库同步管理库失败：{type(exc).__name__}: {exc}",
             ) from exc
-        self.report_syncs.append({
+        target_synced = bool(summary.get("target_synced", True))
+        state = str(summary.get("state") or ("complete" if target_synced else "failed"))
+        sync_record = {
             "request_id": request.binding.request_id,
             "task_id": batch.task_id,
             "batch_id": batch.batch_id,
             "report_store": str(report_store),
             "summary": dict(summary),
+            "target_synced": target_synced,
+            "state": state,
+            "reports": {
+                "inserted": int(summary.get("reports", 0)),
+                "skipped": int(summary.get("reports_skipped", 0)),
+                "errors": int(summary.get("report_errors", 0)),
+                "out_of_scope": int(summary.get("reports_out_of_scope", 0)),
+            },
             "at": datetime.now(timezone.utc).isoformat(),
-        })
+        }
+        self.report_syncs.append(sync_record)
+        if not target_synced:
+            problems = summary.get("errors_detail") or summary.get("conflicts_detail") or []
+            raise ProposalLifecycleError(
+                "REPORT_SYNC_FAILED",
+                "本请求报告库的目标批次未成功投影到管理库："
+                f"state={state} errors={summary.get('errors')} "
+                f"conflicts={summary.get('conflicts')} "
+                f"details={str(problems[:3])[:400]}；拒绝以未同步的观察推进",
+            )
         return summary
 
     def ensure_plan(self, proposal_ref: str) -> None:

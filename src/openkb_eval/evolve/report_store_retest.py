@@ -561,6 +561,26 @@ class ReportStoreRetestProvider:
         """Deterministic per-request report store path (never the shared root)."""
         return self._out_dir(request_id) / "report_store.db"
 
+    def ledger_identity(self, request_id: str) -> dict[str, Any] | None:
+        """Return the immutable ledger binding for one request (read-only)."""
+        if not self.ledger_path.is_file():
+            return None
+        try:
+            with closing(self._connect()) as conn:
+                row = self._row(conn, request_id)
+        except sqlite3.Error:
+            return None
+        if row is None:
+            return None
+        return {
+            "request_id": str(row["request_id"]),
+            "task_id": str(row["task_id"]),
+            "run_id": str(row["run_id"] or "") or None,
+            "batch_id": str(row["batch_id"] or "") or None,
+            "status": str(row["status"] or ""),
+            "out_dir": str(row["out_dir"] or ""),
+        }
+
     @staticmethod
     def _row(conn: sqlite3.Connection, request_id: str) -> sqlite3.Row | None:
         return conn.execute(
@@ -1530,6 +1550,33 @@ class ReportStoreRetestProvider:
         # coordinator can poll again.  The owner (or a later lookup) will
         # recover the completed artifact exactly once.
         return None
+
+    def read_completed_batch(
+        self, request: VerificationRequest, *, run_id: str, batch_id: str,
+        task_id: str, out_dir: str | Path | None = None,
+    ) -> VerificationMetricBatch:
+        """Read an already-bound completed batch without claiming/dispatching.
+
+        Used for N1 historical readback and relocation: the caller has the
+        ledger identity and a candidate output directory; this method verifies
+        that exact RUN/batch exists there and passes all scope/version/timeline
+        gates.  It never calls ``_check_request`` (which enforces the active
+        dispatch window), never creates a lease and never launches a Runner.
+        """
+        store_dir = Path(out_dir) if out_dir is not None else self._out_dir(
+            request.binding.request_id,
+        )
+        run_id, batch_id, payload = self._exact_batch(
+            store_dir, request, run_id=run_id, batch_id=batch_id, task_id=task_id,
+        )
+        batch = self._batch(
+            run_id, batch_id, payload, task_id=task_id,
+            system_version=request.system_version, request=request,
+            store_path=store_dir / "report_store.db",
+        )
+        if batch is None:
+            raise self._invalid("账本指定批次不是终态")
+        return batch
 
     # ------------------------------------------------------------- execution
 
