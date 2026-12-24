@@ -339,6 +339,141 @@ def test_completed_ledger_with_original_batch_removed_fails_closed(
         provider.lookup(req)
 
 
+def _write_invocations(path: Path, records: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "".join(json.dumps(record, ensure_ascii=False) + "\n" for record in records),
+        encoding="utf-8",
+    )
+
+
+def test_multiple_usable_batches_resolved_by_runner_invocation_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ledger lost its identity: two completed batches, one request run log.
+
+    The newest batch belongs to the newest successful runner invocation; the
+    request's own invocation evidence identifies it without running again.
+    """
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path, formal=False)
+    req = _request(provider, request_id="retest:t2:ambiguous-evidence")
+    out_dir = provider._out_dir(req.binding.request_id)
+    out_dir.mkdir(parents=True)
+    now = datetime.now(timezone.utc)
+    old_finished = now - timedelta(minutes=12)
+    new_finished = now - timedelta(minutes=5)
+    _store(out_dir / "report_store.db", [
+        ("RUN-20261223-0001", "older-batch",
+         _payload("RUN-20261223-0001", "older-batch", status="completed",
+                  finished=old_finished.isoformat())),
+        ("RUN-20261223-0002", "newer-batch",
+         _payload("RUN-20261223-0002", "newer-batch", status="completed",
+                  value=0.9, finished=new_finished.isoformat())),
+    ])
+    _write_invocations(out_dir / "runner_invocations.jsonl", [
+        {"seq": 1, "at": (old_finished - timedelta(minutes=3)).isoformat(),
+         "duration_s": 120, "returncode": 0, "timed_out": False, "store_exists": True},
+        {"seq": 2, "at": (new_finished - timedelta(minutes=3)).isoformat(),
+         "duration_s": 120, "returncode": 0, "timed_out": False, "store_exists": True},
+    ])
+    monkeypatch.setattr(
+        provider, "_run_metrics_runner",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not rerun")),
+    )
+    assert provider.submit(req).startswith("RETEST-")
+    batch = provider.lookup(req)
+    assert batch is not None
+    assert batch.batch_id == "newer-batch"
+    assert batch.task_id == provider._task_id(req.binding.request_id)
+    conn = sqlite3.connect(provider.ledger_path)
+    conn.row_factory = sqlite3.Row
+    row = conn.execute(
+        "SELECT * FROM retest_requests WHERE request_id=?", (req.binding.request_id,),
+    ).fetchone()
+    conn.close()
+    assert row is not None
+    assert (row["status"], row["run_id"], row["batch_id"]) == (
+        "completed", "RUN-20261223-0002", "newer-batch",
+    )
+    assert row["recovery_count"] == 1 and row["recovered_from"] == "missing_ledger"
+
+
+def test_multiple_usable_batches_without_request_evidence_fail_closed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No invocation log: never guess the newest batch and never re-run."""
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path, formal=False)
+    req = _request(provider, request_id="retest:t2:ambiguous-no-evidence")
+    out_dir = provider._out_dir(req.binding.request_id)
+    out_dir.mkdir(parents=True)
+    now = datetime.now(timezone.utc)
+    _store(out_dir / "report_store.db", [
+        ("RUN-20261223-0001", "older-batch",
+         _payload("RUN-20261223-0001", "older-batch", status="completed",
+                  finished=(now - timedelta(minutes=12)).isoformat())),
+        ("RUN-20261223-0002", "newer-batch",
+         _payload("RUN-20261223-0002", "newer-batch", status="completed",
+                  value=0.9, finished=(now - timedelta(minutes=5)).isoformat())),
+    ])
+    monkeypatch.setattr(
+        provider, "_run_metrics_runner",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not rerun")),
+    )
+    with pytest.raises(ProposalLifecycleError) as caught:
+        provider.submit(req)
+    assert caught.value.error_code == "RETEST_RECOVERY_AMBIGUOUS"
+    assert "恢复歧义" in str(caught.value)
+    assert "older-batch" in str(caught.value) and "newer-batch" in str(caught.value)
+    # Fail-closed: no completed row was invented and no runner was launched.
+    conn = sqlite3.connect(provider.ledger_path)
+    conn.row_factory = sqlite3.Row
+    row = conn.execute(
+        "SELECT * FROM retest_requests WHERE request_id=?", (req.binding.request_id,),
+    ).fetchone()
+    conn.close()
+    assert row is None
+
+
+def test_multiple_usable_batches_matching_one_invocation_are_ambiguous(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One invocation window containing two usable batches is still ambiguity."""
+    monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "test-secret")
+    provider = _provider(tmp_path, formal=False)
+    req = _request(provider, request_id="retest:t2:ambiguous-same-window")
+    out_dir = provider._out_dir(req.binding.request_id)
+    out_dir.mkdir(parents=True)
+    now = datetime.now(timezone.utc)
+    first = now - timedelta(minutes=6)
+    second = now - timedelta(minutes=4)
+    _store(out_dir / "report_store.db", [
+        ("RUN-20261223-0001", "first-batch",
+         _payload("RUN-20261223-0001", "first-batch", status="completed",
+                  finished=first.isoformat())),
+        ("RUN-20261223-0002", "second-batch",
+         _payload("RUN-20261223-0002", "second-batch", status="completed",
+                  value=0.9, finished=second.isoformat())),
+    ])
+    _write_invocations(out_dir / "runner_invocations.jsonl", [
+        {"seq": 1, "at": (now - timedelta(minutes=10)).isoformat(),
+         "duration_s": 600, "returncode": 0, "timed_out": False, "store_exists": True},
+    ])
+    monkeypatch.setattr(
+        provider, "_run_metrics_runner",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("must not rerun")),
+    )
+    task_id = "RETEST-" + "e" * 20
+    selected, reasons = provider._select_completed(out_dir, req, task_id=task_id)
+    assert selected is None, selected
+    assert any("恢复歧义" in reason and "同时匹配多个候选" in reason for reason in reasons), reasons
+    with pytest.raises(ProposalLifecycleError) as caught:
+        provider.submit(req)
+    assert caught.value.error_code == "RETEST_RECOVERY_AMBIGUOUS"
+    assert "同时匹配多个候选" in str(caught.value)
+
+
 def test_runner_command_passes_locked_metric_ids(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

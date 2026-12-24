@@ -632,7 +632,19 @@ class ReportStoreRetestProvider:
                 )
                 return self._row(conn, request_id)
             return existing
-        recovered, _reasons = self._select_completed(out_dir, request, task_id=task_id)
+        recovered, reasons, ambiguous = self._select_completed_detail(
+            out_dir, request, task_id=task_id,
+        )
+        if ambiguous:
+            # Several usable batches exist for a request whose ledger lost the
+            # identity (or never got it).  Choosing "newest" would silently
+            # bind an arbitrary measurement; starting another attempt would
+            # add a third.  Stop and leave the ledger untouched for a human
+            # (or the exact RUN/batch in the request evidence) to resolve.
+            raise ProposalLifecycleError(
+                "RETEST_RECOVERY_AMBIGUOUS",
+                "；".join(reasons[-2:])[:800],
+            )
         if recovered is None:
             return existing
         run_id, batch_id, payload = recovered
@@ -1196,10 +1208,10 @@ class ReportStoreRetestProvider:
             return problem
         return None
 
-    def _select_completed(
+    def _usable_candidates(
         self, out_dir: Path, request: VerificationRequest, *, task_id: str,
-    ) -> tuple[tuple[str, str, dict[str, Any]] | None, list[str]]:
-        """Pick the newest usable batch for this request's locked scope.
+    ) -> tuple[list[tuple[str, str, dict[str, Any]]], list[str]]:
+        """Collect every batch that could be this request's measurement.
 
         Scans *all* batches instead of trusting the last row: a real T2 RUN
         records a PUBLIC target batch and a later PRIVATE safety batch, so the
@@ -1209,16 +1221,17 @@ class ReportStoreRetestProvider:
         """
         store = out_dir / "report_store.db"
         if not store.is_file():
-            return None, [f"报告档案不存在：{store}"]
+            return [], [f"报告档案不存在：{store}"]
         self._normalize_tool_identity(out_dir)
         scan = scan_report_store(store)
         if not scan.exists:
-            return None, [f"报告档案不存在：{store}"]
+            return [], [f"报告档案不存在：{store}"]
         if scan.error:
-            return None, [scan.error]
+            return [], [scan.error]
         if not scan.batches:
-            return None, ["报告档案中没有 eval_batches 记录"]
+            return [], ["报告档案中没有 eval_batches 记录"]
         reasons: list[str] = []
+        usable: list[tuple[str, str, dict[str, Any]]] = []
         for batch in sorted(scan.batches, key=lambda item: item.rowid, reverse=True):
             label = f"批次 {batch.batch_id}（RUN {batch.run_id or '未知'}）"
             rejection = self._candidate_rejection(batch, request)
@@ -1241,8 +1254,119 @@ class ReportStoreRetestProvider:
             if converted is None:
                 reasons.append(f"{label}：批次状态不可用")
                 continue
-            return (batch.run_id, batch.batch_id, batch.payload), reasons
-        return None, reasons
+            usable.append((batch.run_id, batch.batch_id, batch.payload))
+        return usable, reasons
+
+    @staticmethod
+    def _match_invocation_evidence(
+        out_dir: Path, candidates: Sequence[tuple[str, str, dict[str, Any]]],
+    ) -> tuple[tuple[str, str, dict[str, Any]] | None, str]:
+        """Resolve several usable batches with the request's own run log.
+
+        ``runner_invocations.jsonl`` is written by this provider inside the
+        request's deterministic output directory, once per real runner
+        attempt, with the attempt start time and duration.  A batch's
+        ``started_at``/``finished_at`` must fall inside the window of the
+        attempt that produced it.  We look at attempts newest first; exactly
+        one matching candidate means the evidence identifies the measurement.
+        Anything else is ambiguity, never a "pick the newest" guess.
+        """
+        path = out_dir / "runner_invocations.jsonl"
+        if not path.is_file():
+            return None, "缺少请求运行证据 runner_invocations.jsonl"
+        try:
+            records = [
+                json.loads(line)
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+        except (OSError, ValueError) as exc:
+            return None, f"请求运行证据不可读：{type(exc).__name__}"
+        windows: list[tuple[datetime, datetime, str]] = []
+        for index, record in enumerate(records):
+            if not isinstance(record, dict):
+                continue
+            try:
+                started = _utc(record.get("at"))
+            except (TypeError, ValueError):
+                continue
+            duration = record.get("duration_s")
+            if isinstance(duration, (int, float)) and duration >= 0:
+                finished = started + timedelta(seconds=float(duration) + 90.0)
+            else:
+                finished = started + timedelta(seconds=90.0)
+            seq = record.get("seq")
+            label = f"seq={seq}" if seq is not None else f"第 {index + 1} 条"
+            windows.append((started, finished, f"{label}@{record.get('at')}"))
+        if not windows:
+            return None, "请求运行证据没有可用的时间记录"
+        # Newest attempt first.  File order breaks ties when ``at`` repeats.
+        windows.sort(key=lambda item: item[0], reverse=True)
+        for started, window_end, label in windows:
+            matched: list[tuple[str, str, dict[str, Any]]] = []
+            for candidate in candidates:
+                payload = candidate[2]
+                try:
+                    finished_at = _utc(payload.get("finished_at"))
+                    raw_started = payload.get("started_at")
+                    started_at = _utc(raw_started) if raw_started else finished_at
+                except (TypeError, ValueError):
+                    continue
+                if (
+                    started - timedelta(seconds=10) <= started_at
+                    and finished_at <= window_end
+                ):
+                    # The batch must lie inside this invocation's start window
+                    # and finish no later than its own reported duration (+margin).
+                    matched.append(candidate)
+            if len(matched) == 1:
+                return matched[0], f"最新成功请求证据 {label} 唯一匹配"
+            if len(matched) > 1:
+                names = "、".join(f"{item[0]}/{item[1]}" for item in matched)
+                return None, f"请求证据 {label} 同时匹配多个候选（{names}）"
+        return None, "请求运行证据无法唯一匹配任何候选批次"
+
+    def _select_completed_detail(
+        self, out_dir: Path, request: VerificationRequest, *, task_id: str,
+    ) -> tuple[tuple[str, str, dict[str, Any]] | None, list[str], bool]:
+        """Choose one usable batch or report why that is impossible.
+
+        Returns ``(selected, reasons, ambiguous)``.  A single usable batch is
+        returned as before.  With several, request-local invocation evidence
+        must identify exactly one; otherwise the caller must fail closed (the
+        ledger recovery path raises ``RETEST_RECOVERY_AMBIGUOUS``) instead of
+        binding an arbitrary newest batch or re-running the measurement.
+        """
+        candidates, reasons = self._usable_candidates(out_dir, request, task_id=task_id)
+        if not candidates:
+            return None, reasons, False
+        if len(candidates) == 1:
+            return candidates[0], reasons, False
+        matched, why = self._match_invocation_evidence(out_dir, candidates)
+        if matched is not None:
+            chosen = f"{matched[0]}/{matched[1]}"
+            for candidate in candidates:
+                if candidate is not matched:
+                    reasons.append(
+                        f"恢复时存在多个可用批次：忽略 {candidate[0]}/{candidate[1]}"
+                        f"（请求证据选中 {chosen}，{why}）"
+                    )
+            return matched, reasons, False
+        labels = "、".join(f"{item[0]}/{item[1]}" for item in candidates)
+        reasons.append(
+            f"恢复歧义：存在 {len(candidates)} 个可用批次（{labels}），"
+            f"{why}；拒绝自动选最新或重新测量"
+        )
+        return None, reasons, True
+
+    def _select_completed(
+        self, out_dir: Path, request: VerificationRequest, *, task_id: str,
+    ) -> tuple[tuple[str, str, dict[str, Any]] | None, list[str]]:
+        """Backward-compatible two-tuple view of :meth:`_select_completed_detail`."""
+        selected, reasons, _ambiguous = self._select_completed_detail(
+            out_dir, request, task_id=task_id,
+        )
+        return selected, reasons
 
     def _exact_batch(
         self, out_dir: Path, request: VerificationRequest, *,
