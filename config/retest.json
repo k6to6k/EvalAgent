@@ -24,7 +24,8 @@
     "approved": false,
     "approved_by": null,
     "scheme": "方案二：锁定范围单独建立真 completed 验证记录",
-    "pending": "需 A/联合确认目标级 vs 整批完成口径；确认前默认 runner_metric_ids=[]（整批模式），旧 partial 仍 2041；N1 正式新测量不受此开关影响（measurement_runner_metric_ids 单独控制）"
+    "authorization_status": "A 侧 2026-12-24 回复已认可方案二的开发、合入与受控联调；正式环境启用范围及相关授权另行确认，故生产默认仍 approved=false",
+    "pending": "受控联调请显式加载 config/retest.linked_test.json（approved=true 仅限联调，不伪造批准人）；生产默认 runner_metric_ids=[]（整批模式），旧 partial 仍 2041；N1 正式新测量不受此开关影响（measurement_runner_metric_ids 单独控制）"
   },
   "auto_sync_reports": true,
   "target_id": "fastgpt",

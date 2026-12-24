@@ -1949,13 +1949,14 @@ _UNAVAILABLE_VERSION_KINDS = frozenset({"unavailable", "engineering", "none", "u
 
 
 def validate_scoped_retest_config(cfg: Mapping[str, Any]) -> None:
-    """Scheme 2 (locked-scope retest) stays opt-in until A/joint approval.
+    """Scheme 2 (locked-scope retest) confirmed for dev/merge/linked-test.
 
-    N2's ``runner_metric_ids`` lets a retest batch become genuinely completed
-    for the locked scope.  The original plan requires A/joint confirmation
-    before that becomes the production retest policy; default config keeps
-    whole-batch mode and this guard refuses non-empty scoped retest config
-    unless ``scoped_retest_authorization.approved`` is explicitly true.
+    A's 2026-12-24 reply confirms scheme 2 for development, merge and the
+    controlled linked-test (受控联调).  Formal production enablement still
+    needs separate authorization, so the production default config keeps
+    whole-batch mode and this guard refuses non-empty ``runner_metric_ids``
+    unless ``scoped_retest_authorization.approved`` is explicitly true
+    (e.g. the linked-test-only config ``config/retest.linked_test.json``).
     N1 fresh measurements use ``measurement_runner_metric_ids`` and are not
     governed by this retest policy flag.
     """
@@ -1965,9 +1966,11 @@ def validate_scoped_retest_config(cfg: Mapping[str, Any]) -> None:
     auth = cfg.get("scoped_retest_authorization")
     if not (isinstance(auth, Mapping) and auth.get("approved") is True):
         raise ValueError(
-            "锁定范围复测（方案二）未获 A/联合确认：runner_metric_ids 非空但 "
-            "scoped_retest_authorization.approved 不为 true；请保持 runner_metric_ids=[] "
-            "使用整批复测，或取得确认后显式设置 approved=true"
+            "锁定范围复测（方案二）正式启用未获独立授权：runner_metric_ids 非空但 "
+            "scoped_retest_authorization.approved 不为 true；生产默认请保持 "
+            "runner_metric_ids=[] 使用整批复测；受控联调请显式加载 "
+            "config/retest.linked_test.json（approved=true 仅限联调，不伪造批准人），"
+            "正式环境启用范围及相关授权须另行确认"
         )
 
 

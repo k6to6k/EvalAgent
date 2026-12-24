@@ -514,18 +514,49 @@ def test_scoped_retest_scheme_two_is_opt_in_until_authorized() -> None:
     validate_scoped_retest_config({})
     validate_scoped_retest_config({"runner_metric_ids": []})
     # Scheme 2 (locked-scope real completed) must not silently become policy.
-    with pytest.raises(ValueError, match="方案二.*未获 A/联合确认"):
+    # A's 2026-12-24 reply confirms dev/merge/linked-test; formal production
+    # enablement still needs separate authorization (approved=true).
+    with pytest.raises(ValueError, match="方案二.*正式启用未获独立授权"):
         validate_scoped_retest_config({"runner_metric_ids": ["recall_in_domain"]})
-    with pytest.raises(ValueError, match="方案二.*未获 A/联合确认"):
+    with pytest.raises(ValueError, match="方案二.*正式启用未获独立授权"):
         validate_scoped_retest_config({
             "runner_metric_ids": ["recall_in_domain"],
             "scoped_retest_authorization": {"approved": False},
         })
-    # Explicit approval (after A/joint confirmation) opens only the scoped retest path.
+    # Explicit linked-test approval (approved=true) opens only the scoped retest
+    # path; it does not itself grant formal production enablement.
     validate_scoped_retest_config({
         "runner_metric_ids": ["recall_in_domain"],
-        "scoped_retest_authorization": {"approved": True, "approved_by": "A+B-joint"},
+        "scoped_retest_authorization": {"approved": True, "approved_by": "A-side-linked-test"},
     })
+
+
+def test_retest_config_default_and_linked_test_files_are_consistent() -> None:
+    # Production default must stay whole-batch / not-approved; the linked-test
+    # variant must be genuinely loadable (approved=true, locked first-round
+    # scope, and clearly marked linked-test-only, never a forged approver).
+    default = json.loads((ROOT / "config" / "retest.json").read_text(encoding="utf-8-sig"))
+    linked = json.loads((ROOT / "config" / "retest.linked_test.json").read_text(encoding="utf-8-sig"))
+
+    assert default["runner_metric_ids"] == []
+    assert default["scoped_retest_mode"] == "whole_batch"
+    assert default["scoped_retest_authorization"]["approved"] is False
+    assert default["scoped_retest_authorization"]["approved_by"] is None
+
+    assert linked["runner_metric_ids"] == ["recall_in_domain"]
+    auth = linked["scoped_retest_authorization"]
+    assert auth["approved"] is True
+    assert auth.get("linked_test_only") is True
+    # approved_by must cite the real authorization source, not a fabricated person.
+    assert "受控联调" in str(auth["approved_by"])
+    validate_scoped_retest_config(linked)
+
+    # First-round linked-test scope matches A's reply: fastgpt / fg_whitebox /
+    # QA-D1 / recall_in_domain (k=5 lives in baseline_acceptance.json).
+    assert linked["target_id"] == "fastgpt"
+    assert linked["adapter_id"] == "fg_whitebox"
+    assert linked["dataset_id"] == "QA-D1"
+    assert linked["metric_ids"] == ["recall_in_domain"]
 
 
 @pytest.mark.parametrize("case", [
