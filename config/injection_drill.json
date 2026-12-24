@@ -24,11 +24,12 @@
     "start": "2026-12-24T14:00:00+08:00",
     "end": "2026-12-24T17:00:00+08:00",
     "timezone": "Asia/Shanghai",
+    "semantics": "[start,end)",
     "confirmed": false,
     "confirmed_by": null
   },
   "paired_cleanup_authorized": false,
   "actual_write_authorized": false,
   "drill_evidence": "results/injection_drill/latest.json",
-  "note": "评测侧已原则授权 __eval_inject__ 隔离注入/回滚并给成对清理/D-22、建议窗口与凭证轮换流程；最终负责人/窗口、注入独立时段、凭证发放、用户执行批准未落地，故 B 本地门禁默认关闭。凭证只从环境变量读取，不写配置/文档/日志。注入清理不替代正式知识库变更或收益。"
+  "note": "评测侧已原则授权 __eval_inject__ 隔离注入/回滚并给成对清理/D-22、建议窗口与凭证轮换流程；最终负责人/窗口、注入独立时段、凭证发放、用户执行批准未落地，故 B 本地门禁默认关闭。窗口按 [start,end) 且需合法 IANA 时区、带偏移起止时间、confirmed=true；execute 写入前再次复核时间。同目标 pending/人工核实/并发锁存在时禁止新写入；私有恢复状态在仓库外，--recover 仅用原 cleanup_token 清理且可跨原窗口，绝不重新注入。凭证只从环境变量读取，不写配置/文档/日志。注入清理不替代正式知识库变更或收益。"
 }

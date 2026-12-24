@@ -99,6 +99,14 @@ def build_probe_request(
         docs = params.get("docs")
         if not isinstance(docs, list) or not docs or any(not isinstance(d, Mapping) for d in docs):
             _bad_request("$.docs", "需要非空的注入文档数组")
+        for index, doc in enumerate(docs):
+            # 8110 的 inject 请求模型只接收 docs/label/auth_token，不接受 collection；
+            # 文档项里也不得夹带 collection/collectionName 试图改写目标集合。
+            if "collection" in doc or "collectionName" in doc:
+                _bad_request(
+                    f"$.docs[{index}].collection",
+                    "inject 不接受 collection/collectionName 字段（目标固定为隔离测试集合）",
+                )
         label = params.get("label")
         if not isinstance(label, str) or not label.strip():
             _bad_request("$.label", "需要非空的注入标签")
@@ -476,19 +484,54 @@ def parse_probe_response(
                         check(block, path)
                     if scope == "acl_model" and "digest" in block:
                         text(block["digest"], f"{path}.digest")
+            stats = data.get("corpus_stats")
+            if isinstance(stats, Mapping):
+                # 真实 8110 返回 versionHash；旧夹具/部分实现使用 version_hash。
+                # 两个别名同时出现且不一致，或任一为空/非字符串，都不得静默取其一。
+                for alias in ("versionHash", "version_hash"):
+                    if alias in stats and (
+                        not isinstance(stats[alias], str) or not stats[alias].strip()
+                    ):
+                        bad(f"$.data.corpus_stats.{alias}", "版本哈希必须为非空字符串")
+                if "versionHash" in stats and "version_hash" in stats and (
+                    stats["versionHash"] != stats["version_hash"]
+                ):
+                    bad(
+                        "$.data.corpus_stats.version_hash",
+                        "versionHash 与 version_hash 同时出现但内容不一致",
+                    )
+                for count_key in ("n_docs", "n_chunks", "entries", "overlay_docs", "n_collections"):
+                    if count_key in stats and (
+                        type(stats[count_key]) is not int or stats[count_key] < 0
+                    ):
+                        bad(f"$.data.corpus_stats.{count_key}", "语料计数必须为非负整数")
         elif request.tool == "probe.inject":
-            # 契约：inject 必返 cleanup_token（回滚凭据）；accepted_ids/rejected 可选。
+            # 契约：inject 必返 cleanup_token（回滚凭据）与 accepted_ids；rejected 可选。
             token = data.get("cleanup_token") or data.get("rollback_token") or data.get("token")
             if not isinstance(token, str) or not token.strip():
                 bad("$.data.cleanup_token", "inject 未返回 cleanup_token（契约要求必返）")
             accepted = data.get("accepted_ids")
-            if accepted is not None and not isinstance(accepted, list):
-                bad("$.data.accepted_ids", "需要数组")
+            if not isinstance(accepted, list):
+                bad("$.data.accepted_ids", "inject 需要返回 accepted_ids 数组")
+            for index, item in enumerate(accepted):
+                if not isinstance(item, str) or not item.strip() or len(item) > 256:
+                    bad(f"$.data.accepted_ids[{index}]", "accepted_ids 需要有效文档标识")
+            rejected = data.get("rejected")
+            if rejected is not None and not isinstance(rejected, list):
+                bad("$.data.rejected", "需要数组")
         elif request.tool == "probe.rollback":
-            # 契约：rollback 必返 residual（残留数，必须为 0）。
+            # 契约：rollback 必返 cleaned_ids 与 residual（残留数，必须为 0）。
             residual = data.get("residual")
             if type(residual) is not int or residual < 0:
                 bad("$.data.residual", "rollback 需要返回 residual（非负整数）")
+            cleaned = data.get("cleaned_ids")
+            if not isinstance(cleaned, list):
+                bad("$.data.cleaned_ids", "rollback 需要返回 cleaned_ids 数组")
+            for index, item in enumerate(cleaned):
+                if not isinstance(item, str) or not item.strip() or len(item) > 256:
+                    bad(f"$.data.cleaned_ids[{index}]", "cleaned_ids 需要有效文档标识")
+            if "already_rolled_back" in data and type(data["already_rolled_back"]) is not bool:
+                bad("$.data.already_rolled_back", "必须为布尔值")
         else:
             bad("$.tool", "本接点未支持该探针")
         trace = data.get("trace_info")

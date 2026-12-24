@@ -139,6 +139,11 @@ def _audit_digest(data: Mapping[str, Any]) -> dict[str, Any]:
             for key in ("n_docs", "n_chunks", "n_chars", "corpus_sha256", "dataset_version")
             if key in stats
         }
+        # 真实 8110 使用 versionHash，旧夹具使用 version_hash；证据摘要统一为
+        # version_hash，且由 parse_probe_response 保证二者冲突时不会被接受。
+        version_hash = stats.get("versionHash", stats.get("version_hash"))
+        if version_hash is not None:
+            digest["corpus_stats"]["version_hash"] = version_hash
         for key in ("updated_at_coverage", "freshness_coverage"):
             if key in stats:
                 digest["corpus_stats"][key] = stats.get(key)
@@ -195,6 +200,7 @@ class HttpxReadOnlyProbeTransport:
         inject_timeout_ms: int = INJECT_SPEC.timeout_ms,
         rollback_timeout_ms: int = ROLLBACK_SPEC.timeout_ms,
         inject_token: str | None = None,
+        allow_inject: bool = True,
     ) -> None:
         try:
             if not isinstance(base_url, str) or not base_url.strip():
@@ -213,6 +219,8 @@ class HttpxReadOnlyProbeTransport:
                 or any(ord(c) <= 32 or ord(c) == 127 for c in kb)
             ):
                 raise ValueError
+            if type(allow_inject) is not bool:
+                raise ValueError
         except (ValueError, TypeError, httpx.InvalidURL):
             raise ConfigError(
                 "Probe 服务地址、Bearer 凭据、来源标记或知识库标识无效",
@@ -221,6 +229,9 @@ class HttpxReadOnlyProbeTransport:
         self._is_mock = is_mock
         self._kb = kb
         self._inject_token = inject_token
+        # 恢复/仅清理路径可以构造 allow_inject=False 的客户端：即使误调用
+        # probe.inject，也会在发出 HTTP 之前被硬性拒绝。
+        self._allow_inject = allow_inject
         self._closed = False
         self._catalog: ReadOnlyProbeObservation | None = None
         self._timeouts = {
@@ -251,6 +262,12 @@ class HttpxReadOnlyProbeTransport:
         self, tool: str, params: Mapping[str, Any], *, timeout_ms: int,
     ) -> ReadOnlyProbeObservation:
         _positive_timeout(timeout_ms)
+        if tool == "probe.inject" and not self._allow_inject:
+            raise ToolCallRejected(
+                "当前 Probe 客户端为恢复/仅清理模式，禁止注入",
+                error_code="INJECT_DISABLED",
+                detail={"tool": tool, "request_started": False},
+            )
         request = build_probe_request(tool, params, default_timeout_ms=timeout_ms)
         if self._closed:
             raise ConfigError("Probe HTTP 传输已关闭", error_code="PROBE_HTTP_CLOSED")
@@ -390,6 +407,13 @@ class HttpxReadOnlyProbeTransport:
                             },
                         )
                     if kind == "inject":
+                        if not self._allow_inject:
+                            raise ToolCallFailed(
+                                "当前 Probe 客户端为恢复/仅清理模式，禁止注入", probe=tool,
+                                error_code="INJECT_DISABLED",
+                                detail={"retryable": False, "is_mock": self.is_mock,
+                                        "request_started": False},
+                            )
                         # 注入专用令牌不从 Planner 参数取，只从受控配置读取；缺失则硬性拒绝。
                         if not self._inject_token:
                             raise ToolCallFailed(

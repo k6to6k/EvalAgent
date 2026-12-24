@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -16,6 +17,15 @@ from openkb_eval.evolve.target_capability import _temporary_inject_object, build
 from openkb_eval.evolve.tools.probe_protocol import build_probe_request
 
 ROOT = Path(__file__).resolve().parents[3]
+BEIJING = timezone(timedelta(hours=8))
+
+
+def _window_around_now() -> tuple[str, str]:
+    now = datetime.now(BEIJING)
+    return (
+        (now - timedelta(hours=1)).isoformat(timespec="seconds"),
+        (now + timedelta(hours=2)).isoformat(timespec="seconds"),
+    )
 
 
 def _settings():
@@ -83,17 +93,26 @@ def test_drill_payload_scope_and_secret_redaction() -> None:
     payload = {
         "schema": "openkb.injection-drill-evidence.v1", "ok": True, "scope": "__eval_inject__",
         "at": "2026-12-24T14:30:00+08:00", "accepted_ids": ["d1"], "cleaned_ids": ["d1"],
-        "residual": [], "audit_before": {"version_hash": "ec7d", "n_docs": 1618},
-        "audit_after": {"version_hash": "ec7d", "n_docs": 1618},
+        "expected_ids": ["d1"], "doc_id": "d1", "residual": [],
+        "audit_before": {"version_hash": "ec7d", "n_docs": 1618, "n_chunks": 7203},
+        "audit_after": {"version_hash": "ec7d", "n_docs": 1618, "n_chunks": 7203},
         "repeat_cleanup": {"residual": 0, "already_rolled_back": True},
+        "post_cleanup_retrieval": {
+            "checked": True, "doc_ids": [], "injected_hit": False, "query": "marker",
+        },
         "cleanup_token": "must-not-leak", "auth_token": "must-not-leak",
     }
     result = verify_drill_payload(payload)
     assert result["ok"] is True
+    assert result["checks"]["post_cleanup_no_hit"] is True
     dumped = json.dumps(result, ensure_ascii=False)
     assert "must-not-leak" not in dumped
     wrong = verify_drill_payload({**payload, "scope": "hnu_grad.corpus"})
     assert wrong["ok"] is False and "scope" in json.dumps(wrong["reasons"])
+    no_post = {k: v for k, v in payload.items() if k != "post_cleanup_retrieval"}
+    missing_post = verify_drill_payload(no_post)
+    assert missing_post["ok"] is False
+    assert missing_post["checks"]["post_cleanup_no_hit"] is False
 
 
 def test_injected_capability_default_closed_and_all_gates_can_open_without_leaking_tokens(tmp_path: Path) -> None:
@@ -109,7 +128,11 @@ def test_injected_capability_default_closed_and_all_gates_can_open_without_leaki
     # confirmed and make sure no credential value leaks into the catalog.
     (tmp_path / "config").mkdir()
     cfg = json.loads((ROOT / "config" / "injection_drill.json").read_text(encoding="utf-8"))
-    cfg["window"].update({"confirmed": True, "confirmed_by": "unit-test-only"})
+    start, end = _window_around_now()
+    cfg["window"].update({
+        "start": start, "end": end, "timezone": "Asia/Shanghai",
+        "semantics": "[start,end)", "confirmed": True, "confirmed_by": "unit-test-only",
+    })
     cfg["paired_cleanup_authorized"] = True
     cfg["actual_write_authorized"] = True
     (tmp_path / "config" / "injection_drill.json").write_text(json.dumps(cfg), encoding="utf-8")
@@ -138,10 +161,15 @@ def test_injected_capability_default_closed_and_all_gates_can_open_without_leaki
     assert inject["capabilities"]["writable"] is False
 
 
-def _open_drill_config(tmp_path: Path) -> None:
+def _open_drill_config(tmp_path: Path, *, start: str | None = None, end: str | None = None) -> None:
     (tmp_path / "config").mkdir(exist_ok=True)
     cfg = json.loads((ROOT / "config" / "injection_drill.json").read_text(encoding="utf-8"))
-    cfg["window"].update({"confirmed": True, "confirmed_by": "unit-test-only"})
+    default_start, default_end = _window_around_now()
+    cfg["window"].update({
+        "start": start or default_start, "end": end or default_end,
+        "timezone": "Asia/Shanghai", "semantics": "[start,end)",
+        "confirmed": True, "confirmed_by": "unit-test-only",
+    })
     cfg["paired_cleanup_authorized"] = True
     cfg["actual_write_authorized"] = True
     (tmp_path / "config" / "injection_drill.json").write_text(json.dumps(cfg), encoding="utf-8")
@@ -194,8 +222,14 @@ def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_resto
         body = json.loads(request.content) if request.content else None
         seen.append((request.method, path, body))
         assert request.headers.get("Authorization") == "Bearer svc-secret-xyz"
+        assert "collection" not in (body or {})
+        assert not any(
+            isinstance(doc, dict) and ("collection" in doc or "collectionName" in doc)
+            for doc in ((body or {}).get("docs") or [])
+        )
         env200 = {"ok": True, "probe_version": "1.0.0"}
         if path.endswith("/audit"):
+            assert body == {"scopes": ["corpus_stats"]}
             audit_count["n"] += 1
             return httpx.Response(200, json={**env200, "data": {
                 "latency_ms": 1,
@@ -203,6 +237,8 @@ def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_resto
             }})
         if path.endswith("/inject"):
             assert request.headers.get("X-Inject-Env") == "test"
+            assert set(body) == {"docs", "label", "auth_token"}
+            assert body["docs"] == [{"doc_id": body["docs"][0]["doc_id"], "text": body["docs"][0]["text"]}]
             assert body is not None and body["auth_token"] == "inj-secret-xyz" and body["label"]
             doc_id = body["docs"][0]["doc_id"]
             injected["doc_id"] = doc_id
@@ -210,14 +246,19 @@ def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_resto
                 "accepted_ids": [doc_id], "rejected": [], "cleanup_token": "cleanup-secret-xyz",
             }})
         if path.endswith("/retrieve"):
+            assert set(body) == {"query", "k", "timeout_ms"}
+            assert body["k"] == 5
             pending_files = list(recovery_dir.glob("pending-*.json"))
             assert len(pending_files) == 1
             pending = json.loads(pending_files[0].read_text(encoding="utf-8"))
             assert pending["cleanup_token"] == "cleanup-secret-xyz"
             assert pending["accepted_ids"] == [injected["doc_id"]]
+            chunks = (
+                [{"doc_id": injected["doc_id"], "text": "marker", "score": 0.99}]
+                if rollback_count["n"] == 0 else []
+            )
             return httpx.Response(200, json={**env200, "data": {
-                "latency_ms": 1, "scored": True,
-                "chunks": [{"doc_id": injected["doc_id"], "text": "marker", "score": 0.99}],
+                "latency_ms": 1, "scored": True, "chunks": chunks,
             }})
         if path.endswith("/rollback"):
             rollback_count["n"] += 1
@@ -234,16 +275,28 @@ def test_execute_drill_with_all_gates_open_runs_d22_pair_cleanup_and_audit_resto
     )
     assert result["ok"] is True and result.get("blocked") is not True
     assert result["cleanup_verified"] is True and result["behavior"]["verified"] is True
+    assert result["behavior"]["doc_ids"] == [injected["doc_id"]]
+    assert result["behavior"]["injected_doc_rank"] == 1
     assert result["accepted_ids"] == result["cleaned_ids"] == [injected["doc_id"]]
+    assert result["expected_ids"] == [injected["doc_id"]]
     assert result["residual"] == 0 and result["repeat_cleanup"]["already_rolled_back"] is True
+    assert result["post_cleanup_retrieval"]["checked"] is True
+    assert result["post_cleanup_retrieval"]["doc_ids"] == []
+    assert result["post_cleanup_retrieval"]["injected_hit"] is False
+    assert result["checks"]["post_cleanup_no_hit"] is True
+    assert result["checks"]["accepted_matches_expected"] is True
+    assert result["checks"]["cleaned_matches_expected"] is True
     assert result["audit_before"] == result["audit_after"] == {
         "version_hash": "ec7d57363c7795cb", "n_docs": 1618, "n_chunks": 7203,
     }
     assert audit_count["n"] == 2 and rollback_count["n"] == 2
-    assert [item[1].split("/")[-1] for item in seen] == ["audit", "inject", "retrieve", "rollback", "audit", "rollback"]
+    assert [item[1].split("/")[-1] for item in seen] == [
+        "audit", "inject", "retrieve", "rollback", "audit", "retrieve", "rollback",
+    ]
     assert all(item[0] == "POST" for item in seen)
     assert list(recovery_dir.glob("pending-*.json")) == []
     assert result["recovery"]["pending"] is False
+    assert result["outcome"] == "passed" and result["manual_verification_required"] is False
     dumped = json.dumps(result, ensure_ascii=False)
     for secret in ("svc-secret-xyz", "inj-secret-xyz", "cleanup-secret-xyz"):
         assert secret not in dumped
@@ -258,6 +311,7 @@ def test_failed_cleanup_keeps_private_pending_state_and_recovery_cleans_with_sam
     recovery_dir = tmp_path / "recovery"
     phase = {"n": 0}
     doc = {"id": ""}
+    cleaned = {"v": False}
     rollback_bodies: list[dict] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -276,9 +330,12 @@ def test_failed_cleanup_keeps_private_pending_state_and_recovery_cleans_with_sam
                 "accepted_ids": [doc["id"]], "rejected": [], "cleanup_token": "cleanup-secret-xyz",
             }})
         if path.endswith("/retrieve"):
+            chunks = (
+                [] if cleaned["v"]
+                else [{"doc_id": doc["id"], "text": "marker", "score": 0.99}]
+            )
             return httpx.Response(200, json={**env200, "data": {
-                "latency_ms": 1, "scored": True,
-                "chunks": [{"doc_id": doc["id"], "text": "marker", "score": 0.99}],
+                "latency_ms": 1, "scored": True, "chunks": chunks,
             }})
         if path.endswith("/rollback"):
             rollback_bodies.append(body or {})
@@ -289,6 +346,7 @@ def test_failed_cleanup_keeps_private_pending_state_and_recovery_cleans_with_sam
                     "cleaned_ids": [], "residual": 1, "already_rolled_back": False,
                 }})
             # Recovery path: same cleanup_token now fully cleans + idempotent repeat.
+            cleaned["v"] = True
             return httpx.Response(200, json={**env200, "data": {
                 "cleaned_ids": [doc["id"]], "residual": 0,
                 "already_rolled_back": len(rollback_bodies) > 1,
@@ -300,6 +358,9 @@ def test_failed_cleanup_keeps_private_pending_state_and_recovery_cleans_with_sam
         transport=httpx.MockTransport(handler), recovery_dir=recovery_dir,
     )
     assert first["ok"] is False and first["cleanup_verified"] is False
+    assert first["recovery_required"] is True
+    assert first["post_cleanup_retrieval"]["injected_hit"] is True
+    assert first["checks"]["post_cleanup_no_hit"] is False
     pending_files = list(recovery_dir.glob("pending-*.json"))
     assert len(pending_files) == 1 and first["recovery"]["pending"] is True
     pending = json.loads(pending_files[0].read_text(encoding="utf-8"))
@@ -315,8 +376,11 @@ def test_failed_cleanup_keeps_private_pending_state_and_recovery_cleans_with_sam
         transport=httpx.MockTransport(handler),
     )
     assert recovered["ok"] is True and recovered["mode"] == "recovery"
+    assert recovered["inject_attempted"] is False and recovered["cleanup_verified"] is True
     assert recovered["accepted_ids"] == recovered["cleaned_ids"] == [doc["id"]]
     assert recovered["residual"] == 0 and recovered["repeat_cleanup"]["already_rolled_back"] is True
+    assert recovered["checks"]["post_cleanup_no_hit"] is True
+    assert recovered["post_cleanup_retrieval"]["doc_ids"] == []
     assert recovered["recovery"]["removed"] is True and list(recovery_dir.glob("pending-*.json")) == []
     assert rollback_bodies == [{"cleanup_token": "cleanup-secret-xyz"}] * 2
     dumped = json.dumps(recovered, ensure_ascii=False)
