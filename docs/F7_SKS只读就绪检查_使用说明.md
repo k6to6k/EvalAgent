@@ -152,9 +152,8 @@ python scripts/sks_readiness.py --config <已填写的配置> --format markdown
 
 ## 7. 复现与验证
 
-完整测试与实测证据见本轮运行时目录：
-`D:\学习\KEYAN\openkb-eval_src\_b_f1f8_rerun_20261224_2135\f7\`（`README.md`、`F7_SKS与开源知识库对接表_草稿.md`、
-`evidence/`、`logs/`）。工作树内复现：
+完整测试与实测证据见本轮私有运行时目录 `<runtime>/f7/`（`README.md`、`F7_SKS与开源知识库对接表_草稿.md`、
+`evidence/`、`logs/`；不随仓库发布，关键副本见交接包）。工作树内复现：
 
 ```powershell
 $env:PYTHONPATH = "<候选工作树>\src"
