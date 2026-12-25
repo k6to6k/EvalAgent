@@ -552,12 +552,17 @@ def test_retest_config_default_and_linked_test_files_are_consistent() -> None:
     assert "受控联调" in str(auth["approved_by"])
     validate_scoped_retest_config(linked)
 
-    # First-round linked-test scope matches A's reply: fastgpt / fg_whitebox /
-    # QA-D1 / recall_in_domain (k=5 lives in baseline_acceptance.json).
-    assert linked["target_id"] == "fastgpt"
-    assert linked["adapter_id"] == "fg_whitebox"
+    # 2026-12-25 baseline switch: the linked-test config now targets the new
+    # fresh-package company baseline (RUN-20261224-0001 / company QA-D1 119),
+    # not the deprecated HNU/old-QA-D1 220 path.  k=5 and the observation-only
+    # scope live in baseline_acceptance.json.
+    assert linked["target_id"] == "fastgpt_company_insurance"
+    assert linked["adapter_id"] == "fg_whitebox_company"
     assert linked["dataset_id"] == "QA-D1"
+    assert linked["dataset_version"] == "7096430d542668be"
     assert linked["metric_ids"] == ["recall_in_domain"]
+    assert linked["baseline_task_id"] == "RUN-20261224-0001"
+    assert linked["baseline_batch_id"] == "11dadfa2a1324bb387b3d7be9dad9dea"
 
 
 def test_linked_test_config_is_isolated_to_controlled_profile() -> None:

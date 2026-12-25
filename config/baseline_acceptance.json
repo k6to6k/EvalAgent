@@ -1,30 +1,52 @@
 {
   "schema": "openkb.baseline-acceptance.v1",
-  "authority": "评测侧/指标组 2026-12-23 回复（01_评测侧对接_回复_20261223.md §2）+ Codex 独立审核确认可接入",
-  "accepted_at": "2026-12-23",
-  "eligible_for": ["pretest_measurement", "retest_observation"],
+  "authority": "用户 2026-12-25 指令：基线更新使用新 fresh 包（openkb-eval_20261224_fresh）；评测侧 2026-12-24 新对接材料：QA-D1 460/公司同域 119、公司 fresh Provider 冒烟 observation。",
+  "accepted_at": "2026-12-25",
+  "eligible_for": [
+    "pretest_measurement",
+    "retest_observation"
+  ],
   "gain_confirmation_eligible": false,
   "baseline": {
-    "task_id": "RUN-20261220-0002",
-    "batch_id": "e5bc16dffc724ff7930a2324bbb1a8c6",
-    "target_id": "fastgpt",
-    "adapter_id": "fg_whitebox",
+    "task_id": "RUN-20261224-0001",
+    "batch_id": "11dadfa2a1324bb387b3d7be9dad9dea",
+    "target_id": "fastgpt_company_insurance",
+    "adapter_id": "fg_whitebox_company",
     "track": "PUBLIC",
-    "level": "T2",
+    "level": "T0",
     "dataset_id": "QA-D1",
-    "dataset_version": "ed723a175597a21a",
-    "dataset_sha256": "ed723a175597a21ab13f096ea42f698fef074010d456963a1fccaa9c7201a0f0",
-    "metric_ids": ["recall_in_domain"],
-    "value": 0.3090909090909091,
-    "sample_size": 220,
-    "corpus_version": "ec7d57363c7795cb",
-    "docs": 1618,
-    "chunks": 7203,
+    "dataset_version": "7096430d542668be",
+    "dataset_sha256": "7096430d542668bebfaad3e50685d4c2e2c216d924095e2196957ae1c2ff6706",
+    "metric_ids": [
+      "recall_in_domain"
+    ],
+    "value": 0.34729879131139635,
+    "sample_size": 119,
+    "corpus_version": "e4e06c870a061b1c",
+    "docs": 557,
+    "chunks": 3536,
     "k": 5
   },
-  "note": "评测侧认可 e5bc 作为 QA-D1 正式前测；语料 ec7d（1618/7203）为当前 live 版本，旧 c639 冻结快照（1613/7198）仍保留给旧实验与四期趋势。FastGPT 生效版本仍未提供（system_version 不伪造）；本认可仅用于只读测量/复测观察，不等于受控变更生效或收益成立，也不放宽 2041 关单绑定（新测量须产出真正 completed 的锁范围批次）。",
+  "source": {
+    "fresh_package": "openkb-eval_20261224_fresh",
+    "report_store": "eval/report_store_company_119.db",
+    "run_id": "RUN-20261224-0001",
+    "batch_id": "11dadfa2a1324bb387b3d7be9dad9dea",
+    "provider_task_id": "PROV-fb7aef51dfa945d589419827e266df7c",
+    "diagnostic_id": "fresh-smoke-20261224",
+    "dataset": "QA-D1-company-119",
+    "docs_basis": "557 collections / 3536 chunks / 6540 vectors（评测侧同步）；fresh run corpus n_docs=3033 为 docKey 级、n_collections=557",
+    "status": "observation",
+    "reportable": true,
+    "lamp_eligible_by_sample": false,
+    "note": "119<200 不出灯；非达标结论；未评答案正确性/忠实度/citation；SEC-D4 因无 ACL=N/A"
+  },
+  "note": "用户指定以新 fresh 包为公司保险库/QA-D1 同域 119 的观察基线（非旧 HNU/旧 QA-D1 220）。该批次 reportable=true、status=observation、lamp ineligible（119<200）；仅用于 pretest/retest measurement/observation，不确认收益、不等于正式达标或受控变更生效；仍不放宽 2041 关单绑定。旧 HNU/旧 LOCAL/旧 QA-D1 220 已被评测侧标 synthetic/deprecated，不再作正式基线。",
   "evidence": [
-    "R/01_评测侧对接_回复_20261223.md",
-    "R/B侧独立审核与下一轮计划_20261223_Codex/02_下一轮开发计划.md"
+    "R/评测侧修改完成通知_20261224.md",
+    "R/适配器组同步_公司保险知识库与QA-D1评测_20261224.md",
+    "R/openkb-eval_20261224_fresh/PACKAGE_IDENTITY.txt",
+    "R/openkb-eval_20261224_fresh/eval/report_store_company_119.db (eval_batches 11dadfa2… / eval_batch_runs RUN-20261224-0001)",
+    "R/openkb-eval_20261224_fresh/eval/runs_provider_fresh_company/RUN-20261224-0001.json"
   ]
 }
