@@ -1,0 +1,101 @@
+{
+  "description": "Simulated FastGPT corpus growth for EvalAgent shared-input trend check",
+  "target_system": "fastgpt",
+  "adapter": "fg_whitebox",
+  "dataset": "LOCAL-2026-EXPANDED",
+  "qa_path": "D:\\openkb-eval\\_gitee\\openkb-eval-main\\eval\\datasets\\LOCAL-2026-EXPANDED\\qa.jsonl",
+  "question_dataset_version": "ed723a175597a21a",
+  "shared_db": "D:\\openkb-eval\\_gitee\\openkb-eval-main\\eval\\agent_input\\shared_v13.sqlite3",
+  "dates_note": "only shared-DB dates of synthetic batches are fabricated; report_store dates remain actual",
+  "stages": [
+    {
+      "stage": 1,
+      "doc_count": 500,
+      "chunk_count": 2355,
+      "unique_doc_keys": 496,
+      "corpus_version": "22a2ed1f4b586d0b",
+      "date": "2026-10-05",
+      "week": "2026-10-05",
+      "batch_ids": [
+        "4a53ec74bb144725a2dbde51f53c5685",
+        "9d166a8a00664927b2f5d27eefef8921"
+      ],
+      "main_batch_id": "4a53ec74bb144725a2dbde51f53c5685",
+      "run_ids": [
+        "RUN-20261218-0009"
+      ],
+      "dataset_versions": [
+        "ed723a175597a21a"
+      ],
+      "actual_eval_started_at": "2026-12-18T13:14:28.367336+00:00",
+      "actual_eval_finished_at": "2026-12-18T13:18:32.900601+00:00"
+    },
+    {
+      "stage": 2,
+      "doc_count": 900,
+      "chunk_count": 4216,
+      "unique_doc_keys": 894,
+      "corpus_version": "71719c3d576fc85f",
+      "date": "2026-10-12",
+      "week": "2026-10-12",
+      "batch_ids": [
+        "85f2b717b2b34b7a92aef09e9c886f7f",
+        "ec3d7f5ea5d54bffb89daa1de3c4b214"
+      ],
+      "main_batch_id": "ec3d7f5ea5d54bffb89daa1de3c4b214",
+      "run_ids": [
+        "RUN-20261218-0010"
+      ],
+      "dataset_versions": [
+        "ed723a175597a21a"
+      ],
+      "actual_eval_started_at": "2026-12-18T13:18:42.955905+00:00",
+      "actual_eval_finished_at": "2026-12-18T13:22:22.623421+00:00"
+    },
+    {
+      "stage": 3,
+      "doc_count": 1300,
+      "chunk_count": 5865,
+      "unique_doc_keys": 1288,
+      "corpus_version": "8f7632fd4e9369ac",
+      "date": "2026-10-19",
+      "week": "2026-10-19",
+      "batch_ids": [
+        "802785afd1104520a89f91708387232c",
+        "dd67ef47585f4137acf666c039e1a552"
+      ],
+      "main_batch_id": "dd67ef47585f4137acf666c039e1a552",
+      "run_ids": [
+        "RUN-20261218-0011"
+      ],
+      "dataset_versions": [
+        "ed723a175597a21a"
+      ],
+      "actual_eval_started_at": "2026-12-18T13:22:28.263920+00:00",
+      "actual_eval_finished_at": "2026-12-18T13:25:54.730494+00:00"
+    },
+    {
+      "stage": 4,
+      "doc_count": 1613,
+      "chunk_count": 7198,
+      "unique_doc_keys": 1597,
+      "corpus_version": "c6390efdbf7851de",
+      "date": "2026-10-26",
+      "week": "2026-10-26",
+      "batch_ids": [
+        "aa319cc17e4d473a8caf24d9777b98bf",
+        "b6351b7c28bc45348742090439787daf"
+      ],
+      "main_batch_id": "aa319cc17e4d473a8caf24d9777b98bf",
+      "run_ids": [
+        "RUN-20261218-0012"
+      ],
+      "dataset_versions": [
+        "ed723a175597a21a"
+      ],
+      "actual_eval_started_at": "2026-12-18T13:26:06.326960+00:00",
+      "actual_eval_finished_at": "2026-12-18T13:30:23.241695+00:00"
+    }
+  ],
+  "latest_batch_id": "aa319cc17e4d473a8caf24d9777b98bf"
+}

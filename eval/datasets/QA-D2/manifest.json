@@ -1,0 +1,9 @@
+{
+  "name": "QA-D2",
+  "n_cases": 40,
+  "sha256": "688c29c125b2720a4984194dd4830612b919b2b3737466b01d9473ca752a09e2",
+  "purpose": "跨域检索：题面来自非主域，检验换域后召回是否保持",
+  "derived_from": "kb/demo_zh_wiki/qa.jsonl + docs.jsonl",
+  "main_domain": "人物",
+  "cross_domain": "地理/节日"
+}

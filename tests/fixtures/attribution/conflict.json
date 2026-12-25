@@ -1,0 +1,30 @@
+{
+  "_comment": "证据冲突：检索指标下降，但探针记录显示检索命中正常；两条直接证据互相矛盾。应判 EVIDENCE_CONFLICT 且不生成提案（生成提案等于强行选边）。",
+  "attribution": {
+    "attribution_id": "ATTR-{run_id}",
+    "incident_ref": "INC-{run_id}",
+    "status": "EVIDENCE_CONFLICT",
+    "root_cause_class": null,
+    "hypothesis": "指标侧与探针侧结论相反，需先核对口径再判断根因",
+    "evidence_chain": [
+      {
+        "evidence_id": "{first_evidence}",
+        "source": "METRIC_RESULT",
+        "locator": "mock://metric.run/step-2",
+        "supports": "该周期召回指标明显低于基线"
+      }
+    ],
+    "contradicting_evidence": [
+      "同一批题目的检索探针记录显示命中 gold 的题目比例与基线基本一致，与指标侧的下降结论相反"
+    ],
+    "missing_evidence": [
+      "指标计算所用样本与探针抽样是否同一批次",
+      "指标计算的 dataset_version 与探针 query 时使用的题库版本是否一致"
+    ],
+    "confidence_note": "两条直接证据互斥，本次不选边",
+    "needs_further_probe": false,
+    "proposed_checks": [],
+    "source_run_ids": ["{run_id}"]
+  },
+  "change_proposals": []
+}

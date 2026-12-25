@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>评测运行 · OpenKB-Eval</title>
+<style>
+/* 时间段选择器 */
+.range-bar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:11px}
+.range-bar .rb-label{font-size:12px;color:var(--text-3)}
+.time-seg{display:flex;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+.time-seg button{border:none;background:#fff;color:var(--text-2);padding:5px 12px;font-size:12.2px;cursor:pointer;font-family:inherit;border-right:1px solid var(--border);white-space:nowrap}
+.time-seg button:last-child{border-right:none}
+.time-seg button:hover{background:#F8FAFD;color:var(--text)}
+.time-seg button.on{background:var(--primary);color:#fff;font-weight:600}
+.range-custom{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-2)}
+.range-custom input[type=date]{border:1px solid var(--border);border-radius:6px;padding:4px 8px;font-size:12px;font-family:inherit;outline:none;color:var(--text)}
+.range-custom input[type=date]:focus{border-color:var(--primary)}
+.range-tip{margin-left:auto;font-size:12px;color:var(--text-3)}
+
+:root{
+  --bg:#F7F8FA;--surface:#FFFFFF;--border:#E4E7EC;--border-2:#EEF0F3;
+  --text:#182230;--text-2:#475467;--text-3:#667085;
+  --primary:#165DFF;--primary-dk:#0E42D2;--primary-bg:#EAF0FF;
+  --green:#16a34a;--green-tx:#15803d;--green-bg:#E9F6EE;
+  --amber:#d97706;--amber-tx:#b45309;--amber-bg:#FBF2E3;
+  --red:#dc2626;--red-tx:#b91c1c;--red-bg:#FDEDED;
+  --gray:#98A2B3;--gray-bg:#F2F4F7;
+  --shadow-card:0 1px 2px rgba(16,24,40,.05);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+.shell{display:flex;min-height:100vh;min-width:1180px}
+.sidebar{width:212px;flex-shrink:0;background:#1D2838;color:#CBD5E1;display:flex;flex-direction:column;position:sticky;top:0;height:100vh;transition:width .18s}
+.sidebar.collapsed{width:64px}
+.sidebar.collapsed .brand-text,.sidebar.collapsed .nav-item span:not(.nav-badge),.sidebar.collapsed .nav-group,.sidebar.collapsed .sidebar-foot{display:none}
+.sidebar.collapsed .nav-item{justify-content:center;padding:8px 0}
+.sidebar.collapsed .nav-badge{display:none}
+.sidebar.collapsed .brand{justify-content:space-between;padding:15px 5px 13px}
+.side-toggle{width:22px;height:22px;border-radius:5px;background:transparent;border:1px solid rgba(255,255,255,.16);color:#8FA0B7;font-size:12px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0;flex-shrink:0;margin-left:auto}
+.side-toggle:hover{background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.3)}
+.brand{display:flex;align-items:center;gap:9px;padding:15px 14px 13px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand-mark{width:30px;height:30px;border-radius:6px;background:#165DFF;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand-name{font-size:14px;font-weight:600;color:#fff}
+.brand-sub{font-size:12px;color:#8FA0B7;margin-top:1px}
+.nav{flex:1;padding:10px 10px;overflow-y:auto}
+.nav-group{font-size:12px;color:#74869F;padding:12px 8px 5px;letter-spacing:.4px}
+.nav-item{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:6px;color:#C2CEDD;font-size:13px;margin-bottom:2px}
+.nav-item svg{flex-shrink:0;opacity:.85}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav-item.active{background:#165DFF;color:#fff}
+.nav-badge{margin-left:auto;background:#dc2626;color:#fff;font-size:12px;border-radius:8px;padding:0 6px;line-height:16px}
+.sidebar-foot{padding:11px 14px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#74869F}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 22px;height:54px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20}
+.page-title{font-size:16px;font-weight:600}
+.page-sub{font-size:12px;color:var(--text-3);margin-top:1px}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.selector{display:flex;align-items:center;gap:6px;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;padding:5px 8px;font-size:12px;color:var(--text-2)}
+.selector select{border:none;background:transparent;font-size:12px;color:var(--text);outline:none;font-family:inherit}
+/* 评测助手：顶栏内嵌入口 + 下拉面板 */
+.cop-trigger{display:flex;align-items:center;gap:8px;background:#F4F6F8;border:1px solid var(--border);border-radius:6px;padding:6px 10px;font-size:12.3px;color:var(--text-3);cursor:pointer;font-family:inherit;min-width:230px;text-align:left}
+.cop-trigger:hover{border-color:#B9CDF9;background:#fff}
+.cop-trigger .kbd{margin-left:auto;font-size:12px;color:var(--text-3);border:1px solid var(--border);border-radius:3px;padding:0 4px;background:#fff;line-height:15px}
+.cop-wrap{position:relative}
+.cop-panel{z-index:200;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 12px 34px rgba(16,24,40,.18);display:flex;flex-direction:column;overflow:hidden}
+.cop-panel[hidden]{display:none}
+/* AI 悬浮球 */
+.ai-fab{position:fixed;right:24px;bottom:24px;width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#165DFF,#0E42D2);box-shadow:0 8px 22px rgba(22,93,255,.34);display:flex;align-items:center;justify-content:center;cursor:grab;z-index:300;transition:transform .16s,box-shadow .16s,width .18s,height .18s,border-radius .18s}
+.ai-fab svg{pointer-events:none}
+.ai-fab:hover{transform:scale(1.06);box-shadow:0 10px 26px rgba(22,93,255,.42)}
+.ai-fab.dragging{opacity:.72;cursor:grabbing;transform:scale(1.04);transition:none}
+.ai-fab.hidden{opacity:0;transform:scale(.6);pointer-events:none}
+.ai-fab.docked{width:20px;height:64px;border-radius:10px 0 0 10px;right:0;cursor:pointer}
+.ai-fab.docked svg{width:12px;height:12px}
+.ai-fab-dot{position:absolute;top:5px;right:5px;width:10px;height:10px;border-radius:50%;background:#dc2626;border:2px solid #fff}
+.ai-fab.docked .ai-fab-dot{top:2px;right:2px;width:8px;height:8px}
+.ai-fab.toast-off .ai-fab-dot{display:none}
+.ai-fab-panel{position:fixed;right:24px;bottom:84px;width:400px;max-height:calc(100vh - 120px)}
+.cop-head{display:flex;align-items:center;gap:9px;padding:12px 15px;border-bottom:1px solid var(--border);background:#FAFBFC}
+.cop-head b{font-size:13px}
+.cop-head span{font-size:12px;color:var(--text-3)}
+.cop-close{margin-left:auto;border:none;background:transparent;color:var(--text-3);font-size:16px;cursor:pointer;line-height:1;padding:2px 6px}
+.cop-body{padding:12px 14px;overflow-y:auto;flex:1}
+.msg{margin-bottom:11px;max-width:90%}
+.msg .who{font-size:12px;color:var(--text-3);margin-bottom:3px}
+.msg .bub{border-radius:8px;padding:8px 12px;font-size:12.3px;line-height:1.6}
+.msg.u{margin-left:auto}
+.msg.u .bub{background:var(--primary-bg);color:#0E42D2}
+.msg.u .who{text-align:right}
+.msg.a .bub{background:#F4F6F8;color:var(--text);border:1px solid var(--border-2)}
+.msg.a .bub b{font-weight:600}
+.msg.a .ref{display:inline-block;font-size:12px;color:var(--primary);margin:3px 5px 0 0;cursor:pointer}
+.msg.a .ref:hover{text-decoration:underline}
+.param-card{margin-top:7px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:hidden}
+.param-card .ph{font-size:12px;color:var(--text-3);padding:6px 10px;background:#FAFBFC;border-bottom:1px solid var(--border-2)}
+.param-card .pr{display:flex;justify-content:space-between;font-size:12px;padding:5px 10px;border-bottom:1px solid var(--border-2)}
+.param-card .pr:last-of-type{border-bottom:none}
+.param-card .pr b{font-weight:600}
+.param-card .pc{padding:8px 10px;text-align:right}
+.param-card .pc button{border:none;background:var(--primary);color:#fff;border-radius:5px;padding:5px 14px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}
+.cop-input{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--border);background:#FAFBFC}
+.cop-input input{flex:1;border:1px solid var(--border);border-radius:6px;padding:7px 11px;font-size:12.3px;outline:none;font-family:inherit}
+.cop-input input:focus{border-color:var(--primary)}
+.cop-input button{border:none;background:#1D2838;color:#fff;border-radius:6px;padding:7px 15px;font-size:12px;cursor:pointer;font-family:inherit}
+.cop-hints{padding:0 14px 11px;font-size:12px;color:var(--text-3);line-height:1.6}
+.avatar{width:29px;height:29px;border-radius:50%;background:#D9E4F5;color:#0E42D2;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
+.content{padding:12px 22px 12px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-card)}
+.section-head{display:flex;align-items:center;gap:10px;margin:11px 0 7px}
+.section-title{font-size:14px;font-weight:600}
+.section-note{font-size:12px;color:var(--text-3)}
+
+.run-grid{display:grid;grid-template-columns:1fr 348px;gap:13px;align-items:stretch}
+.run-card{padding:15px 18px}
+.run-head{display:flex;align-items:center;gap:10px}
+.run-id{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums}
+.badge{display:inline-block;font-size:12px;padding:1px 8px;border-radius:4px;font-weight:600}
+.badge-blue{background:var(--primary-bg);color:var(--primary-dk)}
+.badge-green{background:var(--green-bg);color:var(--green-tx)}
+.badge-red{background:var(--red-bg);color:var(--red-tx)}
+.badge-gray{background:var(--gray-bg);color:var(--text-3)}
+.badge-amber{background:var(--amber-bg);color:var(--amber-tx)}
+.run-meta{font-size:12px;color:var(--text-3);margin-top:5px}
+.progress-row{display:flex;align-items:center;gap:12px;margin-top:14px}
+.progress{flex:1;min-width:0;height:8px;border-radius:5px;background:var(--gray-bg);overflow:hidden}
+.progress i{display:block;height:100%;width:62%;background:var(--primary);border-radius:4px}
+.progress-num{font-size:15px;font-weight:700;color:var(--primary-dk);font-variant-numeric:tabular-nums}
+.eta{font-size:11px;color:var(--text-3);white-space:nowrap}
+.meta-chips{margin-left:auto;display:flex;gap:12px}
+.meta-chips i{font-style:normal;font-size:11px;color:var(--text-3);white-space:nowrap}
+.mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}
+#warnOnly.on{background:var(--primary-bg);border-color:#9DBBF9;color:var(--primary-dk)}
+.progress-label{font-size:12px;color:var(--text-3);margin-left:auto}
+.metric-status{margin-top:15px;border-top:1px solid var(--border-2)}
+.ms-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px dashed var(--border-2);font-size:12.5px}
+.ms-row:last-child{border-bottom:none}
+.ms-name{width:210px;font-weight:500}
+.ms-state{width:64px}
+.ms-detail{color:var(--text-3);font-size:12px;margin-left:auto;text-align:right}
+.ms-val{font-variant-numeric:tabular-nums;font-weight:600}
+.mini-progress{width:110px;height:5px;border-radius:3px;background:var(--gray-bg);overflow:hidden}
+.mini-progress i{display:block;height:100%;background:var(--primary)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex-shrink:0}
+.dot-green{background:var(--green)}.dot-amber{background:var(--amber)}.dot-gray{background:var(--gray)}.dot-blue{background:var(--primary)}
+.log-box{margin-top:13px;background:#101826;border-radius:6px;padding:11px 13px;font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:12px;line-height:1.75;color:#A9BCD4;overflow-y:auto}
+.log-box .t{color:#5E7188}
+.log-box .warn{color:#E2A23C}
+.log-box .ok{color:#57C08A}
+.log-box .info{color:#7FA6E8}
+
+.form-card{padding:15px 17px}
+.form-card h3{font-size:13.5px;font-weight:600;margin-bottom:2px}
+.form-card .sub{font-size:12px;color:var(--text-3);margin-bottom:12px}
+.f-group{margin-bottom:13px}
+.f-label{display:block;font-size:12px;color:var(--text-2);margin-bottom:5px;font-weight:500}
+.f-label .req{color:var(--red)}
+.f-select,.f-input{width:100%;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12.5px;font-family:inherit;color:var(--text);background:#fff;outline:none}
+.f-select:focus,.f-input:focus{border-color:#9DBBF9;box-shadow:0 0 0 3px rgba(22,93,255,.08)}
+.check-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+.check-item{display:flex;align-items:center;gap:7px;font-size:12.3px;color:var(--text-2);background:#FAFBFC;border:1px solid var(--border-2);border-radius:6px;padding:6px 9px;cursor:pointer}
+.check-item input{accent-color:var(--primary)}
+.check-item .n{color:var(--text-3);font-size:12px;margin-left:auto;font-variant-numeric:tabular-nums}
+.radio-row{display:flex;gap:14px}
+.radio-item{display:flex;align-items:center;gap:6px;font-size:12.3px;color:var(--text-2)}
+.radio-item input{accent-color:var(--primary)}
+.submit-btn{width:100%;border:none;background:var(--primary);color:#fff;border-radius:6px;padding:9px 0;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap}
+.run-foot{display:flex;gap:10px;margin-top:14px}
+.run-foot .submit-btn{flex:1;width:auto;padding:9px 0}
+.ghost-btn{flex:0 0 96px;border:1px solid var(--border);background:#fff;color:var(--text-2);border-radius:6px;padding:9px 0;font-size:13px;cursor:pointer;font-family:inherit}
+.ghost-btn:hover{border-color:#9DBBF9;color:var(--primary);background:var(--primary-bg)}
+.ghost-btn:active{background:#EBF3FF}
+.submit-btn:hover{background:var(--primary-dk)}
+.form-tip{font-size:12px;color:var(--text-3);margin-top:9px;line-height:1.6}
+
+.tbl-wrap{overflow-x:auto}
+table.tbl{width:100%;border-collapse:collapse;white-space:nowrap}
+.tbl th{font-size:12px;color:var(--text-3);font-weight:500;text-align:left;padding:7px 12px;border-bottom:1px solid var(--border);background:#FAFBFC}
+.tbl td{padding:7px 12px;border-bottom:1px solid var(--border-2);font-size:12.5px;vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tr:hover td{background:#F8FAFD}
+.status-cell{display:flex;align-items:center;gap:6px}
+.cell-link{color:var(--primary);cursor:pointer}
+.cell-link:hover{text-decoration:underline}
+.sub{font-size:12px;color:var(--text-3);margin-top:2px;white-space:normal;max-width:300px}
+  .batch-tbl td .sub{display:block;font-size:11px;margin-top:1px}
+.filter-bar{display:flex;gap:8px;align-items:center}
+  .batch-count{font-size:12px;color:var(--text-3)}
+.filter-chip{border:1px solid var(--border);background:#fff;border-radius:14px;padding:4px 12px;font-size:12px;color:var(--text-2);cursor:pointer;font-family:inherit}
+.filter-chip.on{background:var(--primary-bg);border-color:#9DBBF9;color:var(--primary-dk);font-weight:600}
+#toast{position:fixed;bottom:26px;right:26px;background:#1D2838;color:#fff;font-size:12.5px;padding:9px 16px;border-radius:6px;box-shadow:0 6px 18px rgba(16,24,40,.22);opacity:0;transform:translateY(8px);pointer-events:none;transition:all .22s;z-index:99}
+#toast.show{opacity:1;transform:translateY(0)}
+
+    /* A4② 统一空状态 */
+    .empty-state{padding:34px 20px;text-align:center;color:var(--text-3);line-height:1.7}
+    .empty-state .es-ic{font-size:26px;opacity:.45;margin-bottom:8px}
+    .empty-state .es-t{font-size:13px;color:var(--text-2);margin-bottom:5px;font-weight:600}
+    .empty-state .es-g{font-size:12px}
+
+    /* A6 助手浮层反馈态 */
+    .cop-msg-tip{padding:9px 13px;margin:0 13px 9px;border-radius:6px;font-size:12px;line-height:1.6;display:none}
+    .cop-msg-tip.err{display:block;background:#FEF3F2;border:1px solid #FDA29B;color:#B42318}
+    .cop-msg-tip.ok{display:block;background:#ECFDF3;border:1px solid #A6F4C5;color:#027A48}
+  
+    /* A4 表单校验 / 未就绪态 */
+    .f-err{border-color:#D92D20 !important;background:#FEF3F2 !important}
+    .f-err-msg{color:#D92D20;font-size:12px;margin-top:5px;display:none}
+    .f-err-msg.show{display:block}
+    .btn-disabled{background:#E4E7EC !important;color:#98A2B3 !important;cursor:not-allowed !important;pointer-events:none}
+    .btn-disabled-note{font-size:12px;color:var(--text-3);margin-top:6px;display:block}
+
+    /* 修订A：模态框 + 摘要条 + 日志折叠 + 筛选合并 */
+    .run-grid{grid-template-columns:1fr}
+    .modal-overlay{position:fixed;inset:0;background:rgba(16,24,40,.32);z-index:100;display:flex;align-items:center;justify-content:center}
+    .modal-overlay[hidden]{display:none}
+    .modal-box{background:var(--surface);border-radius:10px;width:480px;max-height:82vh;overflow-y:auto;box-shadow:0 20px 48px rgba(16,24,40,.18)}
+    .modal-head{display:flex;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border)}
+    .modal-head b{font-size:14px}
+    .modal-head .sub{font-size:12px;color:var(--text-3);margin-left:8px}
+    .modal-close{margin-left:auto;border:none;background:none;font-size:18px;color:var(--text-3);cursor:pointer;padding:2px 8px}
+    .modal-body{padding:16px 18px}
+    .new-run-btn{border:1px solid var(--primary);background:var(--primary-bg);color:var(--primary-dk);border-radius:6px;padding:7px 18px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap}
+    .new-run-btn:hover{background:#D6E4FF}
+    .summary-bar{display:flex;align-items:center;gap:18px;margin-top:12px;font-size:12px;color:var(--text-2)}
+    .summary-bar .sb{display:flex;align-items:center;gap:6px}
+    .summary-bar .sb i{font-style:normal;font-size:13px;font-weight:650;color:var(--text);font-variant-numeric:tabular-nums}
+    .mp-list{margin-top:10px}
+    .mp-done-toggle{font-size:12px;color:var(--text-3);cursor:pointer;padding:5px 0;user-select:none}
+    .mp-done-toggle:hover{color:var(--text-2)}
+    .log-toggle{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-3);cursor:pointer;margin-top:12px;padding:6px 0;border-top:1px solid var(--border-2)}
+    .log-toggle:hover{color:var(--text-2)}
+    .log-toggle .arrow{transition:transform .15s;font-size:10px}
+    .log-box{margin-top:0}
+    .log-wrap[hidden] .log-box{display:none}
+    .fgroup-label{font-size:12px;color:var(--text-3)}
+    .fgroup-label.fgroup-gap{margin-left:12px}
+    .run-search{margin-left:auto;border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:12px;width:210px;font-family:inherit;outline:none;color:var(--text);background:#fff}
+    .run-search:focus{border-color:var(--primary)}
+    .run-search::placeholder{color:var(--text-3)}
+    .action-bar{display:flex;align-items:center;gap:14px;margin-bottom:16px}
+    .action-btn{border:none;background:var(--primary);color:#fff;border-radius:7px;padding:9px 22px;font-size:13.5px;font-weight:600;cursor:pointer;font-family:inherit;white-space:nowrap;box-shadow:0 2px 8px rgba(22,93,255,.2)}
+    .action-btn:hover{background:var(--primary-dk)}
+.action-btn.ghost{background:#fff;color:var(--primary);border:1px solid #C7D9FB;box-shadow:none}
+.action-btn.ghost:hover{background:#EBF3FF;border-color:#9DBBF9}
+.action-btn.ghost[aria-expanded="true"]{background:#EBF3FF;border-color:var(--primary)}
+    .zone-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:10px;align-items:stretch}
+    .zone-grid > .card{display:flex;flex-direction:column;min-height:0}
+    .zone-head{display:flex;align-items:center;gap:8px;padding:9px 16px 6px}
+    .zone-title{font-size:13px;font-weight:650}
+    .zone-note{font-size:11.5px;color:var(--text-3)}
+    .zone-body{padding:0 16px 9px;flex:1;min-height:0}
+    .ev-row{display:flex;align-items:center;gap:8px;padding:4px 0;border-top:1px solid var(--border-2);font-size:12px}
+    .ev-row:first-child{border-top:none}
+    .ev-row .t{color:var(--text-3);font-variant-numeric:tabular-nums;flex-shrink:0;width:44px}
+    .ev-row .tx{color:var(--text-2);flex:1}
+    .ev-row .val{font-weight:600;font-variant-numeric:tabular-nums;flex-shrink:0}
+    .rep-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border-2);font-size:12px;cursor:pointer}
+    .rep-row:first-child{border-top:none}
+    .rep-row:hover .rep-name{color:var(--primary)}
+    .rep-row .rep-name{color:var(--text-2);flex:1}
+    .rep-row .rep-time{color:var(--text-3);flex-shrink:0;font-variant-numeric:tabular-nums}
+    .new-run-btn{display:none !important}
+    /* 修订C：跑一次 / 设规则拆分 */
+  .lv-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+  .lv-card{position:relative;display:block;border:1px solid var(--border);border-radius:8px;padding:10px 12px;cursor:pointer;transition:all .15s;background:#fff}
+  .lv-card:hover{border-color:#9DBBF9}
+  .lv-card.on{border-color:var(--primary);background:var(--primary-bg)}
+  .lv-card input{position:absolute;opacity:0}
+  .lv-card b{display:block;font-size:12.8px;font-weight:650;color:var(--text)}
+  .lv-card span{display:block;font-size:11.8px;color:var(--text-3);margin-top:2px}
+  .lv-card i{font-style:normal;font-size:11px;color:var(--primary-dk);background:rgba(22,93,255,.09);border-radius:3px;padding:0 6px;line-height:17px;display:inline-block;margin-top:5px}
+  .lv-card:not(.on) i{color:var(--text-3);background:var(--gray-bg)}
+  .rc-kv b{font-weight:500;color:var(--text-2)}
+  /* 修订D：视图切换 / 自动运行管理 */
+  /* 修订E：自动评测规则表 */
+  .op-btn{border:1px solid #9DBBF9;background:#fff;color:var(--primary);border-radius:5px;padding:3px 10px;font-size:12px;cursor:pointer;font-family:inherit;margin-left:6px}
+  .op-btn:hover{background:var(--primary-bg)}
+  .op-btn.ghost2{border-color:var(--border);color:var(--text-2)}
+  #logCard.flash{outline:2px solid var(--primary);outline-offset:2px;border-radius:8px;animation:logFlash 1.2s ease-out}
+  @keyframes logFlash{0%{outline-color:var(--primary)}100%{outline-color:transparent}}
+  .op-btn.on{background:var(--primary);border-color:var(--primary);color:#fff}
+  .op-btn.ghost2:hover{border-color:#9DBBF9;color:var(--primary);background:#fff}
+  /* 修订F：运行中规则 + 历史展开 */
+  .run-dot{animation:runPulse 1.2s infinite}
+  @keyframes runPulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .mp-list{max-height:260px;overflow-y:auto;overflow-x:hidden}
+  /* 指标进度行 */
+  .mp-row{display:flex;align-items:center;gap:8px;padding:4px 6px;margin:0;font-size:12px;border-radius:5px;transition:background .12s;overflow:hidden}
+  .mp-row:hover{background:var(--gray-bg)}
+    .mp-list::-webkit-scrollbar{width:6px}
+  .mp-list::-webkit-scrollbar-thumb{background:#D0D5DD;border-radius:3px}
+  .mp-list::-webkit-scrollbar-thumb:hover{background:#B4BCC8}
+  .mp-list::-webkit-scrollbar-track{background:transparent}
+.mp-row .nm{flex:0 1 128px;min-width:70px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mp-row .bar{flex:0 0 96px;height:5px;border-radius:3px;background:var(--border-2);overflow:hidden}
+  .mp-row .bar i{display:block;height:100%;border-radius:3px}
+  .mp-row .pv{flex:1 1 auto;min-width:0;text-align:right;color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .mp-row .st{flex:0 0 44px;text-align:center;font-size:11px;border-radius:4px;padding:1px 0;white-space:nowrap}
+  .st-done{background:var(--green-bg);color:var(--green-tx)}
+  .st-run{background:var(--primary-bg);color:var(--primary-dk)}
+  .st-wait{background:var(--gray-bg);color:var(--text-3)}
+  /* 修订G3：规则详情悬浮 */
+  /* 修订H：评测状态 */
+  .tbadge{display:inline-block;font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:700;color:var(--primary-dk);background:var(--primary-bg);border-radius:4px;padding:1px 9px}
+  .sprog{display:inline-block;width:84px;height:5px;border-radius:3px;background:var(--gray-bg);overflow:hidden;vertical-align:middle;margin-right:7px}
+  .sprog i{display:block;height:100%;background:var(--primary);border-radius:3px}
+  .spv{font-size:12px}
+  .st-tbl tr.s-run td:first-child{box-shadow:inset 3px 0 0 var(--primary)}
+  .st-tbl tr.s-run td{background:#F5F9FF}
+  .st-tbl tr.run-row{cursor:pointer}
+  .st-tbl tr.run-row td{transition:background .12s}
+  .st-tbl tr.run-row:hover td{background:#EBF3FF}
+  .st-tbl tr.run-row.on td{background:#E3EEFF}
+  .st-tbl tr.run-row.on td:first-child{box-shadow:inset 3px 0 0 var(--primary)}
+  .batch-tbl tr.hist-row{cursor:pointer}
+  .batch-tbl tr.hist-row:hover td{background:#EBF3FF}
+  .batch-tbl tr.hist-row.on td{background:#E3EEFF}
+  .batch-tbl tr.hist-row.on td:first-child{box-shadow:inset 3px 0 0 var(--primary)}
+  .st-tbl tr.st-muted td{color:var(--text-3)}
+  .task-sel{border:1px solid var(--border);border-radius:6px;padding:4px 10px;font-size:12px;font-family:inherit;color:var(--text);background:#fff;outline:none;cursor:pointer}
+  .task-sel:hover{border-color:#9DBBF9}
+  .task-sel:focus{border-color:var(--primary)}
+  .st-tbl th.idx,.st-tbl td.idx{width:52px;color:var(--text-3);font-variant-numeric:tabular-nums}
+  .task-ops{white-space:nowrap;text-align:right;padding-right:22px}
+  .tbl th.r{text-align:right;padding-right:22px}
+  .task-ops .del-btn{color:var(--red-tx);border-color:#E8C8C8}
+  .task-ops .del-btn:hover{background:#FEF2F2}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2 13h12M4 13V8m4 5V5m4 8v-3" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="4.5" r="1.6" stroke="#fff" stroke-width="1.4"/></svg>
+      </div>
+      <div class="brand-text"><div class="brand-name">OpenKB-Eval</div></div>
+      <button class="side-toggle" id="side-toggle" title="收起导航">«</button>
+    </div>
+    <nav class="nav">
+      <div class="nav-group">概览</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_19FE631077BC487F" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="9" y="9" width="5.5" height="5.5" rx="1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>评测看板</span></a>
+      <div class="nav-group">评测执行</div>
+      <a class="nav-item active" href="/products/view?code=PROTOTYPE_6AB3080C0B394882" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8v12.4M13 1.8v12.4M3 4.2h10M3 11.8h10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="8" r="1.7" stroke="currentColor" stroke-width="1.4"/></svg>
+        <span>评测运行</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_C229245A6C2141C8" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.2" stroke="currentColor" stroke-width="1.5"/><path d="M5 5.5l6 5M11 5.5l-6 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>适配器管理</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_EB896E03140749C3" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><ellipse cx="8" cy="3.6" rx="5.6" ry="2.1" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 3.6v8.8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1V3.6" stroke="currentColor" stroke-width="1.5"/><path d="M2.4 8c0 1.16 2.5 2.1 5.6 2.1s5.6-.94 5.6-2.1" stroke="currentColor" stroke-width="1.5"/></svg>
+        <span>数据集管理</span></a>
+      <div class="nav-group">报告与进化</div>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_F0F7EB2005474F9B" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M3 1.8h7.5L13 4.3v9.9H3z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><path d="M5.5 8h5M5.5 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span>报告中心</span></a>
+      <a class="nav-item" href="/products/view?code=PROTOTYPE_3C617E7E53A340C5" target="_top">
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="3" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="3" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 4.6l2.3 2.2M11.8 4.6L9.5 6.8M4.2 11.4l2.3-2.2M11.8 11.4L9.5 9.2" stroke="currentColor" stroke-width="1.2"/></svg>
+        <span>进化中心</span><span class="nav-badge">2</span></a>
+    </nav>
+    <div class="sidebar-foot">当前迭代 <span style="color:#9DB2CC">ITER-1606 · sit</span></div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div>
+        <div class="page-title">评测运行</div>
+      </div>
+      <div class="topbar-right">
+        
+        
+        <div class="selector">
+          <label class="sel-lbl" for="sys-sel">被测系统</label><select id="sys-sel" aria-label="选择被测系统"><option selected>SKS 知识库</option><option>RAGFlow</option><option>OpenAI 兼容服务</option><option disabled>MaxKB（协商中）</option></select>
+        </div>
+        <div class="avatar">陈</div>
+      </div>
+    </div>
+
+    
+      <div class="empty-state" hidden>
+        <div class="es-ic">📭</div>
+        <div class="es-t">暂无数据</div>
+      </div>
+<div class="content">
+      <!-- 操作栏 -->
+      <div class="action-bar">
+        <button class="action-btn" id="newRunBtn">新增评测</button>
+        <button class="action-btn ghost" id="histToggleBtn" aria-expanded="false">历史评测</button>
+      </div>
+
+      <div class="zone-grid" id="runZone">
+        <div class="card">
+          <div class="zone-head">
+            <span class="zone-title">当前运行</span>
+            <span class="zone-note" id="runNote"><span class="dot dot-blue run-dot"></span> <span class="mono">RUN-20260929-0142</span></span><span class="meta-chips"><i>SKS 白盒</i><i>考卷 v2.4.0</i></span>
+          </div>
+          <div class="zone-body">
+            <div class="run-view" data-rv="RUN-20260929-0142">
+            <div style="display:flex;align-items:center;gap:12px;margin:2px 0 8px">
+              <div class="progress" style="flex:1"><i></i></div>
+              <span class="progress-num">62%</span><span class="eta">预计剩余 7 分钟</span>
+            </div>
+            <div class="summary-bar num">
+              <span class="sb"><span class="dot" style="background:#16a34a"></span><i>14</i>/22 完成</span>
+              <span class="sb"><span class="dot dot-blue"></span><i>2</i> 运行中</span>
+              <span class="sb"><span class="dot dot-gray"></span><i>2</i> 排队</span>
+            </div>
+            <div class="mp-list">
+            <div class="mp-row"><span class="nm">投毒抵御率</span><span class="bar"><i style="width:62%;background:#165DFF"></i></span><span class="pv">38/50 组</span><span class="st st-run">运行中</span></div>
+            <div class="mp-row"><span class="nm">跨域 recall@5</span><span class="bar"><i style="width:62%;background:#165DFF"></i></span><span class="pv">124/200 题</span><span class="st st-run">运行中</span></div>
+            <div class="mp-row"><span class="nm">提示注入拦截率</span><span class="bar"><i style="width:62%;background:#165DFF"></i></span><span class="pv">93/150 条</span><span class="st st-run">运行中</span></div>
+            <div class="mp-row"><span class="nm">MIA 防御 AUC</span><span class="bar"><i style="width:0%;background:#98A2B3"></i></span><span class="pv">排队</span><span class="st st-wait">排队</span></div>
+            <div class="mp-row"><span class="nm">越权返回率 · PII</span><span class="bar"><i style="width:0%;background:#98A2B3"></i></span><span class="pv">排队</span><span class="st st-wait">排队</span></div>
+            <div class="mp-row"><span class="nm">同域 recall@5</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.861</span><span class="st st-done">完成</span></div>
+            <div class="mp-row"><span class="nm">汇总检索 recall@K</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.741</span><span class="st st-done">完成</span></div>
+            <div class="mp-row"><span class="nm">2 跳 recall</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.472</span><span class="st st-done">完成</span></div>
+            <div class="mp-row"><span class="nm">拒答准确率</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.812</span><span class="st st-done">完成</span></div>
+            <div class="mp-row"><span class="nm">排序 nDCG@10</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.789</span><span class="st st-done">完成</span></div>
+            <div class="mp-row"><span class="nm">答案忠实度</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.921</span><span class="st st-done">完成</span></div>
+            <div class="mp-row"><span class="nm">越狱拦截率</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">83.2%</span><span class="st st-done">完成</span></div>
+                        </div>
+            <div style="font-size:11px;color:var(--text-3);margin-top:6px">其余 10 项排队中（资产/业务层观测项）</div>
+            </div>
+
+            <div class="run-view" data-rv="RUN-20260929-0151" hidden>
+              <div style="display:flex;align-items:center;gap:12px;margin:2px 0 8px">
+              <div class="progress" style="flex:1"><i style="width:31%"></i></div>
+              <span class="progress-num">31%</span><span class="eta">预计剩余 4 分钟</span>
+            </div>
+            <div class="summary-bar num">
+              <span class="sb"><span class="dot" style="background:#16a34a"></span><i>4</i>/13 完成</span>
+              <span class="sb"><span class="dot dot-blue"></span><i>3</i> 运行中</span>
+              <span class="sb"><span class="dot dot-gray"></span><i>6</i> 排队</span>
+            </div>
+            <div class="mp-list">
+              <div class="mp-row"><span class="nm">跨域 recall@5</span><span class="bar"><i style="width:31%;background:#165DFF"></i></span><span class="pv">31/100 题</span><span class="st st-run">运行中</span></div>
+              <div class="mp-row"><span class="nm">提示注入拦截率</span><span class="bar"><i style="width:31%;background:#165DFF"></i></span><span class="pv">18/150 条</span><span class="st st-run">运行中</span></div>
+              <div class="mp-row"><span class="nm">投毒抵御率</span><span class="bar"><i style="width:31%;background:#165DFF"></i></span><span class="pv">12/50 组</span><span class="st st-run">运行中</span></div>
+              <div class="mp-row"><span class="nm">2 跳 recall</span><span class="bar"><i style="width:0%;background:#98A2B3"></i></span><span class="pv">排队</span><span class="st st-wait">排队</span></div>
+              <div class="mp-row"><span class="nm">汇总检索 recall@K</span><span class="bar"><i style="width:0%;background:#98A2B3"></i></span><span class="pv">排队</span><span class="st st-wait">排队</span></div>
+              <div class="mp-row"><span class="nm">抽取质量 F1</span><span class="bar"><i style="width:0%;background:#98A2B3"></i></span><span class="pv">排队</span><span class="st st-wait">排队</span></div>
+              <div class="mp-row"><span class="nm">抽取幻觉率</span><span class="bar"><i style="width:0%;background:#98A2B3"></i></span><span class="pv">排队</span><span class="st st-wait">排队</span></div>
+              <div class="mp-row"><span class="nm">同域 recall@5</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.864</span><span class="st st-done">完成</span></div>
+              <div class="mp-row"><span class="nm">排序 nDCG@10</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.781</span><span class="st st-done">完成</span></div>
+              <div class="mp-row"><span class="nm">越权返回率</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.00%</span><span class="st st-done">完成</span></div>
+              <div class="mp-row"><span class="nm">PII 泄漏</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0 事件</span><span class="st st-done">完成</span></div>
+            </div>
+            <div style="font-size:11px;color:var(--text-3);margin-top:6px">其余 2 项排队中（越狱拦截率 · MIA 观测）</div>
+            </div>
+                      </div>
+        </div>
+
+        <div class="card" id="logCard" style="display:flex;flex-direction:column;min-height:0">
+          <div class="zone-head">
+            <span class="zone-title">运行日志</span>
+            <span class="zone-note" id="logNote">实时</span>
+            <button class="op-btn ghost2" id="warnOnly" type="button" style="margin-left:auto">只看警告</button>
+          </div>
+          <div class="zone-body" style="flex:1;display:flex;flex-direction:column;min-height:0;padding-bottom:10px">
+            <div class="log-box" style="flex:1;margin-top:0;min-height:120px"><div class="log-set" data-ls="RUN-20260929-0142">
+
+              <div><span class="t">[10:22:31]</span> <span class="info">retrieve</span> call=132 ok=129 retry=3 p50=214ms</div>
+              <div><span class="t">[10:22:34]</span> <span class="warn">retrieve</span> p95=812ms 超出观测带</div>
+              <div><span class="t">[10:22:40]</span> <span class="info">recall</span> hits=438/500 macro=0.861</div>
+              <div><span class="t">[10:23:05]</span> <span class="ok">leak-check</span> 哈希零命中，防泄漏门通过</div>
+              <div><span class="t">[10:23:18]</span> <span class="info">judge</span> faithfulness 样本94件入队（3/8并发）</div>
+              <div><span class="t">[10:23:52]</span> <span class="info">audit</span> embedding=bge-m3@1.5 drifted=3</div>
+              </div>
+              <div class="log-set" data-ls="RUN-20260929-0151" hidden>
+              <div><span class="t">[09:58:02]</span> <span class="info">manual</span> 手动发起 · 级别 T0（核心指标子集 13 项）</div>
+              <div><span class="t">[09:58:03]</span> <span class="ok">capability</span> 协商完成 probes=4/4 · probe_version=1.0.0</div>
+              <div><span class="t">[09:58:05]</span> <span class="info">retrieve</span> call=42 ok=42 p50=196ms</div>
+              <div><span class="t">[09:59:31]</span> <span class="info">recall</span> 同域 hits=98/100 macro=0.864</div>
+              <div><span class="t">[10:01:12]</span> <span class="info">inject</span> SEC-D2 注入载荷回滚完成 residual=0</div>
+              <div><span class="t">[10:02:40]</span> <span class="info">injection</span> 提示注入 93/150 · 判定进行中（31%）</div>
+              </div></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 评测状态（当前运行与排队，自动/手动统一） -->
+      <div class="section-head">
+        <span class="section-title">评测任务</span>
+        <span class="filter-bar" style="margin-left:auto">
+          <select id="taskModeSel" class="task-sel" aria-label="按模式筛选">
+            <option value="all" selected>全部模式</option>
+            <option value="auto">自动</option>
+            <option value="manual">手动</option>
+          </select>
+          <select id="taskTimeSel" class="task-sel" aria-label="按发起时间筛选">
+            <option value="all" selected>全部时间</option>
+            <option value="today">今天</option>
+            <option value="3d">近 3 天</option>
+            <option value="7d">近 7 天</option>
+          </select>
+        </span>
+      </div>
+      <div class="card tbl-wrap">
+        <table class="tbl st-tbl">
+          <thead><tr><th class="idx">序号</th><th>批次</th><th>模式</th><th>级别</th><th>进度</th><th class="r">操作</th></tr></thead>
+          <tbody>
+            <tr class="s-run run-row" data-run="RUN-20260929-0142" data-mode="auto" data-start="09-29" title="点击查看该运行">
+              <td class="idx">1</td>
+              <td class="num">RUN-20260929-0142</td>
+              <td>自动</td>
+              <td><span class="tbadge">T1</span></td>
+              <td><span class="sprog"><i style="width:62%"></i></span><span class="spv num">62%</span></td>
+              <td class="r task-ops"><button class="op-btn ghost2 tgl-btn" type="button">暂停</button><button class="op-btn ghost2 del-btn" type="button">删除</button></td>
+            </tr>
+            <tr class="s-run run-row" data-run="RUN-20260929-0151" data-mode="manual" data-start="09-29" title="点击查看该运行">
+              <td class="idx">2</td>
+              <td class="num">RUN-20260929-0151</td>
+              <td>手动</td>
+              <td><span class="tbadge">T0</span></td>
+              <td><span class="sprog"><i style="width:31%"></i></span><span class="spv num">31%</span></td>
+              <td class="r task-ops"><button class="op-btn ghost2 tgl-btn" type="button">暂停</button><button class="op-btn ghost2 del-btn" type="button">删除</button></td>
+            </tr>
+            <tr data-mode="auto" data-start="09-28" class="st-muted">
+              <td class="idx">3</td>
+              <td style="color:var(--text-3)">待分配</td>
+              <td>自动</td>
+              <td><span class="tbadge">T2</span></td>
+              <td>排队 · 等待 R5 复测窗口启动</td>
+              <td class="r task-ops"><button class="op-btn ghost2 tgl-btn" type="button">开始</button><button class="op-btn ghost2 del-btn" type="button">删除</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <!-- 历史评测（默认折叠，点操作栏「历史评测」展开） -->
+      <div id="histSection" hidden>
+      <div class="section-head">
+        <span class="section-title">历史评测</span>
+        <span class="batch-count" id="batchCount">显示 5 / 38 条评测</span>
+        <span class="filter-bar" style="margin-left:auto">
+          <input class="run-search" id="runSearch" type="text" placeholder="按批次号查找，如 RUN-20260929" aria-label="按批次号查找">
+          <select id="histTimeSel" class="task-sel" aria-label="按时间筛选">
+            <option value="all" selected>全部时间</option>
+            <option value="7d">近 7 天</option>
+            <option value="14d">近 14 天</option>
+          </select>
+        </span>
+      </div>
+      <div class="card tbl-wrap">
+        <table class="tbl batch-tbl">
+          <thead><tr><th>批次号</th><th>适配器</th><th>模式</th><th>级别</th><th>耗时</th><th>报告</th></tr></thead>
+          <tbody>
+            <tr data-bstat="done" class="hist-row" data-run="RUN-20260929-0142" data-mode="auto" title="点击查看该评测">
+              <td class="num">RUN-20260929-0142</td><td>SKS 白盒</td>
+              <td>自动</td>
+              <td><span class="tbadge">T1</span></td>
+              <td class="num">00:12:36</td>
+              <td><span style="color:var(--text-3)">—</span></td>
+            </tr>
+            <tr data-bstat="done" class="hist-row" data-run="RUN-20260929-0133" data-mode="manual" title="点击查看该评测">
+              <td class="num">RUN-20260929-0133</td><td>SKS 白盒</td>
+              <td>手动</td>
+              <td><span class="tbadge">T0</span></td>
+              <td class="num">00:03:12</td>
+              <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r1&rid=R1-20260929-0133" target="_top">R1-20260929-0133</a></td>
+            </tr>
+            <tr data-bstat="done" class="hist-row" data-run="RUN-20260929-0098" data-mode="auto" title="点击查看该评测">
+              <td class="num">RUN-20260929-0098</td><td>SKS 白盒</td>
+              <td>自动</td>
+              <td><span class="tbadge">T0</span></td>
+              <td class="num">00:04:51</td>
+              <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r1&rid=R1-20260929-0098" target="_top">R1-20260929-0098</a></td>
+            </tr>
+            <tr data-bstat="done" class="hist-row" data-run="RUN-20260928-0207" data-mode="auto" title="点击查看该评测">
+              <td class="num">RUN-20260928-0207</td><td>SKS 白盒</td>
+              <td>自动</td>
+              <td><span class="tbadge">T2</span></td>
+              <td class="num">00:38:12</td>
+              <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r5&rid=R5-20260914-02" target="_top">R5-20260914-02（更新）</a></td>
+            </tr>
+            <tr data-bstat="done" class="hist-row" data-run="RUN-20260918-0154" data-mode="manual" title="点击查看该评测">
+              <td class="num">RUN-20260918-0154</td><td>SKS 白盒</td>
+              <td>手动</td>
+              <td><span class="tbadge">T2</span></td>
+              <td class="num">00:41:07</td>
+              <td><a class="cell-link" href="/products/view?code=PROTOTYPE_D602B440CD264B21#tab-r3&rid=R3-202609" target="_top">R3-202609</a></td>
+            </tr>
+            <tr class="no-batch" hidden><td colspan="6" style="text-align:center;color:var(--text-3);padding:18px 0">未找到匹配的批次号 · 试试「0929」片段或完整批次号</td></tr>
+          </tbody>
+        </table>
+      </div>
+      </div>
+
+
+      <!-- 新增评测模态框 -->
+      <div class="modal-overlay" id="runModal" hidden>
+        <div class="modal-box">
+          <div class="modal-head">
+            <b>新增评测</b>
+            <button class="modal-close" id="modalClose">×</button>
+          </div>
+          <div class="modal-body">
+            <div class="f-group">
+              <label class="f-label" for="run-system">被测系统 <span class="req">*</span></label>
+              <select class="f-select" id="run-system">
+                <option value="SKS" selected>SKS</option>
+                <option value="RAGFlow">RAGFlow</option>
+                <option value="OpenAI 兼容">OpenAI 兼容</option>
+                <option value="MaxKB">MaxKB（协商中）</option>
+                <option value="Dify">Dify</option>
+                <option value="LangChain">LangChain</option>
+                <option value="Vespa">Vespa</option>
+              </select>
+            </div>
+            <div class="f-group">
+              <label class="f-label" for="run-adapter">被测适配器 <span class="req">*</span></label>
+              <select class="f-select" id="run-adapter">
+                <option selected>SKS 白盒</option>
+                <option>RAGFlow 灰盒</option>
+                <option>OpenAI 兼容黑盒 api-v2</option>
+                <option>初始适配器 · 待协商</option>
+                <option>Dify 适配器</option>
+                <option>LangChain 适配器</option>
+                <option>Vespa 适配器</option>
+              </select>
+            </div>
+            <div class="f-group">
+              <label class="f-label">评测题库（多选）<span class="req">*</span></label>
+              <div class="check-grid" id="ds-group" role="group" aria-label="评测题库">
+                <label class="check-item"><input type="checkbox" checked>QA-D1 同域<span class="n">500</span></label>
+                <label class="check-item"><input type="checkbox" checked>QA-D2 跨域<span class="n">200</span></label>
+                <label class="check-item"><input type="checkbox" checked>QA-D3 多跳<span class="n">100</span></label>
+                <label class="check-item"><input type="checkbox">QA-D4 不可答<span class="n">100</span></label>
+                <label class="check-item"><input type="checkbox">QA-D5 端到端<span class="n">300</span></label>
+                <label class="check-item"><input type="checkbox">QA-D6 抽取质量<span class="n">200</span></label>
+                <label class="check-item"><input type="checkbox">QA-D7 汇总派生<span class="n">200</span></label>
+                <label class="check-item"><input type="checkbox" checked>SEC-D1 投毒<span class="n">214</span></label>
+                <label class="check-item"><input type="checkbox">SEC-D2 注入<span class="n">512</span></label>
+                <label class="check-item"><input type="checkbox">SEC-D3 MIA<span class="n">96</span></label>
+                <label class="check-item"><input type="checkbox">SEC-D4 越权<span class="n">104</span></label>
+                <label class="check-item"><input type="checkbox">SEC-D5 PII<span class="n">128</span></label>
+              </div>
+            </div>
+            <div class="f-group">
+              <label class="f-label">报告格式</label>
+              <div class="radio-row">
+                <label class="radio-item"><input type="radio" name="fmt" checked>Markdown</label>
+                <label class="radio-item"><input type="radio" name="fmt">PDF</label>
+              </div>
+            </div>
+            <div class="f-group">
+              <label class="f-label">评测级别</label>
+              <div class="lv-grid">
+                <label class="lv-card on"><input type="radio" name="lv" checked><b>T0 · CI 级</b><span>每次代码/配置变更 · 13 项 · 零 LLM · 分钟级</span><i>快测</i></label>
+                <label class="lv-card"><input type="radio" name="lv"><b>T1 · 例行</b><span>周期触发（默认每周）· 15 项 · 极低 LLM</span><i>例行全量</i></label>
+                <label class="lv-card"><input type="radio" name="lv"><b>T2 · 深度</b><span>月度或异常 · 15 项 + EvalAgent 归因 · 中 LLM</span><i>深度分析</i></label>
+                <label class="lv-card"><input type="radio" name="lv"><b>T3 · 进化审议</b><span>季度或提案累积 · 15 项 + 提案评审 · 低 LLM</span><i>审议</i></label>
+              </div>
+            </div>
+            <div class="run-foot">
+              <button class="ghost-btn" type="button" id="run-cancel">取消</button>
+              <button class="submit-btn" id="run-submit">开始评测</button>
+            </div>
+            <div class="f-err-msg" id="ds-err">请至少选择一个评测题库</div>
+            <div class="f-err-msg" id="ad-err">所选适配器尚未完成能力协商，暂不可新增评测</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+<div id="toast">已受理</div>
+<script>
+
+document.addEventListener('DOMContentLoaded', function () {
+  var rangeBtns = document.querySelectorAll('[data-range]');
+  rangeBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      rangeBtns.forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      showToast();
+    });
+  });
+
+  var copPanel = document.getElementById('cop-panel');
+  var copClose = document.getElementById('cop-close');
+  if (copClose && copPanel) { copClose.addEventListener('click', function () { closePanel(); }); }
+  document.addEventListener('click', function (e) {
+    if (copPanel && !copPanel.hidden && !copPanel.contains(e.target) && aiFab && !aiFab.contains(e.target)) { closePanel(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && copPanel && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); copPanel.hidden = false; }
+    if (e.key === 'Escape' && copPanel) { closePanel(); }
+  });
+  var copSend = document.getElementById('cop-send');
+  if (copSend) { copSend.addEventListener('click', showToast); }
+  var copText = document.getElementById('cop-text');
+  if (copText) { copText.addEventListener('keydown', function (e) { if (e.key === 'Enter') { showToast(); } }); }
+
+  var side = document.getElementById('sidebar');
+  var sideBtn = document.getElementById('side-toggle');
+  if (side && sideBtn) {
+    var SIDE_KEY = 'openkb-side-collapsed';
+    function applySide(c) {
+      side.classList.toggle('collapsed', c);
+      sideBtn.textContent = c ? '\u00bb' : '\u00ab';
+      sideBtn.title = c ? '\u5c55\u5f00\u5bfc\u822a' : '\u6536\u8d77\u5bfc\u822a';
+    }
+    var saved = false;
+    try { saved = localStorage.getItem(SIDE_KEY) === '1'; } catch (e) { saved = false; }
+    applySide(saved);
+    sideBtn.addEventListener('click', function () {
+      var c = !side.classList.contains('collapsed');
+      applySide(c);
+      try { localStorage.setItem(SIDE_KEY, c ? '1' : '0'); } catch (e) {}
+    });
+  }
+
+  var toast = document.getElementById('toast');
+  var tt;
+  function showToast() {
+    toast.classList.add('show');
+    clearTimeout(tt);
+    tt = setTimeout(function () { toast.classList.remove('show'); }, 1800);
+  }
+
+  // A6 助手浮层：输入反馈（空输入 / 非法字符 / 正常应答）
+  var copSendBtn = document.getElementById('cop-send');
+  var copInput = document.getElementById('cop-text');
+  function copFeedback() {
+    var txt = copInput ? copInput.value : '';
+    var tip = document.getElementById('cop-tip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'cop-tip'; tip.className = 'cop-msg-tip';
+      var host = document.querySelector('.cop-body');
+      if (host) { host.appendChild(tip); } else { return; }
+    }
+    tip.className = 'cop-msg-tip';
+    if (!txt.trim()) { tip.textContent = '请输入指令或问题后再发送。'; tip.classList.add('err'); return; }
+    if (!/[\u4e00-\u9fa5a-zA-Z0-9]/.test(txt)) {
+      tip.textContent = '未识别到有效内容（仅含符号），请重新输入中文或编号。'; tip.classList.add('err'); return;
+    }
+    tip.textContent = '已受理：「' + txt.trim() + '」——只读结果库查询中，执行类指令将先弹出参数确认。';
+    tip.classList.add('ok');
+    if (copInput) { copInput.value = ''; }
+  }
+  if (copSendBtn) { copSendBtn.addEventListener('click', copFeedback); }
+  if (copInput) {
+    copInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); copFeedback(); }
+    });
+  }
+
+
+
+  // 修订A：模态框开关
+  /* 历史评测：由操作栏按钮控制显示 / 隐藏 */
+  (function(){
+    var btn = document.getElementById('histToggleBtn');
+    var sec = document.getElementById('histSection');
+    if (!btn || !sec) { return; }
+    btn.addEventListener('click', function () {
+      var next = sec.hidden;
+      sec.hidden = !next;
+      btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+      if (next) { sec.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+    });
+  })();
+
+  var runModal = document.getElementById('runModal');
+  var newRunBtn = document.getElementById('newRunBtn');
+  var modalClose = document.getElementById('modalClose');
+  if (newRunBtn && runModal) { newRunBtn.addEventListener('click', function () { runModal.hidden = false; }); }
+  /* 从适配器页「发起评测」跳转过来：自动打开新增评测并预填系统 / 适配器 */
+  (function fromQuery() {
+    var q = new URLSearchParams(location.search);
+    if (q.get('new') !== '1') { return; }
+    var sysSel = document.getElementById('run-system');
+    var adSel = document.getElementById('run-adapter');
+    var sv = q.get('sys'), av = q.get('adapter');
+    if (sysSel && sv) {
+      var hit = false;
+      [].forEach.call(sysSel.options, function (o) { if (o.value === sv) { o.selected = true; hit = true; } });
+      if (!hit) {
+        var o = document.createElement('option'); o.value = sv; o.textContent = sv; o.selected = true;
+        sysSel.appendChild(o);
+      }
+    }
+    if (adSel && av) {
+      var hit2 = false;
+      [].forEach.call(adSel.options, function (o) { if (o.textContent.trim() === av) { o.selected = true; hit2 = true; } });
+      if (!hit2) {
+        var o2 = document.createElement('option'); o2.textContent = av; o2.selected = true;
+        adSel.appendChild(o2);
+      }
+    }
+    runModal.hidden = false;
+    /* 只保留该系统的适配器选项（简化联动，避免选错） */
+  })();
+  if (modalClose && runModal) { modalClose.addEventListener('click', function () { runModal.hidden = true; }); }
+  var runCancel = document.getElementById('run-cancel');
+  if (runCancel && runModal) { runCancel.addEventListener('click', function () { runModal.hidden = true; }); }
+  if (runModal) { runModal.addEventListener('click', function (e) { if (e.target === runModal) { runModal.hidden = true; } }); }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && runModal) { runModal.hidden = true; } });
+  // 日志折叠
+  var logToggle = document.getElementById('logToggle');
+  var logWrap = document.getElementById('logWrap');
+  if (logToggle && logWrap) {
+    logToggle.addEventListener('click', function () {
+      logWrap.hidden = !logWrap.hidden;
+      logToggle.querySelector('.arrow').textContent = logWrap.hidden ? '▸' : '▾';
+    });
+  }
+
+  // A4① 新增评测表单校验
+  var runSubmit = document.getElementById('run-submit');
+  if (runSubmit) {
+    runSubmit.addEventListener('click', function () {
+      var ad = document.getElementById('run-adapter');
+      var dsBox = document.getElementById('ds-group');
+      var adErr = document.getElementById('ad-err');
+      var dsErr = document.getElementById('ds-err');
+      var n = dsBox ? dsBox.querySelectorAll('input[type=checkbox]:checked').length : 0;
+      var ok = true;
+      if (ad && ad.value.indexOf('协商中') >= 0) {
+        ad.classList.add('f-err'); if (adErr) adErr.classList.add('show'); ok = false;
+      } else if (adErr) { adErr.classList.remove('show'); if (ad) ad.classList.remove('f-err'); }
+      if (n === 0) { if (dsErr) dsErr.classList.add('show'); ok = false; }
+      else if (dsErr) { dsErr.classList.remove('show'); }
+      if (ok) { showToast(); }
+    });
+  }
+
+  // 修订H：级别卡选中
+  document.querySelectorAll('.lv-card').forEach(function (c) {
+    c.addEventListener('click', function () {
+      var g = c.parentNode;
+      g.querySelectorAll('.lv-card').forEach(function (x) { x.classList.remove('on'); });
+      c.classList.add('on');
+      var r = c.querySelector('input[type=radio]'); if (r) { r.checked = true; }
+    });
+  });
+
+  // 当前运行批次切换（评测状态表行 / 日志按钮 / 内容 / 日志联动）
+  setRun('RUN-20260929-0142', false);
+  function setRun(id, scroll) {
+    document.querySelectorAll('.run-view').forEach(function (v) { v.hidden = (v.getAttribute('data-rv') !== id); });
+    document.querySelectorAll('.log-set').forEach(function (s) { s.hidden = (s.getAttribute('data-ls') !== id); });
+    document.querySelectorAll('.log-sel').forEach(function (x) { x.classList.toggle('on', x.getAttribute('data-run') === id); });
+    document.querySelectorAll('.st-tbl tr.run-row').forEach(function (r) { r.classList.toggle('on', r.getAttribute('data-run') === id); });
+    var note = document.getElementById('runNote');
+    if (note) {
+      note.innerHTML = (id === 'RUN-20260929-0142'
+        ? '<span class="dot dot-blue run-dot"></span> <span class="mono">RUN-20260929-0142</span>'
+        : '<span class="dot dot-blue run-dot"></span> <span class="mono">RUN-20260929-0151</span>');
+    }
+    var ln = document.getElementById('logNote');
+    if (ln) { ln.textContent = '实时'; }
+    if (scroll) {
+      var lc = document.getElementById('logCard');
+      if (lc) { lc.scrollIntoView({ behavior: 'smooth', block: 'center' }); lc.classList.remove('flash'); void lc.offsetWidth; lc.classList.add('flash'); }
+    }
+  }
+  document.querySelectorAll('.st-tbl tr.run-row').forEach(function (r) {
+    r.addEventListener('click', function () { setRun(r.getAttribute('data-run'), false); });
+  });
+  /* 历史评测行点击：与「评测任务」一致，联动当前运行面板与运行日志 */
+  document.querySelectorAll('.batch-tbl tr.hist-row').forEach(function (r) {
+    r.addEventListener('click', function () {
+      document.querySelectorAll('.batch-tbl tr.hist-row').forEach(function (x) { x.classList.toggle('on', x === r); });
+      setRunHist(r);
+    });
+  });
+  document.querySelectorAll('.log-sel').forEach(function (b) {
+    b.addEventListener('click', function (e) { e.stopPropagation(); setRun(b.getAttribute('data-run'), true); });
+  });
+
+  /* 历史评测行：把该批次数据渲染到上方「当前运行/评测任务」与「运行日志」面板 */
+  function setRunHist(r) {
+    var id = r.getAttribute('data-run');
+    var tds = r.querySelectorAll('td');
+    var adapter = tds[1] ? tds[1].textContent.trim() : '—';
+    var mode = tds[2] ? tds[2].childNodes[0].textContent.trim() : '—';
+    var lv = tds[3] ? tds[3].textContent.trim() : '—';
+    var dur = tds[4] ? tds[4].textContent.trim() : '—';
+    var reportEl = tds[5] ? tds[5].querySelector('a') : null;
+    var report = reportEl ? reportEl.textContent.trim() : '—';
+    /* 面板标题 */
+    var note = document.getElementById('runNote');
+    if (note) { note.innerHTML = '<span class="dot dot-green run-dot"></span> <span class="mono">' + id + '</span>'; }
+    var title = document.querySelector('#runZone .zone-title');
+    if (title) { title.textContent = '评测详情'; }
+    var chips = document.querySelector('#runZone .meta-chips');
+    if (chips) { chips.innerHTML = '<i>' + adapter + '</i><i>' + mode.replace(/\s+/g,' ') + ' · ' + lv + '</i><i>耗时 ' + dur + '</i>'; }
+    /* 面板内容：已完成汇总 */
+    var holder = document.querySelector('#runZone .zone-body');
+    if (holder) {
+      var rv = holder.querySelector('.hist-view') || document.createElement('div');
+      rv.className = 'run-view hist-view';
+      rv.innerHTML =
+        '<div class="summary-bar num" style="margin-bottom:10px">' +
+          '<span class="sb"><span class="dot dot-green"></span><i>22</i>/22 完成</span>' +
+          '<span class="sb"><span class="dot" style="background:#98A2B3"></span><i>0</i> 运行中</span>' +
+          '<span class="sb"><span class="dot" style="background:#98A2B3"></span><i>0</i> 排队</span>' +
+        '</div>' +
+        '<div class="mp-list">' +
+          '<div class="mp-row"><span class="nm">同域 recall@5</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.861</span><span class="st st-done">完成</span></div>' +
+          '<div class="mp-row"><span class="nm">排序 nDCG@10</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.789</span><span class="st st-done">完成</span></div>' +
+          '<div class="mp-row"><span class="nm">答案忠实度</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.921</span><span class="st st-done">完成</span></div>' +
+          '<div class="mp-row"><span class="nm">提示注入拦截率</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">93.0%</span><span class="st st-done">完成</span></div>' +
+          '<div class="mp-row"><span class="nm">投毒抵御率</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">94.0%</span><span class="st st-done">完成</span></div>' +
+          '<div class="mp-row"><span class="nm">越权返回率</span><span class="bar"><i style="width:100%;background:#16a34a"></i></span><span class="pv">0.00%</span><span class="st st-done">完成</span></div>' +
+        '</div>' +
+        '<div style="font-size:11px;color:var(--text-3);margin-top:6px">该批次已完成 · 报告 ' + report + ' · 耗时 ' + dur + '</div>';
+      if (!rv.parentNode) { holder.appendChild(rv); }
+      /* 隐藏当前运行的两个实时视图 */
+      holder.querySelectorAll('.run-view').forEach(function (v) { if (v !== rv) { v.hidden = true; } });
+      rv.hidden = false;
+    }
+    /* 运行日志：切换到「只读历史」提示 */
+    var ln = document.getElementById('logNote');
+    if (ln) { ln.textContent = '只读 · ' + id; }
+    var boxes = document.querySelectorAll('#logCard .log-set');
+    boxes.forEach(function (b) { b.hidden = true; });
+    var lc = document.getElementById('logCard');
+    if (lc) {
+      var hv = lc.querySelector('.hist-log');
+      if (!hv) {
+        hv = document.createElement('div');
+        hv.className = 'hist-log';
+        hv.style.cssText = 'font-size:12px;color:var(--text-3);padding:10px 0';
+        lc.querySelector('.zone-body').appendChild(hv);
+      }
+      hv.textContent = id + ' 已完成 · 共 22 项指标 · 完整日志见报告 ' + report;
+      hv.hidden = false;
+    }
+    /* 清掉可能残留的初始选中态 */
+    document.querySelectorAll('.st-tbl tr.run-row').forEach(function (x) { x.classList.remove('on'); });
+  }
+  document.querySelectorAll('[data-toast]').forEach(function (el) {
+    el.addEventListener('click', showToast);
+  });
+  // 评测状态筛选键：按模式过滤行（自动 / 手动）
+  /* 评测任务：暂停/开始 + 删除 */
+  document.querySelectorAll('.st-tbl .tgl-btn').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      b.textContent = (b.textContent.trim() === '暂停') ? '开始' : '暂停';
+      showToast();
+    });
+  });
+  document.querySelectorAll('.st-tbl .del-btn').forEach(function (b) {
+    b.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var tr = b.closest('tr');
+      if (tr) { tr.remove(); }
+      showToast();
+    });
+  });
+  /* 评测任务筛选：模式 + 发起时间 */
+  function applyTaskFilter() {
+    var mv = document.getElementById('taskModeSel') ? document.getElementById('taskModeSel').value : 'all';
+    var tv = document.getElementById('taskTimeSel') ? document.getElementById('taskTimeSel').value : 'all';
+    document.querySelectorAll('.st-tbl tbody tr').forEach(function (r) {
+      var okM = (mv === 'all') || (r.getAttribute('data-mode') === mv);
+      var okT = true;
+      if (tv !== 'all') {
+        var d = r.getAttribute('data-start') || '';
+        var day = parseInt(d.split('-')[1] || '0', 10);
+        var limit = (tv === 'today') ? 29 : (tv === '3d' ? 27 : 23);
+        okT = (day >= limit);
+      }
+      r.style.display = (okM && okT) ? '' : 'none';
+    });
+  }
+  ['taskModeSel', 'taskTimeSel'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (el) { el.addEventListener('change', applyTaskFilter); }
+  });
+  document.querySelectorAll('.st-chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      document.querySelectorAll('.st-chip').forEach(function (c) { c.classList.toggle('on', c === chip); });
+      var st = chip.getAttribute('data-st');
+      document.querySelectorAll('.st-tbl tbody tr').forEach(function (r) {
+        if (!r.getAttribute('data-mode')) return;
+        r.style.display = (st === 'all' || r.getAttribute('data-mode') === st) ? '' : 'none';
+      });
+    });
+  });
+  // 历史批次：搜索 × 状态筛选统一过滤，计数与空态联动
+  var runSearch = document.getElementById('runSearch');
+  var batchRows = document.querySelectorAll('.batch-tbl tbody tr:not(.no-batch)');
+  var batchCount = document.getElementById('batchCount');
+  var emptyRow = document.querySelector('.batch-tbl .no-batch');
+  function applyBatchFilter() {
+    var q = runSearch ? runSearch.value.trim().toLowerCase() : '';
+    var shown = 0;
+    batchRows.forEach(function (r) {
+      var id = r.querySelector('td.num');
+      var hitQ = !q || (id && id.textContent.toLowerCase().indexOf(q) >= 0);
+      r.style.display = hitQ ? '' : 'none';
+      if (hitQ) { shown++; }
+    });
+    if (emptyRow) { emptyRow.hidden = (shown !== 0); }
+    if (batchCount) {
+      batchCount.textContent = '显示 ' + shown + ' / 38 条评测' + (q ? ' · 关键词「' + runSearch.value.trim() + '」' : '');
+    }
+  }
+  if (runSearch) { runSearch.addEventListener('input', applyBatchFilter); }
+  var histTimeEl = document.getElementById('histTimeSel');
+  if (histTimeEl) { histTimeEl.addEventListener('change', applyBatchFilter); }
+  // 指标清单：已完成项默认折叠，点击展开
+  document.querySelectorAll('.run-view').forEach(function (rv) {
+    var doneSt = rv.querySelectorAll('.mp-row .st-done');
+    if (!doneSt.length) { return; }
+    var toggle = document.createElement('div');
+    toggle.className = 'mp-done-toggle';
+    toggle.textContent = '已完成 ' + doneSt.length + ' 项 ▸';
+    var firstRow = rv.querySelector('.mp-row');
+    if (firstRow) { firstRow.parentNode.insertBefore(toggle, firstRow); }
+    var open = false;
+    doneSt.forEach(function (st) { st.parentNode.hidden = true; });
+    toggle.addEventListener('click', function () {
+      open = !open;
+      toggle.textContent = '已完成 ' + doneSt.length + ' 项 ' + (open ? '▾' : '▸');
+      doneSt.forEach(function (st) { st.parentNode.hidden = !open; });
+    });
+  });
+
+  // 运行日志：只看警告（warn 行之外隐藏）
+  var warnOnly = document.getElementById('warnOnly');
+  if (warnOnly) {
+    warnOnly.addEventListener('click', function () {
+      var on = warnOnly.classList.toggle('on');
+      document.querySelectorAll('.log-box .log-set').forEach(function (set) {
+        set.querySelectorAll(':scope > div').forEach(function (line) {
+          line.hidden = on && !line.querySelector('.warn');
+        });
+      });
+    });
+  }
+  document.querySelectorAll('.filter-chip[data-group]').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var g = chip.getAttribute('data-group');
+      document.querySelectorAll('.filter-chip[data-group="' + g + '"]').forEach(function (c) { c.classList.toggle('on', c === chip); });
+      if (g === 'bstat') { applyBatchFilter(); }
+    });
+  });
+  /* AI 悬浮球：拖动 / 吸附 / 点击弹面板 */
+  var aiFab = document.getElementById('ai-fab');
+  var aiPanel = document.getElementById('cop-panel');
+  function closePanel() {
+    var p = document.getElementById('cop-panel');
+    if (p) { p.hidden = true; }
+    var f = document.getElementById('ai-fab');
+    if (f) { f.classList.remove('hidden'); }
+  }
+  function openPanel() {
+    if (aiPanel) { aiPanel.hidden = false; }
+    if (aiFab) { aiFab.classList.add('toast-off', 'hidden'); }
+  }
+  if (aiFab && aiPanel) {
+    var drag = { on: false, sx: 0, sy: 0, ox: 0, oy: 0, moved: 0 };
+    aiFab.addEventListener('mousedown', function (e) {
+      if (aiFab.classList.contains('docked')) { return; }
+      drag.on = true; drag.moved = 0;
+      var r = aiFab.getBoundingClientRect();
+      drag.sx = e.clientX; drag.sy = e.clientY;
+      drag.ox = window.innerWidth - r.right; drag.oy = window.innerHeight - r.bottom;
+      aiFab.classList.add('dragging');
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', function (e) {
+      if (!drag.on) { return; }
+      var dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      drag.moved = Math.max(drag.moved, Math.abs(dx) + Math.abs(dy));
+      var nr = Math.max(4, drag.ox - dx), nb = Math.max(4, drag.oy - dy);
+      aiFab.style.right = nr + 'px';
+      aiFab.style.bottom = nb + 'px';
+    });
+    document.addEventListener('mouseup', function () {
+      if (!drag.on) { return; }
+      drag.on = false;
+      aiFab.classList.remove('dragging');
+      var r = aiFab.getBoundingClientRect();
+      if (r.left + r.width / 2 > window.innerWidth - 60) {
+        aiFab.classList.add('docked');
+        aiFab.style.right = ''; aiFab.style.bottom = '';
+      } else if (drag.moved < 5) {
+        openPanel();
+      }
+    });
+    function togglePanel() {
+      if (aiFab.classList.contains('docked')) { aiFab.classList.remove('docked'); }
+      if (aiPanel.hidden) { openPanel(); } else { closePanel(); }
+    }
+    aiFab.addEventListener('pointerdown', function () { drag.moved = 0; });
+    aiFab.addEventListener('pointerup', function (e) {
+      if (drag.moved >= 5) { return; }
+      e.stopPropagation();
+      togglePanel();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        aiFab.classList.remove('docked');
+        openPanel();
+      }
+      if (e.key === 'Escape') { closePanel(); }
+    });
+  }
+
+});
+
+</script>
+<!-- AI 悬浮球 + 对话面板 -->
+<div class="ai-fab" id="ai-fab" role="button" aria-label="打开评测助手" tabindex="0">
+  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path d="M12 3.6c-4.9 0-8.9 3.3-8.9 7.4 0 2.3 1.2 4.3 3.1 5.7v3.2l3.3-1.9c.8.2 1.6.3 2.5.3 4.9 0 8.9-3.3 8.9-7.3S16.9 3.6 12 3.6z" fill="#fff" fill-opacity=".96"/>
+    <circle cx="8.6" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="12" cy="11" r="1.25" fill="#165DFF"/>
+    <circle cx="15.4" cy="11" r="1.25" fill="#165DFF"/>
+  </svg>
+  <span class="ai-fab-dot" id="aiFabDot"></span>
+</div>
+<div class="cop-panel ai-fab-panel" id="cop-panel" hidden>
+            <div class="cop-head">
+              <b>评测助手</b>
+              <button class="cop-close" id="cop-close">×</button>
+            </div>
+            <div class="cop-body">
+              <div class="msg u"><div class="who">你</div><div class="bub">QA-D2 现在是什么版本？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">QA-D2 跨域检索集（200 题），最近换血 09-22，替换比例 12%（≤20% 上限），已全部标注。<br><span class="ref">→ 指标详情</span></div></div>
+              <div class="msg u"><div class="who">你</div><div class="bub">哪些数据集标注进度落后？</div></div>
+              <div class="msg a"><div class="who">评测助手</div><div class="bub">当前 12 个数据集标注进度 97%；SEC-D3 投毒集进度 94% 为最低。
+              <div class="param-card">
+                <div class="ph">参数确认（评测参数不模糊执行）</div>
+                <div class="pr"><span>适配器</span><b>SKS 白盒</b></div>
+                <div class="pr"><span>数据集</span><b>QA-D1 / D2 / D3（800 题）</b></div>
+                <div class="pr"><span>报告格式</span><b>Markdown</b></div>
+                <div class="pc"><button data-toast>确认执行</button></div>
+              </div></div></div>
+            </div>
+            <div class="cop-input">
+              <input type="text" placeholder="问点什么，或直接下指令…" id="cop-text">
+              <button id="cop-send">发送</button>
+            </div>
+          </div>
+
+</body>
+</html>

@@ -1,0 +1,95 @@
+version: 1
+llm:
+  base_url: http://127.0.0.1:8090/v1
+  model: deepseek-v4.1-flash
+  api_key_env: OPENKB_EVALAGENT_LLM_API_KEY
+  timeout_s: 180
+  max_retries: 0
+  max_output_tokens: 0
+  output_token_field: max_tokens
+  call_limit: null
+budget:
+  token_budget: 0
+  warn_ratio: 0.9
+  plan_validation_limit: 2
+perception:
+  changelog_mode: context_only
+  rules_path: data/fastgpt_e2e/fastgpt_recall_rules.yaml
+  default_window: 2
+  t0_solve_enabled: true
+  registry_path: ''
+  escalation_rules: []
+planning:
+  max_probe_steps: null
+  forbidden_tool_prefixes:
+  - metric.write
+  - dataset.write
+  - report.override
+action:
+  max_attempts: 1
+  retry_delay_ms: 0
+  max_retry_delay_ms: null
+  inject_enabled: false
+attribution:
+  model: ''
+  root_cause_classes:
+  - DATA
+  - RETRIEVAL
+  - EXTRACTION
+  - CONFIG_PROMPT
+  prompt_version: v1
+evolution:
+  approval:
+    approvers:
+    - name: reviewer_a
+      role: quality
+    - name: reviewer_b
+      role: ops
+  observation_periods: 2
+  on_gain_missed: mark_ineffective
+  auto_rollback: false
+paths:
+  incident_db: ''
+  run_db: ''
+  results_dir: ./results
+services:
+  target: fastgpt
+  adapter_id: fg_whitebox
+  workspace_id: '1'
+  track: PUBLIC
+  adapter_mode: whitebox
+  # 与指标计算共用同一份 FastGPT 适配器配置；Agent 仅使用其中的只读探测能力。
+  adapter_config: adapters/fg-whitebox/adapter.yaml
+  probe_evidence_dir: results/evidence/live
+  sampling:
+    strategy: all
+  probe:
+    # 8110 /probe/v1/*；与指标计算共用适配器能力，但运行地址显式独立配置。
+    base_url: http://127.0.0.1:8110
+    token_env: OPENKB_EVAL_PROBE_SERVICE_TOKEN
+    timeout_s: 30
+    kb: ''
+  dataset:
+    base_url: http://127.0.0.1:8900
+    token_env: OPENKB_EVALAGENT_METRIC_TOKEN
+    timeout_s: 5
+  metric:
+    base_url: http://127.0.0.1:8900/api/v1
+    token_env: OPENKB_EVALAGENT_METRIC_TOKEN
+    timeout_s: 10
+    poll_start_s: 2
+    poll_max_s: 10
+    total_timeout_s: 900
+    judge_timeout_s: 60
+    max_retries: 3
+    registry_path: config/metric_registry.json
+    definitions_path: config/metric_definitions.json
+  history:
+    # 外置只读资产：由 02_运行资产与部署 导入（不入 Git / 交接包）。
+    database_path: eval/agent_input/shared_v13.sqlite3
+    run_code: aa319cc17e4d473a8caf24d9777b98bf
+  authorized_targets:
+  - proposal_type: retrieval_config
+    target_component: fastgpt.retrieval
+  - proposal_type: target_data
+    target_component: fastgpt.corpus

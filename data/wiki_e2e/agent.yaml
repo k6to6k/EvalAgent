@@ -1,0 +1,97 @@
+version: 1
+llm:
+  # 连接项（base_url / model）不在此写死：由 .env 的 OPENKB_EVALAGENT_LLM_BASE_URL /
+  # OPENKB_EVALAGENT_LLM_MODEL 提供（agent_settings._apply_env_overrides：文件未写则读环境变量）。
+  # 这样更换模型端点只需改 .env 并重启服务，不再出现「.env 改了、yaml 旧值优先」的问题。
+  api_key_env: OPENKB_EVALAGENT_LLM_API_KEY
+  timeout_s: 300
+  max_retries: 2
+  max_output_tokens: 0
+  output_token_field: max_tokens
+  call_limit: 12
+budget:
+  token_budget: 0
+  warn_ratio: 0.9
+  plan_validation_limit: 5
+perception:
+  changelog_mode: context_only
+  # FastGPT T2 召回诊断规则（目标线 0.90/0.90/0.50，最小样本 200）；旧的
+  # Wiki 联调规则只保留在 config/agent.wiki.local.yaml / live.yaml 的本地机制
+  # 验证中，不能用于 FastGPT 正式目标。
+  rules_path: data/fastgpt_e2e/fastgpt_recall_rules.yaml
+  default_window: 1
+  t0_solve_enabled: true
+  registry_path: data/wiki_e2e/metric_registry.json
+  escalation_rules: []
+planning:
+  max_probe_steps: 4
+  forbidden_tool_prefixes:
+  - metric.write
+  - dataset.write
+  - report.override
+action:
+  max_attempts: 1
+  retry_delay_ms: 0
+  max_retry_delay_ms: null
+  inject_enabled: false
+attribution:
+  model: ''
+  root_cause_classes:
+  - DATA
+  - RETRIEVAL
+  - EXTRACTION
+  - CONFIG_PROMPT
+  prompt_version: v1
+evolution:
+  approval:
+    approvers:
+    - name: reviewer_a
+      role: quality
+    - name: reviewer_b
+      role: ops
+  observation_periods: 2
+  on_gain_missed: mark_ineffective
+  auto_rollback: false
+paths:
+  incident_db: ''
+  run_db: ''
+  results_dir: ./results
+services:
+  # D-3 裁决：自建 wiki 不再作为标准，后续只跑真实服务（fastgpt）。target 直接写死为 fastgpt，
+  # 仍可用 formal_server --target-id 覆盖以指向其它被测系统（resolve_runtime_binding 要求 target 非空）。
+  target: 'fastgpt'
+  adapter_id: fg_whitebox
+  workspace_id: '1'
+  track: PUBLIC
+  adapter_mode: whitebox
+  probe_evidence_dir: results/evidence/wiki
+  sampling:
+    strategy: all
+  probe:
+    token_env: OPENKB_EVALAGENT_PROBE_TOKEN
+    timeout_s: 60
+  dataset:
+    token_env: ''
+    timeout_s: 10
+  metric:
+    token_env: OPENKB_EVALAGENT_METRIC_TOKEN
+    timeout_s: 30
+    poll_start_s: 2
+    poll_max_s: 10
+    total_timeout_s: 900
+    judge_timeout_s: 60
+    max_retries: 3
+    registry_path: data/wiki_e2e/metric_registry.json
+  history:
+    # 可移植：空值表示不在仓库里写死个人目录/旧库锚点。正式 FastGPT 运行时用
+    # OPENKB_EVAL_AGENT_SHARED_DB / OPENKB_EVAL_AGENT_SHARED_RUN（或 --shared-path /
+    # --shared-run）指向工具包 eval/agent_input/shared_v13.sqlite3 与实际锚点。
+    # 未显式提供时，运行绑定回退到仓库内本地共享库（仅本地诊断用途，不代表
+    # FastGPT 正式基线）。
+    database_path: ''
+    run_code: ''
+  authorized_targets:
+    - proposal_type: retrieval_config
+      target_component: fastgpt.retrieval
+    - proposal_type: target_data
+      target_component: fastgpt.corpus

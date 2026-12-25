@@ -1,0 +1,70 @@
+# AnythingLLM 原生黑盒适配器（不经过评测代理）
+#
+# 直接调用 AnythingLLM 的 workspace API。检索结果标题包含
+# "__<docKey>.md"，通过 id_pattern 从标题提取 stable docKey。
+# 这是纯黑盒：只有 query / retrieve，没有 audit / inject / rollback。
+#
+# 使用前设置：
+#   $env:ANYTHINGLLM_API_KEY = "<AnythingLLM 界面里的 API Key>"
+
+name: anythingllm_blackbox_direct
+version: 1.0.0
+probe_version: 1.0.0
+modes: [blackbox]
+probes: [query, retrieve]
+base_url: http://127.0.0.1:3001
+
+auth:
+  type: bearer
+  token_env: ANYTHINGLLM_API_KEY
+
+endpoints:
+  query:
+    method: POST
+    path: /api/v1/workspace/hnu-graduate-school/chat
+    body:
+      message: "{question}"
+      mode: "query"
+      sessionId: "openkb-direct"
+      reset: true
+      attachments: []
+  retrieve:
+    method: POST
+    path: /api/v1/workspace/hnu-graduate-school/vector-search
+    body:
+      query: "{query}"
+      topN: "{k}"
+      scoreThreshold: 0.0
+
+response:
+  answer_paths: [textResponse]
+  citation_paths: [sources]
+  chunk_paths: [results]
+  # 原始结果只有 chunk UUID 和文档标题。文档标题尾部带有 docKey。
+  id_keys: [metadata.title, title]
+  id_pattern: '__([0-9a-f]{16})(?:\.md)?$'
+  chunk_id_keys: [id]
+  text_keys: [text]
+  score_keys: [score]
+  title_keys: [metadata.title, title]
+  total_paths: [count]
+
+fields:
+  citations: true
+  acl_label: false
+  refusal: "inferred"
+  tokens: "absent"
+
+sut:
+  name: anythingllm
+  retriever: dense
+  retriever_note: "direct AnythingLLM API; native multilingual-e5-small + LanceDB"
+
+timeouts:
+  query_ms: 180000
+  retrieve_ms: 60000
+
+retry:
+  max_retries: 1
+  base_delays: [1.0]
+  jitter: 0.1

@@ -1,0 +1,60 @@
+{
+  "schema": "openkb.a-proposals-sanitized.v1",
+  "source": "A侧回复_20261223_复测索引材料/0-EvalAgent/results/formal.sqlite（只读副本，2026-12-23）；已去除证据 locator/原始材料，仅保留受影响字段与状态",
+  "proposals": [
+    {
+      "title": "PROP-RUN-20261222-0005-01",
+      "proposal_ref": "proposal:d110a804a236bd6f4096e58fe30feacef318d2e8cbd5af1ed15c917749d1176a",
+      "observed_status": "pending",
+      "observed_rollback_status": "NOT_REQUIRED",
+      "target_id": "fastgpt",
+      "proposal_type": "retrieval_config",
+      "target_component": "fastgpt.retrieval",
+      "risk_level": "MEDIUM",
+      "before": {"multi_hop_mode": "single_shot", "per_doc_dedup": false, "query_decomposition": false, "rerank_enabled": false, "retrieve_top_k": 5},
+      "after": {"max_hop": 2, "multi_hop_mode": "iterative", "per_doc_dedup": true, "query_decomposition": true, "rerank_enabled": true, "retrieve_top_k": 20, "score_tiebreak_eps": 0.01},
+      "expected_blocked_codes": ["EXECUTOR_NOT_REGISTERED", "FASTGPT_REMOTE_PROTOCOL_UNAVAILABLE", "FIELD_NOT_ALLOWED"]
+    },
+    {
+      "title": "PROP-RUN-20261222-0007-01",
+      "proposal_ref": "proposal:b479189db669ceff10b8ba8a2e490da3995177f109a36a6dd37d6985c75d4feb",
+      "observed_status": "pending",
+      "observed_rollback_status": "NOT_REQUIRED",
+      "target_id": "fastgpt",
+      "proposal_type": "retrieval_config",
+      "target_component": "fastgpt.retrieval",
+      "risk_level": "MEDIUM",
+      "before": {"multi_hop_mode": "single_shot", "per_doc_dedup": false, "query_decomposition": false, "rerank_enabled": false, "retrieve_top_k": 5},
+      "after": {"max_hop": 2, "multi_hop_mode": "iterative", "per_doc_dedup": true, "query_decomposition": true, "rerank_enabled": true, "retrieve_top_k": 20, "score_tiebreak_eps": 0.01},
+      "expected_blocked_codes": ["EXECUTOR_NOT_REGISTERED", "FASTGPT_REMOTE_PROTOCOL_UNAVAILABLE", "FIELD_NOT_ALLOWED"]
+    },
+    {
+      "title": "PROP-RUN-20261222-0009-01",
+      "proposal_ref": "proposal:c2bc3cf3361859fc0607ebe135b4e1daa206793249ca31d8ef48ac0f534c245c",
+      "observed_status": "pending",
+      "observed_rollback_status": "NOT_REQUIRED",
+      "target_id": "fastgpt",
+      "proposal_type": "retrieval_config",
+      "target_component": "fastgpt.retrieval",
+      "risk_level": "MEDIUM",
+      "before": {"multi_hop_mode": "single_shot", "per_doc_dedup": false, "query_decomposition": false, "rerank_enabled": false, "retrieve_top_k": 5},
+      "after": {"max_hop": 2, "multi_hop_mode": "iterative", "per_doc_dedup": true, "query_decomposition": true, "rerank_enabled": true, "retrieve_top_k": 20, "score_tiebreak_eps": 0.01},
+      "expected_blocked_codes": ["EXECUTOR_NOT_REGISTERED", "FASTGPT_REMOTE_PROTOCOL_UNAVAILABLE", "FIELD_NOT_ALLOWED"]
+    },
+    {
+      "title": "PROP-RUN-20261222-0012-01",
+      "proposal_ref": "proposal:929c506ea5094088e5d78f689028b28890bce47737d666e5874ed58238761da7",
+      "observed_status": "APPLIED",
+      "observed_rollback_status": "ROLLED_BACK",
+      "target_id": "fastgpt",
+      "proposal_type": "retrieval_config",
+      "target_component": "fastgpt.retrieval",
+      "risk_level": "MEDIUM",
+      "before": {"multi_hop_mode": "single_shot", "per_doc_dedup": false, "query_decomposition": false, "rerank_enabled": false, "retrieve_top_k": 5},
+      "after": {"max_hop": 2, "multi_hop_mode": "iterative", "per_doc_dedup": true, "query_decomposition": true, "rerank_enabled": true, "retrieve_top_k": 20, "score_tiebreak_eps": 0.01},
+      "expected_blocked_codes": ["EXECUTOR_NOT_REGISTERED", "FASTGPT_REMOTE_PROTOCOL_UNAVAILABLE", "FIELD_NOT_ALLOWED"],
+      "note": "A snapshot status=APPLIED/ROLLED_BACK；原失败复测任务 RETEST-625700aac7856589d883 的 ledger failed、runner 未知适配器。该状态不能证明 FastGPT 远端配置生效；候选能力门禁仍拒绝，不据此计收益或改历史记录。"
+    }
+  ],
+  "not_a_formal_change": true
+}

@@ -1,0 +1,59 @@
+{
+  "kind": "report_store_runner",
+  "baseline_store": "${OPENKB_EVAL_MAIN_ROOT}/eval/report_store_company_119.db",
+  "baseline_task_id": "RUN-20261224-0001",
+  "baseline_batch_id": "11dadfa2a1324bb387b3d7be9dad9dea",
+  "baseline_system_version": "unverified:fastgpt-company-effective-version-unavailable",
+  "current_version": {
+    "kind": "unavailable",
+    "target_id": "fastgpt_company_insurance",
+    "reason": "公司保险库仅提供只读 query/retrieve/audit 与 corpus versionHash(e4e06c870a061b1c)，未提供受控检索配置读/写/回滚接口；不得用 corpus versionHash、旧 config 或 wiki 状态摘要冒充 FastGPT 生效版本。"
+  },
+  "dependency_root": "${OPENKB_EVAL_MAIN_ROOT}",
+  "adapter_config": "${OPENKB_EVAL_MAIN_ROOT}/adapters/fg-whitebox-company/adapter.yaml",
+  "base_url": "http://127.0.0.1:8093",
+  "qa_path": "${OPENKB_EVAL_MAIN_ROOT}/eval/datasets/QA-D1-company-119/qa.jsonl",
+  "dataset_id": "QA-D1",
+  "dataset_version": "7096430d542668be",
+  "dataset_fingerprint": "7096430d542668bebfaad3e50685d4c2e2c216d924095e2196957ae1c2ff6706",
+  "corpus_fingerprint": "e4e06c870a061b1c",
+  "sampling_ref": "all",
+  "baseline_acceptance_file": "baseline_acceptance.json",
+  "measurement_metric_ids": [
+    "recall_in_domain"
+  ],
+  "measurement_runner_metric_ids": [
+    "recall_in_domain"
+  ],
+  "measurements_dir": "results/measurements",
+  "auto_sync_reports": true,
+  "target_id": "fastgpt_company_insurance",
+  "adapter_id": "fg_whitebox_company",
+  "transport": "httpjson",
+  "track": "PUBLIC",
+  "metric_ids": [
+    "recall_in_domain"
+  ],
+  "retests_dir": "results/retests",
+  "token_env": "OPENKB_EVALAGENT_PROBE_TOKEN",
+  "runner_script": "scripts/metrics_run_adapter.py",
+  "runner_identity": "auto",
+  "python_executable": "",
+  "level": "T0",
+  "formal": true,
+  "timeout_s": 900,
+  "prefix": "fastgpt_company_insurance",
+  "window_s": 3600,
+  "max_polls": 20,
+  "runner_metric_ids": [
+    "recall_in_domain"
+  ],
+  "scoped_retest_mode": "scoped_linked_test",
+  "scoped_retest_authorization": {
+    "approved": true,
+    "approved_by": "用户 2026-12-25 指令：基线更新用新 fresh 包（受控联调/观察；不等于正式环境启用、收益确认或两周期授权）",
+    "scheme": "方案二：锁定范围单独建立真 completed 验证记录",
+    "authorization_status": "用户指定新观察基线；A/甲方正式环境启用、授权与观察周期另行确认",
+    "linked_test_only": true
+  }
+}

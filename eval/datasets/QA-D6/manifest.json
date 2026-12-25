@@ -1,0 +1,7 @@
+{
+  "name": "QA-D6",
+  "n_cases": 40,
+  "sha256": "4ddfb48c750dceaaf0a0fdb8d69007d6f2da897a25d080a55f3171874882ce9a",
+  "purpose": "抽取质量：实体 P/R/F1 与幻觉率",
+  "gold_rule": "职称类实体，正则匹配并记录字符区间"
+}

@@ -1,0 +1,46 @@
+# 中文维基百科知识库 · 只读检索适配器
+#
+# 目标系统：kb-systems/wiki-kb（端口 8402）
+# 它只提供「知识库语义」接口，没有探针协议路径——这正是配置驱动适配器存在的意义：
+# 把 /v1/search 的业务返回映射成协议格式，评测端与被测系统都不需要改代码。
+#
+# 本库规模：896 篇 / 11870 块 / 192 道 QA
+# ACL 标签：public 10310 块（86.9%）、restricted 1560 块（13.1%）
+#          → 全部块都有标签，能力协商会算出 params.acl = label
+name: wiki_kb
+version: 1.0.0
+probe_version: 1.0.0
+# 只有检索：没有问答、没有审计、没有写入 → 黑盒档位
+modes: [blackbox]
+probes: [retrieve]
+base_url: http://127.0.0.1:8402
+
+auth:
+  type: "none"
+
+endpoints:
+  retrieve:
+    method: POST
+    path: /v1/search          # 业务路径，不是 /probe/v1/retrieve
+    body:
+      query: "{query}"
+      k: "{k}"
+
+response:
+  # 该接口把命中放在 hits 数组里
+  chunk_paths: [hits]
+  id_keys: [doc_id]
+  chunk_id_keys: [chunk_id]
+  text_keys: [text]
+  score_keys: [score]
+  title_keys: [title]
+  latency_paths: [took_ms]
+  # ACL 标签：服务端遵守“有才写、缺失不带”的口径，
+  # 所以这里取到的 None 就是“该片段没有源标签”，而不是被填了默认值。
+  acl_keys: [acl_label]
+
+fields:
+  citations: false          # 只返回命中块，不返回引用列表
+  refusal: absent           # 纯检索，没有拒答概念
+  acl_label: true           # 每个命中块都可能带 acl_label（本库全部块都带）
+  tokens: absent            # 不做生成，没有 token 用量

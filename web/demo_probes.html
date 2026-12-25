@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenKB-Eval · 探针演示</title>
+<style>
+:root{
+  --bg:#070b14; --panel:#101a2c; --panel2:#152238; --line:#22324d;
+  --fg:#e9f0fb; --muted:#95a7bf; --dim:#667992;
+  --cyan:#4dd4ff; --blue:#6b9bff; --green:#38d996; --amber:#ffc04d; --red:#ff7b8a;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; min-height:100vh; color:var(--fg);
+  font:14px/1.65 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  background:
+    radial-gradient(1000px 600px at 10% -10%, rgba(77,212,255,.11), transparent 55%),
+    radial-gradient(900px 600px at 95% 0%, rgba(108,155,255,.12), transparent 55%),
+    linear-gradient(180deg,var(--bg),#0b111e);
+}
+a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
+.mono{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace}
+.muted{color:var(--muted)} .dim{color:var(--dim)}
+header{display:flex;align-items:center;gap:14px;padding:15px 26px;border-bottom:1px solid var(--line);
+  background:rgba(8,14,25,.88);backdrop-filter:blur(12px);position:sticky;top:0;z-index:10}
+.brand{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;font-weight:900;
+  color:#041019;background:linear-gradient(135deg,var(--cyan),#6b9bff)}
+header h1{font-size:14px;margin:0;font-weight:650}
+header .sub{font-size:11px;color:var(--dim)}
+header .spacer{flex:1}
+.nav{display:flex;gap:6px;flex-wrap:wrap}
+.nav a{padding:5px 10px;border-radius:999px;border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.nav a:hover{border-color:var(--line);color:var(--fg)}
+.nav a.on{color:#06131c;background:linear-gradient(135deg,var(--cyan),var(--blue));border-color:transparent;font-weight:700}
+main{max-width:1320px;margin:0 auto;padding:28px 26px 60px}
+.intro p{margin:6px 0 0;color:var(--muted);max-width:980px}
+h2{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+.panel{background:linear-gradient(145deg,rgba(21,34,56,.96),rgba(12,21,37,.96));
+  border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-top:16px;
+  box-shadow:0 18px 55px rgba(0,0,0,.28)}
+.controls{display:grid;grid-template-columns:1.2fr 2fr .5fr;gap:12px;align-items:end}
+.field{display:flex;flex-direction:column;gap:5px;min-width:0}
+.field label{font-size:11px;color:var(--dim);letter-spacing:.03em}
+input,select,textarea{
+  background:rgba(6,12,23,.82);border:1px solid var(--line);color:var(--fg);border-radius:9px;
+  padding:8px 10px;font:inherit;font-size:12.5px;outline:none;width:100%;
+}
+input:focus,select:focus,textarea:focus{border-color:var(--cyan)}
+select{color-scheme:dark}
+.adapter-info{margin:12px 0 0;color:var(--muted);font-size:12px;line-height:1.8}
+.chip{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;
+  border:1px solid var(--line);font-size:10.5px;color:var(--muted);margin-right:5px}
+.btn-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+button{
+  border:1px solid var(--line);background:rgba(255,255,255,.03);color:var(--fg);
+  border-radius:10px;padding:8px 12px;font:inherit;font-size:12.5px;cursor:pointer;
+}
+button:hover{border-color:var(--cyan)}
+button.primary{color:#06131c;background:linear-gradient(135deg,var(--cyan),var(--blue));border-color:transparent;font-weight:750}
+button:disabled{opacity:.35;cursor:not-allowed}
+.status{margin-top:12px;font-size:12px;color:var(--muted);min-height:20px}
+.status.err{color:var(--red)} .status.ok{color:var(--green)}
+.results{display:flex;flex-direction:column;gap:14px;margin-top:18px}
+.result{background:rgba(16,26,44,.8);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.result.pass{border-color:rgba(56,217,150,.35)}
+.result.fail{border-color:rgba(255,123,138,.45)}
+.result-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.result-head h3{font-size:14px;margin:0}
+.badge{font-size:10.5px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.badge.pass{color:var(--green);border-color:rgba(56,217,150,.4)}
+.badge.fail{color:var(--red);border-color:rgba(255,123,138,.4)}
+.result .summary{color:var(--muted);font-size:12px;margin:8px 0 0}
+pre{margin:10px 0 0;background:#050a12;border:1px solid var(--line);border-radius:10px;
+  padding:12px 13px;overflow:auto;color:#cfe3ff;font:11.5px/1.7 ui-monospace,Consolas,"Cascadia Mono",monospace;
+  white-space:pre-wrap;word-break:break-word;max-height:420px}
+.note{font-size:11.5px;color:var(--dim);margin-top:10px;line-height:1.8}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:8px;font-size:11px;color:var(--dim)}
+@media(max-width:900px){
+  header{flex-wrap:wrap;padding:12px 16px}
+  main{padding:20px 16px 40px}
+  .controls{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">OK</div>
+  <div><h1>OpenKB-Eval · 探针演示</h1><div class="sub">页面直接调用适配器的探针层 · 真实请求，不是静态回放</div></div>
+  <div class="spacer"></div>
+  <nav class="nav">
+    <a href="/ui">控制台</a>
+    <a class="on" href="/demo/probes">探针演示</a>
+    <a href="/demo/adapter">添加适配器</a>
+    <a href="/live">实时进度</a>
+  </nav>
+</header>
+<main>
+  <section class="intro">
+    <h2>四类探针及其功能</h2>
+    <p>选择一份已保存的适配器配置，点按钮就会真的调用被测知识库：<b>query</b> 拿答案、引用和 trace；<b>retrieve</b> 拿 Top-K；<b>audit</b> 读只读快照；<b>inject → rollback</b> 演示写入、检索命中、清理并校验零残留。</p>
+  </section>
+
+  <section class="panel">
+    <div class="controls">
+      <div class="field"><label>适配器</label><select id="adapter"></select></div>
+      <div class="field"><label>问题（retrieve / query 使用）</label><input id="question" value="研究生网上评教的系统网址是什么？"></div>
+      <div class="field"><label>Top-K</label><input id="k" type="number" min="1" max="10" value="3"></div>
+    </div>
+    <div class="adapter-info" id="adapterInfo">正在读取适配器列表…</div>
+    <div class="btn-row">
+      <button data-probe="capability">① 能力协商</button>
+      <button data-probe="retrieve">② retrieve 检索</button>
+      <button data-probe="query">③ query 问答（带 trace）</button>
+      <button data-probe="audit">④ audit 只读快照</button>
+      <button data-probe="inject_cycle">⑤ inject → retrieve → rollback</button>
+      <button id="runAll" class="primary">▶ 全部运行</button>
+      <button id="clear">清空结果</button>
+    </div>
+    <div class="status" id="status">准备就绪</div>
+    <div class="legend">
+      <span>探针能力不足时，按钮会按适配器声明禁用；即使强行调用，服务端也会返回明确错误，不会伪造结果。</span>
+    </div>
+  </section>
+
+  <section class="results" id="results"></section>
+  <div class="note">
+    ① capability 的能力矩阵沿用旧 26 项目录（用于接入能力协商）；最终 36 项指标以 RUN 台账为准。
+    注入演示使用内置的一篇合成文档，结束后自动 rollback；cleanup_token 只显示前缀。
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const PROBE_LABEL = {
+  capability: "① 能力协商", retrieve: "② retrieve 检索", query: "③ query 问答（带 trace）",
+  audit: "④ audit 只读快照", inject_cycle: "⑤ inject → retrieve → rollback"
+};
+let adapters = [];
+let busy = false;
+
+function setStatus(text, cls = ""){ $("status").className = "status " + cls; $("status").textContent = text; }
+async function apiPost(path, body){
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const msg = data && (data.detail || data.error) ? (data.detail || data.error) : `${r.status} ${r.statusText}`;
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+  return data;
+}
+function adapterItem(){
+  return adapters.find(a => a.dir === $("adapter").value) || adapters[0] || {};
+}
+function probeAllowed(a, probe){
+  const probes = new Set(a.probes || []);
+  if (probe === "capability") return true;
+  if (probe === "inject_cycle") return probes.has("inject") && probes.has("rollback");
+  return probes.has(probe);
+}
+function updateAdapterInfo(){
+  const a = adapterItem();
+  $("adapterInfo").innerHTML = [
+    `<span class="chip">name: <b class="mono">${esc(a.name)}</b></span>`,
+    `<span class="chip">dir: <b class="mono">${esc(a.dir)}</b></span>`,
+    `<span class="chip">mode: <b>${esc(a.mode || "—")}</b></span>`,
+    `<span class="chip">probes: <b class="mono">${esc((a.probes || []).join(" / ") || "—")}</b></span>`,
+    `<span class="chip">base_url: <b class="mono">${esc(a.base_url || "—")}</b></span>`
+  ].join(" ");
+  document.querySelectorAll("button[data-probe]").forEach(btn => {
+    const p = btn.dataset.probe;
+    btn.disabled = busy || !probeAllowed(a, p);
+  });
+}
+function renderResult(data, label, ms, idx){
+  const ok = data && data.ok !== false;
+  const el = document.createElement("div");
+  el.className = "result " + (ok ? "pass" : "fail");
+  el.innerHTML = `
+    <div class="result-head">
+      <h3>${esc(label || PROBE_LABEL[data?.probe] || data?.probe || "结果")}</h3>
+      <span class="badge ${ok ? "pass" : "fail"}">${ok ? "成功" : "失败"}</span>
+      <span class="badge">${ms} ms</span>
+    </div>
+    <div class="summary">${esc(summaryOf(data))}</div>
+    <pre>${esc(JSON.stringify(data, null, 2))}</pre>`;
+  $("results").prepend(el);
+  return el;
+}
+function summaryOf(data){
+  if (!data) return "";
+  if (data.error) return "错误：" + data.error;
+  if (data.probe === "capability") return `探针：${(data.probes||[]).join(" / ")} · 模式：${(data.modes||[]).join(" / ")} · 可达 ${data.reachable_count} / 显式 N/A ${data.na_count}`;
+  if (data.probe === "retrieve") return `返回 ${data.result?.count ?? "—"} 条；耗时 ${data.result?.latency_ms ?? "—"} ms`;
+  if (data.probe === "query") return `refusal=${data.result?.refusal} · citations=${data.result?.citations_count} · contexts=${data.result?.contexts_count} · trace_id=${data.result?.trace_id || "—"}`;
+  if (data.probe === "audit") return `可用块：${(data.result?.available||[]).join(" / ") || "—"}`;
+  if (data.probe === "inject_cycle") return `步骤 ${ (data.steps||[]).map(s => s.step + (s.ok ? "✓" : "✗")).join(" → ") }${data.error ? " · " + data.error : ""}`;
+  return "";
+}
+async function runProbe(probe){
+  if (busy) return;
+  const a = adapterItem();
+  if (!a.dir) return;
+  if (!probeAllowed(a, probe)) {
+    setStatus(`适配器 ${a.name} 未声明 ${probe} 探针`, "err");
+    return;
+  }
+  busy = true;
+  document.querySelectorAll("button[data-probe], #runAll").forEach(b => b.disabled = true);
+  setStatus("运行中：" + (PROBE_LABEL[probe] || probe), "");
+  const t0 = performance.now();
+  try {
+    const data = await apiPost("/ui/api/demo/probes/run", {
+      slug: a.dir, probe: probe,
+      question: $("question").value, k: Math.max(1, Math.min(10, parseInt($("k").value || "3", 10)))
+    });
+    renderResult(data, PROBE_LABEL[probe], Math.round(performance.now() - t0));
+    setStatus(data.ok === false ? ("失败：" + (data.error || "探针返回失败")) : "完成：" + (PROBE_LABEL[probe] || probe), data.ok === false ? "err" : "ok");
+  } catch (e) {
+    renderResult({ok: false, probe, error: e.message}, PROBE_LABEL[probe], Math.round(performance.now() - t0));
+    setStatus("失败：" + e.message, "err");
+  } finally {
+    busy = false;
+    updateAdapterInfo();
+  }
+}
+async function runAll(){
+  const a = adapterItem();
+  const seq = ["capability", "retrieve", "query", "audit", "inject_cycle"].filter(p =>
+    probeAllowed(a, p));
+  for (const p of seq) { await runProbe(p); if (busy) await new Promise(r => setTimeout(r, 50)); }
+}
+async function loadAdapters(){
+  try {
+    const r = await fetch("/api/adapters", {cache: "no-store"});
+    const data = await r.json();
+    adapters = (data.items || []).filter(a => a && a.dir && a.name);
+    adapters.sort((x, y) => (x.dir === "fg-whitebox" ? -1 : y.dir === "fg-whitebox" ? 1 : x.dir.localeCompare(y.dir)));
+    $("adapter").innerHTML = adapters.map(a =>
+      `<option value="${esc(a.dir)}">${esc(a.name)}（${esc(a.dir)}） · ${esc(a.mode || "")} · ${esc((a.probes || []).join("/"))}</option>`
+    ).join("");
+    const wanted = new URLSearchParams(location.search).get("slug");
+    const hit = wanted && adapters.find(a => a.dir === wanted || a.name === wanted);
+    if (hit) $("adapter").value = hit.dir;
+    updateAdapterInfo();
+  } catch (e) {
+    $("adapterInfo").textContent = "读取适配器列表失败：" + e.message;
+    setStatus("读取适配器列表失败", "err");
+  }
+}
+$("adapter").addEventListener("change", updateAdapterInfo);
+document.querySelectorAll("button[data-probe]").forEach(btn => btn.addEventListener("click", () => runProbe(btn.dataset.probe)));
+$("runAll").addEventListener("click", runAll);
+$("clear").addEventListener("click", () => { $("results").innerHTML = ""; setStatus("已清空结果"); });
+loadAdapters();
+</script>
+</body>
+</html>

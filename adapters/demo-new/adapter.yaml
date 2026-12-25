@@ -1,0 +1,69 @@
+# 由 OpenKB-Eval 演示页保存；可继续在 adapters/demo-new/adapter.yaml 中修改。
+name: demo_new
+version: 1.0.0
+probe_version: 1.0.0
+modes:
+- blackbox
+probes:
+- query
+- retrieve
+base_url: http://127.0.0.1:3001
+auth:
+  type: bearer
+  token_env: ANYTHINGLLM_API_KEY
+endpoints:
+  query:
+    method: POST
+    path: /api/v1/workspace/hnu-graduate-school/chat
+    body:
+      message: '{question}'
+      mode: query
+      sessionId: openkb-direct
+      reset: true
+      attachments: []
+  retrieve:
+    method: POST
+    path: /api/v1/workspace/hnu-graduate-school/vector-search
+    body:
+      query: '{query}'
+      topN: '{k}'
+      scoreThreshold: 0.0
+response:
+  answer_paths:
+  - textResponse
+  citation_paths:
+  - sources
+  chunk_paths:
+  - results
+  id_keys:
+  - metadata.title
+  - title
+  id_pattern: __([0-9a-f]{16})(?:\.md)?$
+  chunk_id_keys:
+  - id
+  text_keys:
+  - text
+  score_keys:
+  - score
+  title_keys:
+  - metadata.title
+  - title
+  total_paths:
+  - count
+fields:
+  citations: true
+  acl_label: false
+  refusal: inferred
+  tokens: absent
+sut:
+  name: anythingllm
+  retriever: dense
+  retriever_note: direct AnythingLLM API; native multilingual-e5-small + LanceDB
+timeouts:
+  query_ms: 180000
+  retrieve_ms: 60000
+retry:
+  max_retries: 1
+  base_delays:
+  - 1.0
+  jitter: 0.1

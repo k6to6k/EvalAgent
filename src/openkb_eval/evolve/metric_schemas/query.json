@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "指标详情查询参数子集；metric_id位于路径",
+  "type": "object",
+  "required": [
+    "tested_system"
+  ],
+  "properties": {
+    "tested_system": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "adapter_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "dataset_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "granularity": {
+      "enum": [
+        "week",
+        "month",
+        "quarter"
+      ]
+    }
+  },
+  "additionalProperties": false
+}

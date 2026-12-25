@@ -1,0 +1,15 @@
+{
+  "evaluation_run_id": "RUN-20261223-0001",
+  "status": "skipped",
+  "started_at": "2026-12-23T01:40:35.781043+00:00",
+  "trigger_level": "T2",
+  "formal": true,
+  "adapter_id": "fg_whitebox",
+  "report_store": "D:\\kwn\\CODE\\Project\\OpenKB-Eval\\0-EvalAgent\\results\\retests\\requests\\625700aac7856589d883391b\\report_store.db",
+  "shared_db": "D:\\kwn\\CODE\\Project\\OpenKB-Eval\\0-EvalAgent\\results\\retests\\requests\\625700aac7856589d883391b\\agent_shared_v13.sqlite3",
+  "management_db": "D:\\kwn\\CODE\\Project\\OpenKB-Eval\\0-EvalAgent\\results\\retests\\requests\\625700aac7856589d883391b\\runner_root\\eval\\agent_management.sqlite3",
+  "agent_run_id": "AUTO-RUN-20261223-0001",
+  "max_rounds": 3,
+  "reason": "评测适配器 fg_whitebox 与 Agent services.adapter_id= 不一致",
+  "finished_at": "2026-12-23T01:40:35.815264+00:00"
+}

@@ -1,0 +1,7 @@
+{
+  "multi_hop_mode": "single_shot",
+  "per_doc_dedup": false,
+  "query_decomposition": false,
+  "rerank_enabled": false,
+  "retrieve_top_k": 5
+}

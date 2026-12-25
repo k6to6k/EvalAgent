@@ -1,0 +1,1669 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="data:,">
+<title>测量状态 · B 侧测量与同步 · OpenKB-Eval</title>
+<style>
+:root{
+  --bg:#F7F8FA;--surface:#FFFFFF;--border:#E4E7EC;--border-2:#EEF0F3;
+  --text:#182230;--text-2:#475467;--text-3:#667085;
+  --primary:#165DFF;--primary-dk:#0E42D2;--primary-bg:#EAF0FF;
+  --green:#16a34a;--green-tx:#15803d;--green-bg:#E9F6EE;
+  --amber:#d97706;--amber-tx:#b45309;--amber-bg:#FBF2E3;
+  --red:#dc2626;--red-tx:#b91c1c;--red-bg:#FDEDED;
+  --gray:#98A2B3;--gray-bg:#F2F4F7;
+  --shadow-card:0 1px 2px rgba(16,24,40,.05);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--bg);color:var(--text);font-size:13px;line-height:1.5}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit}
+.hidden{display:none!important}
+[hidden]{display:none!important}
+code,.mono{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace}
+.shell{display:flex;min-height:100vh}
+.sidebar{position:sticky;top:0;width:212px;flex-shrink:0;background:#1D2838;color:#CBD5E1;display:flex;flex-direction:column;height:100vh}
+.brand{display:flex;align-items:center;gap:9px;padding:15px 14px 13px;border-bottom:1px solid rgba(255,255,255,.08)}
+.brand-mark{width:30px;height:30px;border-radius:6px;background:#165DFF;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.brand-name{font-size:14px;font-weight:600;color:#fff}
+.brand-sub{font-size:12px;color:#8FA0B7;margin-top:1px}
+.nav{flex:1;padding:10px 10px;overflow-y:auto}
+.nav-group{font-size:12px;color:#74869F;padding:12px 8px 5px;letter-spacing:.4px}
+.nav-item{display:flex;align-items:center;gap:9px;padding:7px 9px;border-radius:6px;color:#C2CEDD;font-size:13px;margin-bottom:2px}
+.nav-item svg{flex-shrink:0;opacity:.85}
+.nav-item:hover{background:rgba(255,255,255,.06);color:#fff}
+.nav-item.active{background:#165DFF;color:#fff}
+.nav-ext{margin-left:auto;font-size:11px;opacity:.65}
+.sidebar-foot{padding:11px 14px;border-top:1px solid rgba(255,255,255,.08);font-size:12px;color:#74869F;line-height:1.7}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.topbar{background:var(--surface);border-bottom:1px solid var(--border);padding:0 22px;height:54px;display:flex;align-items:center;gap:14px;position:sticky;top:0;z-index:20;flex-shrink:0}
+.page-title{font-size:16px;font-weight:600}
+.page-sub{font-size:12px;color:var(--text-3)}
+.topbar-right{margin-left:auto;display:flex;align-items:center;gap:10px}
+.mode-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;border-radius:5px;padding:2px 9px;white-space:nowrap;background:var(--gray-bg);color:var(--text-2)}
+.mode-pill.local{background:var(--amber-bg);color:var(--amber-tx)}
+.mode-pill.formal{background:var(--green-bg);color:var(--green-tx)}
+.pill{display:inline-block;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--gray-bg);color:var(--text-2)}
+.pill.ok{background:var(--green-bg);color:var(--green-tx)}
+.pill.warn{background:var(--amber-bg);color:var(--amber-tx)}
+.pill.bad{background:var(--red-bg);color:var(--red-tx)}
+.pill.info{background:var(--primary-bg);color:var(--primary-dk)}
+.pill.gray{background:var(--gray-bg);color:var(--text-2)}
+.who-user{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--text);max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{border:1px solid #cbd5e1;border-radius:7px;background:#fff;color:#334155;padding:6px 12px;font-size:12.5px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--primary);color:var(--primary)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--primary-dk);color:#fff}
+.btn.danger{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+.btn.danger:hover{background:#b91c1c;color:#fff}
+.content{padding:16px 22px 34px;max-width:1560px;width:100%}
+.hero{background:linear-gradient(135deg,#ffffff 0%,#f5f8ff 100%);border:1px solid var(--border);border-radius:10px;padding:16px 18px;margin-bottom:12px;box-shadow:var(--shadow-card)}
+.hero-top{display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.hero h1{font-size:19px;margin:0 0 5px}
+.hero p{color:var(--text-2);font-size:12.5px;line-height:1.7;max-width:960px}
+.readonly-banner{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#F0F6FF;border:1px solid #C7DBFF;color:#1e3a8a;border-radius:8px;padding:8px 12px;font-size:12.5px;margin:10px 0 0;line-height:1.65}
+.legend{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.legend-item{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:12px;color:var(--text-2);line-height:1.55}
+.legend-item b{display:block;color:var(--text);font-size:12.5px;margin-bottom:2px}
+.legend-item .lg-mark{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.layout{display:grid;grid-template-columns:310px minmax(0,1fr);gap:14px;align-items:start}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:9px;box-shadow:var(--shadow-card)}
+.list-panel{position:sticky;top:68px;max-height:calc(100vh - 86px);display:flex;flex-direction:column;overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border-bottom:1px solid var(--border-2)}
+.panel-head h2{font-size:13.5px;font-weight:700}
+.panel-head .cnt{font-size:12px;color:var(--text-3);font-weight:500}
+.list-body{overflow-y:auto;padding:8px}
+.m-row{display:block;width:100%;text-align:left;background:#fff;border:1px solid var(--border);border-radius:8px;padding:10px 10px 9px;margin-bottom:8px;cursor:pointer;transition:border-color .12s,box-shadow .12s}
+.m-row:hover{border-color:#9db8ff;box-shadow:0 2px 8px rgba(22,93,255,.08)}
+.m-row.selected{border-color:var(--primary);box-shadow:0 0 0 2px rgba(22,93,255,.12);background:#FBFDFF}
+.m-row:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.m-row .rid{font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:700;color:#0f2a5f;word-break:break-all;line-height:1.4}
+.m-row .row-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+.m-row .mini{display:grid;grid-template-columns:auto 1fr;gap:1px 7px;font-size:11.5px;color:var(--text-3);margin-top:6px}
+.m-row .mini code{font-size:11px;color:var(--text-2);word-break:break-all}
+.m-row .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:7px}
+.chip{display:inline-flex;align-items:center;border-radius:4px;padding:1px 6px;font-size:11px;font-weight:600;line-height:18px;white-space:nowrap;background:var(--gray-bg);color:var(--text-2)}
+.chip.ok{background:var(--green-bg);color:var(--green-tx)}
+.chip.warn{background:var(--amber-bg);color:var(--amber-tx)}
+.chip.bad{background:var(--red-bg);color:var(--red-tx)}
+.chip.info{background:var(--primary-bg);color:var(--primary-dk)}
+.chip.gray{background:var(--gray-bg);color:var(--text-2)}
+.chip.unknown{background:#F2F4F7;color:var(--text-3);border:1px dashed #cbd5e1}
+.chip.sel{background:var(--primary);color:#fff}
+.list-empty{padding:22px 14px;color:var(--text-3);font-size:12.5px;text-align:center;line-height:1.8}
+.list-error{margin:8px;padding:8px 10px;border-radius:7px;background:var(--red-bg);color:var(--red-tx);font-size:12px;line-height:1.6}
+.detail-panel{min-width:0}
+.detail-card{background:var(--surface);border:1px solid var(--border);border-radius:9px;box-shadow:var(--shadow-card);padding:16px 18px}
+.detail-empty{padding:52px 20px;text-align:center;color:var(--text-3);line-height:1.9}
+.detail-loading{padding:42px 20px;text-align:center;color:var(--text-3)}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid #c7d7ff;border-top-color:var(--primary);border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes spin{to{transform:rotate(360deg)}}
+.detail-head{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;justify-content:space-between}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.6px;color:var(--text-3);text-transform:uppercase;margin-bottom:3px}
+.detail-head h2{font-size:16px;word-break:break-all;line-height:1.45;margin:0}
+.detail-head .badges{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.id-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:12px}
+.id-card{border:1px solid var(--border-2);background:#FBFCFE;border-radius:8px;padding:8px 10px;min-width:0}
+.id-card .k{font-size:11px;color:var(--text-3);margin-bottom:2px;font-weight:600;letter-spacing:.3px}
+.id-card .v{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--text);word-break:break-all;line-height:1.5}
+.id-card.span2{grid-column:span 2}
+.notice{margin-top:11px;border-radius:8px;padding:9px 11px;font-size:12.5px;line-height:1.7;border:1px solid #fdba74;background:#fff7ed;color:#7c2d12}
+.notice.legacy{border-color:#fcd34d;background:#fffbeb;color:#78350f}
+.notice.info{border-color:#bfdbfe;background:#eff6ff;color:#1e40af}
+.notice.err{border-color:#fca5a5;background:#fef2f2;color:#991b1b}
+.notice.ok{border-color:#86efac;background:#f0fdf4;color:#166534}
+.section{margin-top:16px;padding-top:15px;border-top:1px dashed var(--border)}
+.section-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.section-head h3{font-size:13.5px;font-weight:700}
+.section-head .hint{font-size:11.5px;color:var(--text-3);font-weight:400}
+.section-head .grow{flex:1}
+.state-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.state-card{border:1px solid var(--border);border-left:4px solid var(--gray);border-radius:8px;padding:10px 12px 9px;background:#fff;min-width:0}
+.state-card.tone-ok{border-left-color:var(--green);background:linear-gradient(180deg,#f7fdf9,#fff)}
+.state-card.tone-bad{border-left-color:var(--red);background:linear-gradient(180deg,#fff8f8,#fff)}
+.state-card.tone-warn{border-left-color:var(--amber);background:linear-gradient(180deg,#fffbf3,#fff)}
+.state-card.tone-info{border-left-color:var(--primary);background:linear-gradient(180deg,#f6f9ff,#fff)}
+.state-card.tone-neutral{border-left-color:#94a3b8;background:#fcfcfd}
+.state-card.tone-unknown{border-left-color:#cbd5e1;border-left-style:dashed;background:#fafbfc}
+.sc-head{display:flex;align-items:center;gap:6px;justify-content:space-between;margin-bottom:4px}
+.sc-kicker{font-size:11px;font-weight:700;color:var(--text-3);letter-spacing:.2px}
+.sc-dot{width:8px;height:8px;border-radius:50%;background:var(--gray);flex-shrink:0}
+.tone-ok .sc-dot{background:var(--green)}.tone-bad .sc-dot{background:var(--red)}.tone-warn .sc-dot{background:var(--amber)}.tone-info .sc-dot{background:var(--primary)}.tone-unknown .sc-dot{background:#cbd5e1}
+.sc-value{font-size:15.5px;font-weight:800;color:var(--text);line-height:1.35;margin-bottom:3px}
+.tone-ok .sc-value{color:var(--green-tx)}.tone-bad .sc-value{color:var(--red-tx)}.tone-warn .sc-value{color:var(--amber-tx)}
+.sc-desc{font-size:12px;color:var(--text-2);line-height:1.65;margin-bottom:5px}
+.sc-basis{list-style:none;font-size:11.5px;color:var(--text-3);line-height:1.65}
+.sc-basis li{padding-left:9px;position:relative;word-break:break-word}
+.sc-basis li::before{content:'';position:absolute;left:1px;top:7px;width:3px;height:3px;border-radius:50%;background:#b6c0cf}
+.pill-row{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 9px}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.kv .kbox{border:1px solid var(--border-2);border-radius:7px;padding:6px 8px;background:#FBFCFE;min-width:0}
+.kv .kbox .k{font-size:11px;color:var(--text-3);font-weight:600;margin-bottom:1px}
+.kv .kbox .v{font-size:12px;color:var(--text);word-break:break-word;font-family:ui-monospace,Consolas,monospace}
+.kv .kbox .v.plain{font-family:inherit}
+.subhead{font-size:12px;font-weight:700;color:var(--text-2);margin:11px 0 5px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.subhead .sm{font-weight:400;color:var(--text-3);font-size:11.5px}
+.sync-status-line{font-size:12.5px;line-height:1.7;border-radius:7px;padding:8px 10px;margin:7px 0;border:1px solid var(--border-2);background:#FBFCFE;color:var(--text-2)}
+.sync-status-line.ok{border-color:#bbf7d0;background:#f0fdf4;color:var(--green-tx)}
+.sync-status-line.warn{border-color:#fde68a;background:#fffbeb;color:var(--amber-tx)}
+.sync-status-line.bad{border-color:#fecaca;background:#fef2f2;color:var(--red-tx)}
+.reason-block{border:1px solid #fecaca;border-radius:8px;background:#fffafa;margin:7px 0;overflow:hidden}
+.reason-block.warn{border-color:#fde68a;background:#fffdf7}
+.reason-block .rb-title{display:flex;align-items:center;gap:6px;padding:6px 9px;font-size:12px;font-weight:700;color:var(--text);background:rgba(0,0,0,.02);border-bottom:1px solid rgba(0,0,0,.05)}
+.reason-block .rb-title .cnt{display:inline-block;min-width:18px;text-align:center;border-radius:999px;background:var(--red-bg);color:var(--red-tx);font-size:11px;padding:0 5px;line-height:17px}
+.reason-block.warn .rb-title .cnt{background:var(--amber-bg);color:var(--amber-tx)}
+.reason-list{list-style:none;padding:7px 9px;font-size:12px;line-height:1.65;color:var(--text-2)}
+.reason-list li{padding:4px 0 4px 11px;position:relative;word-break:break-word}
+.reason-list li+li{border-top:1px dashed rgba(0,0,0,.06)}
+.reason-list li::before{content:'';position:absolute;left:1px;top:11px;width:4px;height:4px;border-radius:50%;background:var(--red)}
+.reason-block.warn .reason-list li::before{background:var(--amber)}
+.reason-list .r-kind{display:inline-block;font-family:ui-monospace,Consolas,monospace;font-size:10.5px;font-weight:700;background:var(--red-bg);color:var(--red-tx);border-radius:3px;padding:0 4px;margin-right:4px;vertical-align:1px}
+.reason-block.warn .reason-list .r-kind{background:var(--amber-bg);color:var(--amber-tx)}
+.reason-list .r-meta{display:block;margin-top:2px;color:var(--text-3);font-size:11px;font-family:ui-monospace,Consolas,monospace;word-break:break-all}
+.reason-list .r-fallback{color:var(--text-3);font-style:italic}
+.sync-extra{font-size:12px;color:var(--text-2);line-height:1.7;margin:6px 0}
+.mgmt-run{border:1px solid var(--border-2);border-radius:8px;padding:8px 10px;background:#FBFCFE;margin-top:8px}
+.mgmt-run .mr-empty{font-size:12px;color:var(--text-3);line-height:1.65}
+.recovery-box{border:1px solid #c7dbff;border-radius:9px;background:#F6FAFF;padding:10px 12px;margin-top:10px}
+.recovery-box.ready{border-color:#93c5fd;background:#F0F7FF}
+.recovery-box.blocked{border-color:#fcd34d;background:#fffdf5}
+.recovery-box .rc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.recovery-box .rc-head h4{font-size:12.5px;font-weight:800;color:#12336d}
+.recovery-box .rc-head .sm{font-size:11.5px;color:var(--text-3);font-weight:400}
+.rc-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0 5px}
+.rc-help{font-size:11.5px;color:var(--text-3);line-height:1.7}
+.rc-help code{font-size:11px;background:rgba(22,93,255,.07);border-radius:3px;padding:0 3px;color:#1e3a8a}
+.rc-reason{font-size:12px;color:var(--amber-tx);line-height:1.65;margin-top:4px;display:flex;gap:5px;align-items:flex-start}
+.rc-note{font-size:11.5px;color:var(--text-3);line-height:1.65;margin-top:4px}
+.viewer-note{font-size:12.5px;line-height:1.7;border:1px dashed #cbd5e1;border-radius:7px;background:#f8fafc;color:var(--text-2);padding:8px 10px;margin:8px 0 4px}
+.rc-feedback{font-size:12.5px;line-height:1.7;border-radius:7px;padding:7px 9px;margin-top:6px;border:1px solid var(--border-2);background:#fff;color:var(--text-2)}
+.rc-feedback.ok{border-color:#86efac;background:#f0fdf4;color:var(--green-tx)}
+.rc-feedback.warn{border-color:#fde68a;background:#fffbeb;color:var(--amber-tx)}
+.rc-feedback.err{border-color:#fca5a5;background:#fef2f2;color:var(--red-tx)}
+.table-wrap{overflow-x:auto;border:1px solid var(--border-2);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{padding:7px 9px;text-align:left;border-bottom:1px solid var(--border-2);vertical-align:top}
+th{background:#F9FAFB;color:var(--text-2);font-weight:700;font-size:11.5px;white-space:nowrap}
+tr:last-child td{border-bottom:none}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.metric-value{font-weight:800;font-size:13.5px;color:#0f2a5f}
+.metric-sub{display:block;font-size:10.5px;color:var(--text-3);font-weight:400;margin-top:1px}
+.empty-inline{font-size:12.5px;color:var(--text-3);line-height:1.7;border:1px dashed var(--border);border-radius:8px;padding:12px;background:#fafbfc}
+.ledger-big{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:5px 0 8px}
+.ledger-big .lb{border:1px solid var(--border-2);border-radius:8px;padding:8px 9px;background:#FBFCFE}
+.ledger-big .lb .k{font-size:11px;color:var(--text-3);font-weight:600}
+.ledger-big .lb .v{font-size:17px;font-weight:800;color:var(--text);line-height:1.35;word-break:break-all}
+.ledger-big .lb .v.small{font-size:11.5px;font-weight:600;line-height:1.6;font-family:ui-monospace,Consolas,monospace}
+.error-history{margin-top:5px;font-size:12px;line-height:1.65;color:var(--text-2);background:#fffafa;border:1px solid #fecaca;border-radius:8px;padding:8px 10px}
+.error-history .eh-item{padding:3px 0}
+.error-history .eh-item+.eh-item{border-top:1px dashed rgba(0,0,0,.07)}
+.elig-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.elig-box{border:1px solid var(--border-2);border-radius:8px;padding:8px 10px;background:#FBFCFE;min-width:0}
+.elig-box .et{font-size:12px;font-weight:700;margin-bottom:3px;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.elig-box .es{font-size:11.5px;color:var(--text-3);line-height:1.6}
+.elig-box ul{list-style:none;margin-top:4px;font-size:11.5px;color:var(--text-2);line-height:1.65}
+.elig-box li{padding-left:9px;position:relative;word-break:break-word}
+.elig-box li::before{content:'';position:absolute;left:1px;top:7px;width:3px;height:3px;border-radius:50%;background:#9aa8ba}
+.evidence-badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
+.attempts-list{list-style:none;font-size:11.5px;color:var(--text-2);line-height:1.65;margin-top:5px}
+.attempts-list li{padding:2px 0;word-break:break-word}
+details.paths{margin-top:8px;border:1px solid var(--border-2);border-radius:8px;padding:7px 9px;background:#fbfcfd}
+details.paths summary{cursor:pointer;font-size:12px;font-weight:700;color:var(--text-2)}
+details.paths .pv{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--text-3);word-break:break-all;line-height:1.8;margin-top:5px}
+.footnote{font-size:11.5px;color:var(--text-3);line-height:1.8;margin-top:14px;padding-top:10px;border-top:1px dashed var(--border)}
+.global-banner{margin-bottom:10px;padding:8px 11px;border-radius:8px;font-size:12.5px;line-height:1.65;border:1px solid var(--border-2);background:#fff;color:var(--text-2);display:flex;gap:8px;align-items:flex-start;justify-content:space-between}
+.global-banner.ok{border-color:#86efac;background:#f0fdf4;color:var(--green-tx)}
+.global-banner.warn{border-color:#fde68a;background:#fffbeb;color:var(--amber-tx)}
+.global-banner.err{border-color:#fca5a5;background:#fef2f2;color:var(--red-tx)}
+.global-banner .gb-close{border:0;background:transparent;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 2px;opacity:.6}
+.global-banner .gb-close:hover{opacity:1}
+.boot-screen{position:fixed;inset:0;z-index:200;background:linear-gradient(135deg,#10203b,#174d86);color:#e2e8f0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;font-size:13px}
+.boot-screen .spinner{width:20px;height:20px;border-width:3px;border-color:rgba(255,255,255,.3);border-top-color:#fff;margin:0}
+.login-wrap{position:fixed;inset:0;z-index:150;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#10203b,#174d86);padding:24px}
+.login-card{width:400px;max-width:100%;background:#fff;border-radius:16px;padding:32px;box-shadow:0 24px 65px rgba(0,0,0,.3)}
+.login-card h1{font-size:22px;margin:0 0 5px;color:#172235}
+.login-card p{color:var(--text-3);margin:0 0 22px;line-height:1.65}
+.login-brand{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;color:var(--primary);letter-spacing:.4px;margin-bottom:12px}
+.field{display:block;margin:13px 0}
+.field span{display:block;margin-bottom:5px;color:#3c4a60;font-size:13px}
+.field input{width:100%;border:1px solid #cbd5e1;border-radius:8px;padding:10px 12px;font-size:14px;outline:none;font-family:inherit}
+.field input:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(22,93,255,.12)}
+.primary{background:var(--primary);color:#fff;border:0;border-radius:8px;padding:9px 17px;font-weight:600;cursor:pointer;font-family:inherit}
+.primary:hover{background:var(--primary-dk)}
+.primary:disabled{opacity:.55;cursor:default}
+.full{width:100%;padding:11px;font-size:14px}
+.login-error{color:var(--red);font-size:13px;margin-top:12px;min-height:20px}
+.login-foot{margin-top:16px;font-size:12px;color:var(--text-3);line-height:1.65;border-top:1px solid var(--border-2);padding-top:12px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(14px);background:#111827;color:#fff;border-radius:8px;padding:9px 15px;font-size:12.5px;opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:300;max-width:80vw;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.err{background:#991b1b}
+.detail-error{padding:14px;border-radius:8px;background:var(--red-bg);color:var(--red-tx);font-size:12.5px;line-height:1.7}
+.detail-error .de-title{font-weight:800;margin-bottom:3px}
+@media (max-width:1180px){
+  .layout{grid-template-columns:1fr}
+  .list-panel{position:static;max-height:none}
+  .legend{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .kv{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .elig-grid{grid-template-columns:1fr}
+}
+@media (max-width:900px){
+  .sidebar{display:none}
+  .state-grid{grid-template-columns:1fr}
+  .id-grid{grid-template-columns:1fr}
+  .id-card.span2{grid-column:auto}
+  .ledger-big{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+</style>
+</head>
+<body data-mode="local">
+<div class="boot-screen" id="boot-screen" role="status"><span class="spinner"></span><span>正在检测服务模式并读取测量账本…</span></div>
+
+<section id="login-view" class="login-wrap hidden" aria-labelledby="login-title">
+  <form id="login-form" class="login-card" autocomplete="on">
+    <div class="login-brand">OPENKB-EVAL · B 侧测量状态</div>
+    <h1 id="login-title">测量状态台</h1>
+    <p>检测到 formal_server 正式服务。请使用服务端配置的账号登录；身份、只读/可回读权限均由服务端会话与 <code>allowed_actions</code> 判定，网页不提供角色切换或演示身份。</p>
+    <label class="field"><span>账号</span><input id="login-username" name="username" autocomplete="username" required></label>
+    <label class="field"><span>密码</span><input id="login-password" name="password" type="password" autocomplete="current-password" required></label>
+    <button id="login-btn" type="submit" class="primary full">登录</button>
+    <div id="login-error" class="login-error" role="alert"></div>
+    <div class="login-foot">本页只读展示测量与同步状态，不提供新测量、派发、关单、受控变更或写入按钮。唯一恢复动作是 <b>重新回读 / 仅补同步</b>（GET 回读既有报告并补同步，不会重跑 Runner），且仅对有权限的 Ops/Admin 显示。</div>
+  </form>
+</section>
+
+<div class="shell hidden" id="app-view">
+  <aside class="sidebar" aria-label="侧边导航">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="17" height="17" viewBox="0 0 16 16" fill="none"><path d="M3 12.5V6.2l5-3 5 3v6.3" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 12.5V8.8h5v3.7" stroke="#fff" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div><div class="brand-name">OpenKB-Eval</div><div class="brand-sub">B 侧测量状态</div></div>
+    </div>
+    <nav class="nav" aria-label="页面">
+      <div class="nav-group">报告与进化</div>
+      <a class="nav-item" href="/static/evolution.html"><svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2" stroke="currentColor" stroke-width="1.5"/><circle cx="3" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="3.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="3" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><circle cx="13" cy="12.5" r="1.4" stroke="currentColor" stroke-width="1.3"/><path d="M4.2 4.6l2.3 2.2M11.8 4.6L9.5 6.8M4.2 11.4l2.3-2.2M11.8 11.4L9.5 9.2" stroke="currentColor" stroke-width="1.2"/></svg><span>治理与归档</span></a>
+      <a class="nav-item active" href="/static/measurements.html" aria-current="page"><svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M2.2 12.6h11.6M3.2 10.6V7.4M6.2 10.6V4.2M9.2 10.6V6.1M12.2 10.6V2.9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><span>测量状态</span></a>
+      <a class="nav-item" href="/static/corpus_trend.html"><svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M2 12.5l3.6-4 2.7 2.2L13.6 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M10.6 4h3v3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span>语料趋势预览</span><span class="nav-ext">↗</span></a>
+    </nav>
+    <div class="sidebar-foot">只读状态页<br>不发起新测量 · 不触发 Runner</div>
+  </aside>
+
+  <div class="main">
+    <div class="topbar">
+      <div><div class="page-title">测量状态</div><div class="page-sub">测量范围 / 管理同步 / 受控变更 / 正式收益 四类状态分离</div></div>
+      <div class="topbar-right">
+        <span class="mode-pill" id="mode-badge">检测中…</span>
+        <span class="who-user" id="who-user"></span>
+        <span class="pill gray" id="who-role"></span>
+        <button class="btn" id="refresh-btn" type="button" title="重新读取测量列表与当前详情（仅 GET；可能触发幂等补同步，不会重跑 Runner）">刷新回读</button>
+        <button class="btn" id="logout-btn" type="button">退出登录</button>
+      </div>
+    </div>
+
+    <main class="content">
+      <div id="global-error" class="global-banner err" role="alert" hidden><span id="global-error-text"></span><button class="gb-close" type="button" aria-label="关闭错误提示" id="global-error-close">×</button></div>
+      <div id="global-notice" class="global-banner" role="status" hidden><span id="global-notice-text"></span><button class="gb-close" type="button" aria-label="关闭提示" id="global-notice-close">×</button></div>
+
+      <section class="hero">
+        <div class="hero-top">
+          <div>
+            <h1>测量状态 · B 侧测量与同步</h1>
+            <p>本页把 <b>测量范围完成</b>、<b>管理同步完成 / 待补 / 失败</b>、<b>具备受控变更条件</b>、<b>正式收益成立</b> 四类状态明确分开，避免把“测量完成”误读为“已绑定 / 可关单 / 可变更 / 有正式收益”。数据来自同源 <code>GET /api/v1/measurements</code> 与 <code>GET /api/v1/measurements/{id}</code>；恢复动作仅重新回读既有报告并补同步，绝不触发 Runner、新派发或任何写入。</p>
+          </div>
+          <div style="margin-left:auto"><span class="pill info" id="readonly-badge">只读状态页</span></div>
+        </div>
+        <div class="readonly-banner"><span>🔒</span><span><b>只读展示：</b>不提供新测量、派发、关单、审批、受控变更、注入或回滚按钮。恢复按钮“重新回读 / 仅补同步”是 GET 回读，只对 Ops/Admin 且后端 <code>allowed_actions</code> 允许时显示；Viewer 永久只读。</span></div>
+        <div class="legend" aria-label="四类状态说明">
+          <div class="legend-item"><b><span class="lg-mark" style="background:#16a34a"></span>① 测量范围完成</b>锁定指标真实 completed、可报、样本/版本/覆盖校验通过；仅说明测量本身完成，<b>不可单独用于关单</b>。</div>
+          <div class="legend-item"><b><span class="lg-mark" style="background:#d97706"></span>② 管理同步完成 / 待补 / 失败</b>管理库 RUN、来源、元数据、附属报告是否登记并一致；与①分开表达，部分失败也单独呈现。</div>
+          <div class="legend-item"><b><span class="lg-mark" style="background:#165DFF"></span>③ 具备受控变更条件</b>需已注册受控执行/回滚能力、授权与正式批准；只读测量不构成受控变更条件，当前为否。</div>
+          <div class="legend-item"><b><span class="lg-mark" style="background:#64748b"></span>④ 正式收益成立</b>需受控变更生效后的两周期观察与正式结论；测量值、候选趋势、模拟周均不构成正式收益。</div>
+        </div>
+      </section>
+
+      <div class="layout">
+        <aside class="panel list-panel" aria-label="测量请求列表">
+          <div class="panel-head"><h2>测量请求</h2><span class="cnt" id="list-count">—</span></div>
+          <div class="list-body" id="measurement-list" data-testid="measurement-list"></div>
+          <div class="list-error" id="list-error" hidden></div>
+          <div class="list-empty" id="list-empty" hidden>暂无测量请求。<br>本页只展示已有账本记录，不会发起新测量或新派发。</div>
+        </aside>
+        <section class="detail-panel" aria-label="测量详情" aria-live="polite">
+          <div class="detail-card" id="detail-card">
+            <div class="detail-empty" id="detail-empty"><div style="font-size:22px;opacity:.4;margin-bottom:6px">◫</div>请选择左侧测量请求查看详情<br><span style="font-size:12px">列表只展示账本摘要；详情展示四类状态、管理同步明细、指标值/样本、attempts 与回读证据。</span></div>
+            <div id="detail-loading" class="detail-loading hidden"><span class="spinner"></span>正在读取测量详情并校验管理同步…</div>
+            <div id="detail-body" hidden></div>
+          </div>
+        </section>
+      </div>
+
+      <div class="footnote">口径说明：① <code>closeout_eligible=true</code> 在本测量接口只表示锁定指标范围完成，<b>不可单独用于关单</b>；② 管理同步是否完成以 <code>states.management_sync_complete</code> / <code>management_sync</code> 明细为准，<code>states</code> 缺失时页面按旧字段兼容推导并明确标注“旧字段兼容 / 状态待补”；③ <code>controlled_change_eligible</code> 与 <code>formal_gain_confirmed</code> 当前恒为 false，任何真实受控变更、正式收益、联合冻结均需另行验收；④ 本页没有任何 POST 测量、Runner 调用或写入端点，恢复按钮仅执行 <code>GET /api/v1/measurements/{id}</code>。</div>
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+/* PURE_LOGIC_START — 纯函数区（无 DOM 依赖）；单元测试用 Node 抽取执行。不要在此块引用 document/window/fetch。 */
+const RECOVERY_ACTION_RE = /(^|_)(re_?read|re_?sync|recover|recovery|repair|refresh|sync|retry)(_|$)/i;
+const RECOVERY_PRIVILEGED_ROLES = ['ops', 'admin'];
+
+function asObj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function asList(v) { return Array.isArray(v) ? v : []; }
+function boolOrNull(v) { return typeof v === 'boolean' ? v : null; }
+function numOr(v, fallback) {
+  if (v === null || v === undefined || v === '') return fallback;
+  var n = Number(v);
+  return Number.isFinite(n) ? Math.trunc(n) : fallback;
+}
+function strOr(v, fallback) {
+  if (v === null || v === undefined) return fallback === undefined ? '' : fallback;
+  return String(v);
+}
+function esc(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/[&<>"']/g, function (c) {
+    return {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c];
+  });
+}
+function fmtVal(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  if (typeof v === 'boolean') return v ? 'true' : 'false';
+  if (typeof v === 'number') return String(v);
+  if (typeof v === 'object') { try { return JSON.stringify(v); } catch (e) { return String(v); } }
+  return String(v);
+}
+function shortPath(p) {
+  var s = strOr(p, '');
+  if (!s) return '';
+  var norm = s.replace(/\\/g, '/');
+  var parts = norm.split('/').filter(function (x) { return !!x; });
+  if (parts.length <= 2) return s;
+  return '…/' + parts.slice(-2).join('/');
+}
+function shortId(v, n) {
+  var s = strOr(v, '');
+  var len = n || 12;
+  if (s.length <= len) return s;
+  return s.slice(0, len) + '…';
+}
+function normalizeRole(me) {
+  var m = asObj(me);
+  return strOr(m.approval_role || m.role || '', '').trim().toLowerCase();
+}
+function isRecoveryPrivileged(me) {
+  var m = asObj(me);
+  if (m.local === true || m.mode === 'local') return true;
+  if (RECOVERY_PRIVILEGED_ROLES.indexOf(normalizeRole(m)) >= 0) return true;
+  if (m.is_admin === true || m.is_ops === true || m.can_recover === true) return true;
+  return false;
+}
+function isRecoveryAction(action) {
+  var s = '';
+  if (typeof action === 'string') s = action;
+  else if (action && typeof action === 'object') s = strOr(action.action || action.id || action.name || '', '');
+  s = s.trim();
+  return !!s && RECOVERY_ACTION_RE.test(s);
+}
+
+/* 权限：Viewer 永久只读（即使后端误发 allowed_actions 也不展示）；
+   allowed_actions 存在时以后端为准（含 re_read 等恢复动作才展示）；
+   缺失时回退到角色判断（Ops/Admin 或本地演示）。 */
+function recoveryPermission(detail, me) {
+  var d = asObj(detail);
+  var m = me === null || me === undefined ? null : asObj(me);
+  var role = normalizeRole(m);
+  var explicitViewer = !!m && m.local !== true && (
+    role === 'viewer' ||
+    (m.approval_role === null && role !== 'operator' && role !== 'admin' && role !== 'ops')
+  );
+  if (explicitViewer) {
+    return {show: false, allowed: false, source: 'role', reason: 'viewer_readonly'};
+  }
+  var allowed = d.allowed_actions;
+  if (Array.isArray(allowed)) {
+    var hit = allowed.some(isRecoveryAction);
+    return {show: hit, allowed: hit, source: 'allowed_actions', reason: hit ? 'backend_allowed' : 'backend_excluded'};
+  }
+  if (!isRecoveryPrivileged(m)) {
+    return {show: false, allowed: false, source: 'role', reason: 'not_ops_admin'};
+  }
+  return {show: true, allowed: true, source: 'role', reason: 'ops_admin'};
+}
+
+function evidenceInfo(detail) {
+  var d = asObj(detail);
+  var st = asObj(d.states);
+  var ev = asObj(d.evidence);
+  var rb = asObj(d.readback);
+  var arc = asObj(d.archive);
+  var hasStates = !!(d.states && typeof d.states === 'object');
+  var available = null;
+  if (typeof st.evidence_available === 'boolean') available = st.evidence_available;
+  else if (typeof ev.available === 'boolean') available = ev.available;
+  else if (typeof rb.evidence_available === 'boolean') available = rb.evidence_available;
+  else if (typeof d.evidence_available === 'boolean') available = d.evidence_available;
+  var state = strOr(ev.state || rb.evidence_state || d.evidence_state, '');
+  if (!state) state = available === true ? 'available' : (available === false ? 'missing' : 'unknown');
+  var historical = false;
+  if (typeof st.historical_readback === 'boolean') historical = st.historical_readback;
+  else if (rb.historical === true || rb.mode === 'historical_read_only') historical = true;
+  var archiveAvailable = boolOrNull(ev.archive_available);
+  if (archiveAvailable === null) archiveAvailable = boolOrNull(arc.available);
+  if (archiveAvailable === null) archiveAvailable = boolOrNull(d.archive_available);
+  return {
+    available: available,
+    state: state,
+    historical: historical,
+    relocated: ev.relocated === true || rb.evidence_relocated === true || state === 'relocated',
+    archive_available: archiveAvailable,
+    archive_only: available === false && archiveAvailable === true && strOr(d.status, '') === 'completed',
+    readback_mode: strOr(rb.mode, historical ? 'historical_read_only' : ''),
+    window_active: rb.window_active === true,
+    dispatched: boolOrNull(rb.dispatched),
+    runner_invoked: boolOrNull(rb.runner_invoked),
+    reason: strOr(ev.reason || rb.reason, ''),
+    error: strOr(ev.error, ''),
+    relocation_basis: strOr(ev.relocation_basis, ''),
+    attempts: asList(ev.attempts),
+    ledger_out_dir: strOr(ev.ledger_out_dir || arc.ledger_out_dir, ''),
+    resolved_out_dir: strOr(ev.resolved_out_dir, ''),
+    report_store: strOr(ev.report_store, ''),
+    archive: arc,
+    hasEvidenceObject: !!(d.evidence && typeof d.evidence === 'object'),
+    hasReadbackObject: !!(d.readback && typeof d.readback === 'object')
+  };
+}
+
+function managementRunInfo(detail) {
+  var d = asObj(detail);
+  var mr = d.management_run;
+  if (!mr || typeof mr !== 'object' || Array.isArray(mr)) return {present: false, mismatches: []};
+  var origin = asObj(mr.origin);
+  var meta = asObj(mr.meta);
+  var mismatches = [];
+  if (origin.request_id && origin.request_id !== d.request_id) mismatches.push('origin.request_id');
+  if (origin.task_id && origin.task_id !== d.task_id) mismatches.push('origin.task_id');
+  if (origin.batch_id && d.batch_id && origin.batch_id !== d.batch_id) mismatches.push('origin.batch_id');
+  return {
+    present: true,
+    run_id: strOr(mr.run_id || mr.run_code, ''),
+    db_id: mr.db_id === undefined ? null : mr.db_id,
+    status: strOr(mr.status, ''),
+    level: strOr(mr.level, ''),
+    adapter_name: strOr(mr.adapter_name, ''),
+    metric_total: mr.metric_total === undefined ? null : mr.metric_total,
+    origin: origin,
+    meta: meta,
+    mismatches: mismatches
+  };
+}
+
+function replayInfo(detail) {
+  var d = asObj(detail);
+  var rp = asObj(d.replay);
+  var present = Object.keys(rp).length > 0;
+  return {
+    present: present,
+    action: strOr(rp.action, ''),
+    idempotent_replay: boolOrNull(rp.idempotent_replay),
+    dispatched: boolOrNull(rp.dispatched),
+    runner_invoked: boolOrNull(rp.runner_invoked),
+    no_new_dispatch: boolOrNull(rp.no_new_dispatch),
+    previous_status: strOr(rp.previous_status, ''),
+    attempts_before: rp.attempts_before,
+    attempts_after: rp.attempts_after,
+    runner_invocations_before: rp.runner_invocations_before,
+    runner_invocations_after: rp.runner_invocations_after,
+    recovered_from: rp.recovered_from,
+    recovery_count: rp.recovery_count,
+    existing_binding_before: boolOrNull(rp.existing_binding_before)
+  };
+}
+
+function ledgerInfo(detail) {
+  var d = asObj(detail);
+  var l = asObj(d.ledger);
+  var recovered = l.recovered_from !== undefined ? l.recovered_from : d.recovered_from;
+  return {
+    status: strOr(l.status || d.status, ''),
+    attempts: numOr(l.attempts, numOr(d.attempts, 0)),
+    recovered_from: recovered === undefined ? null : recovered,
+    recovery_count: numOr(l.recovery_count, numOr(d.recovery_count, 0)),
+    error: strOr(l.error || d.error, ''),
+    error_history: asList(l.error_history).length ? asList(l.error_history) : asList(d.error_history),
+    updated_at: strOr(l.updated_at || d.updated_at, ''),
+    created_at: strOr(l.created_at || d.created_at, '')
+  };
+}
+
+/* 管理同步判定：优先 states + management_sync 明细；旧字段（ok=true 但 summary.errors>0）必须降级为失败/待补。 */
+function syncState(detail) {
+  var d = asObj(detail);
+  var st = asObj(d.states);
+  var ms = asObj(d.management_sync);
+  var summary = asObj(ms.summary);
+  var reports = asObj(ms.reports);
+  var hasStates = !!(d.states && typeof d.states === 'object');
+  var legacy = !hasStates;
+  var status = strOr(d.status, 'unknown');
+  var errors = numOr(ms.errors, numOr(summary.errors, 0));
+  var reportErrors = numOr(ms.report_errors, numOr(summary.report_errors, numOr(reports.errors, 0)));
+  var reportPending = numOr(reports.pending, reportErrors);
+  var conflicts = numOr(ms.conflicts, numOr(summary.conflicts, 0));
+  var errorItems = asList(ms.errors_detail).length ? asList(ms.errors_detail) : asList(summary.errors_detail);
+  var reportErrorItems = asList(ms.report_errors_detail).length ? asList(ms.report_errors_detail) : asList(summary.report_errors_detail);
+  if (!reportErrorItems.length) {
+    reportErrorItems = asList(reports.pending_detail).length ? asList(reports.pending_detail) : asList(reports.errors_detail);
+  }
+  var conflictItems = asList(ms.conflicts_detail).length ? asList(ms.conflicts_detail) : asList(summary.conflicts_detail);
+  if (!conflictItems.length && errorItems.length) {
+    errorItems.forEach(function (it) {
+      if (it && Array.isArray(it.conflicts)) {
+        it.conflicts.forEach(function (c) {
+          conflictItems.push(Object.assign({batch_id: it.batch_id || ''}, c || {}));
+        });
+      }
+    });
+  }
+  var managementRun = managementRunInfo(d);
+  var targetSynced = boolOrNull(ms.target_synced);
+  if (targetSynced === null) targetSynced = boolOrNull(st.management_sync_target_synced);
+  var targetConsistent = boolOrNull(ms.target_consistent);
+  if (targetConsistent === null) targetConsistent = boolOrNull(summary.target_consistent);
+  var legacyTargetInferred = false;
+  if (targetSynced === null && managementRun.present) {
+    targetSynced = true;
+    legacyTargetInferred = true;
+  }
+  var targetRunDbId = ms.target_run_db_id !== undefined ? ms.target_run_db_id
+    : (summary.target_run_db_id !== undefined ? summary.target_run_db_id : null);
+  var rawState = strOr(ms.state || st.management_sync_state, '').toLowerCase();
+  var backendComplete = boolOrNull(hasStates ? st.management_sync_complete : null);
+  var reportsState = strOr(reports.state, '');
+  var inserted = numOr(reports.inserted, numOr(reports.synced, numOr(summary.reports, 0)));
+  var skipped = numOr(reports.skipped, numOr(summary.reports_skipped, 0));
+  var outOfScope = numOr(reports.out_of_scope, numOr(summary.reports_out_of_scope, 0));
+  var rec = asObj(ms.recovery);
+
+  var hard = errors > 0 || conflicts > 0 || errorItems.length > 0 || conflictItems.length > 0;
+  var reportProblem = reportErrors > 0 || reportPending > 0 || reportErrorItems.length > 0;
+  var kind = 'unknown';
+  if (status !== 'completed') {
+    kind = 'pending';
+  } else if (rawState === 'failed') {
+    kind = 'failed';
+  } else if (rawState === 'partial' || rawState === 'pending' || rawState === 'degraded' || rawState === 'report_pending' || rawState === 'incomplete') {
+    kind = 'partial';
+  } else if (rawState === 'complete' || backendComplete === true) {
+    if (hard || reportProblem || targetSynced === false) kind = targetSynced === true ? 'partial' : 'failed';
+    else kind = 'complete';
+  } else if (backendComplete === false || ms.ok === false) {
+    kind = (targetSynced === true && rawState !== 'failed' && conflicts === 0 && conflictItems.length === 0) ? 'partial' : 'failed';
+  } else if (ms.ok === true) {
+    if (hard || reportProblem || targetSynced === false) kind = targetSynced === true ? 'partial' : 'failed';
+    else if (targetSynced === true) kind = 'complete';
+    else kind = 'unknown';
+  } else if (Object.keys(ms).length === 0) {
+    kind = 'unknown';
+  } else {
+    kind = 'failed';
+  }
+  if (kind === 'partial' && targetSynced === false) kind = 'failed';
+  if (kind === 'complete' && (hard || reportProblem || targetSynced === false)) kind = 'failed';
+
+  var inconsistency = '';
+  if (backendComplete === true && kind !== 'complete') inconsistency = 'states.management_sync_complete=true 与明细不一致，已按更严格结果展示';
+  if (ms.ok === true && kind !== 'complete') {
+    inconsistency = legacy
+      ? '旧字段 management_sync.ok=true 与明细/管理 RUN 不一致，已按更严格结果展示'
+      : 'management_sync.ok=true 与明细不一致，已按更严格结果展示';
+  }
+  if (kind === 'unknown' && rawState === '' && backendComplete === null && ms.ok === undefined) inconsistency = '缺少可判定的管理同步结果（states 缺失或字段不完整），状态待补';
+
+  var labels = {
+    complete: {label: '管理同步完成', tone: 'ok', desc: '管理库已登记目标 RUN、来源与元数据，且错误 / 待补 / 冲突为 0。'},
+    partial: {label: '管理同步待补（部分失败）', tone: 'warn', desc: '目标 RUN 可能已登记，但仍有部分失败、附属报告待补或校验问题；管理同步尚未完全成功，不得视为已完整绑定 / 可关单。'},
+    failed: {label: '管理同步失败', tone: 'bad', desc: '管理投影未成功建立或存在冲突；测量结果本身仍保留，但不能视为已绑定 / 可关单。'},
+    pending: {label: '管理同步未开始（测量未完成）', tone: 'neutral', desc: '测量尚未完成，尚无管理同步；不能补跑 Runner 或补发新测量。'},
+    unknown: {label: '管理同步状态待补', tone: 'unknown', desc: '缺少可判定的同步结果（旧字段或字段缺失）；状态待补，不视为同步完成。'}
+  };
+  var pick = labels[kind] || labels.unknown;
+  var reasons = [];
+  if (kind === 'pending') reasons.push('测量尚未完成（status=' + status + '），管理同步未开始');
+  if (errors > 0) reasons.push('同步错误 ' + errors + ' 项');
+  if (conflicts > 0) reasons.push('来源 / 元数据冲突 ' + conflicts + ' 项');
+  if (reportErrors > 0 || reportPending > 0) reasons.push('附属报告待补 ' + Math.max(reportErrors, reportPending) + ' 项');
+  if (targetSynced === false && kind !== 'pending') reasons.push('目标 RUN / 来源 / 元数据未成功登记或不一致');
+  if (targetSynced === true && kind !== 'complete') reasons.push('目标 RUN 已登记，但存在附属失败 / 待补 / 校验问题');
+  if (targetConsistent === false && kind !== 'pending') reasons.push('目标管理投影三表 / 来源不一致');
+  if (inconsistency) reasons.push(inconsistency);
+  if (legacy) reasons.push('旧字段兼容 / 状态待补');
+  return {
+    kind: kind,
+    label: pick.label,
+    tone: pick.tone,
+    desc: pick.desc,
+    reasons: reasons,
+    legacy: legacy,
+    hasStates: hasStates,
+    rawState: rawState,
+    ok: boolOrNull(ms.ok),
+    backendComplete: backendComplete,
+    targetSynced: targetSynced,
+    targetConsistent: targetConsistent,
+    targetRunDbId: targetRunDbId,
+    legacyTargetInferred: legacyTargetInferred,
+    errors: errors,
+    reportErrors: reportErrors,
+    reportPending: reportPending,
+    conflicts: conflicts,
+    errorsDetail: errorItems,
+    reportErrorsDetail: reportErrorItems,
+    conflictsDetail: conflictItems,
+    errorMessage: strOr(ms.error || summary.error, ''),
+    reports: {
+      state: reportsState,
+      inserted: inserted,
+      skipped: skipped,
+      pending: reportPending,
+      errors: reportErrors,
+      out_of_scope: outOfScope
+    },
+    managementRun: managementRun,
+    inconsistency: inconsistency,
+    recovery: {
+      action: strOr(rec.action, 're_read'),
+      label: strOr(rec.label, '重新回读 / 仅补同步'),
+      method: strOr(rec.method, 'GET'),
+      path: strOr(rec.path, ''),
+      note: strOr(rec.note, '')
+    }
+  };
+}
+
+function recoveryPlan(detail, me) {
+  var d = asObj(detail);
+  var st = asObj(d.states);
+  var perm = recoveryPermission(d, me);
+  var ev = evidenceInfo(d);
+  var base = {
+    show: perm.show,
+    enabled: false,
+    source: perm.source,
+    permissionReason: perm.reason,
+    reason: '',
+    note: ''
+  };
+  if (!perm.show) {
+    if (perm.reason === 'viewer_readonly') base.reason = '只读账号：可查看测量与同步状态，但不显示恢复按钮。';
+    else if (perm.reason === 'backend_excluded') base.reason = '后端 allowed_actions 未包含恢复动作，当前不显示恢复按钮。';
+    else base.reason = '当前角色非 Ops/Admin，不显示恢复按钮。';
+    return base;
+  }
+  if (st.recoverable === false || st.recovery_allowed === false || st.can_recover === false) {
+    base.reason = strOr(st.recovery_reason, '后端 states 标记当前状态不可恢复。');
+    return base;
+  }
+  if (d.recoverable === false || d.recovery_allowed === false || d.can_recover === false) {
+    base.reason = strOr(d.recovery_reason, '后端标记当前状态不可恢复。');
+    return base;
+  }
+  if (d.recovery && typeof d.recovery === 'object' && (d.recovery.allowed === false || d.recovery.enabled === false || d.recovery.can_recover === false)) {
+    base.reason = strOr(d.recovery.reason, '后端 recovery 标记当前状态不可恢复。');
+    return base;
+  }
+  var status = strOr(d.status, '');
+  if (status !== 'completed') {
+    base.reason = '测量尚未完成（status=' + (status || 'unknown') + '）：重新回读不会补跑 Runner，也不能补发新测量，因此当前不可恢复。';
+    return base;
+  }
+  if (ev.available === false) {
+    base.reason = '原始报告证据不可用（evidence_state=' + ev.state + '）：仅账本档案可查（archive-only），重新回读不会替换其他批次，也无法仅补同步。';
+    return base;
+  }
+  if (ev.state === 'identity_mismatch') {
+    base.reason = '账本目录报告库与锁定 RUN / 批次不一致（identity_mismatch）：拒绝替换证据，无法仅补同步。';
+    return base;
+  }
+  base.enabled = true;
+  if (ev.available === null) base.note = '旧字段未返回 evidence 可用性；仅按 completed 尝试只读回读，不重跑 Runner，状态待补。';
+  return base;
+}
+
+function deriveStates(detail, me) {
+  var d = asObj(detail);
+  var st = asObj(d.states);
+  var hasStates = !!(d.states && typeof d.states === 'object');
+  var missingKeys = [];
+  ['measurement_scope_complete', 'management_sync_complete', 'controlled_change_eligible', 'formal_gain_confirmed'].forEach(function (k) {
+    if (typeof st[k] !== 'boolean') missingKeys.push(k);
+  });
+  var legacy = !hasStates || missingKeys.length > 0;
+  var sync = syncState(d);
+  var ev = evidenceInfo(d);
+  var elig = asObj(d.eligibility);
+  var ronly = asObj(elig.read_only_measurement);
+  var changeElig = asObj(elig.authorized_change);
+  var gainElig = asObj(elig.formal_gain);
+
+  var mVal = boolOrNull(st.measurement_scope_complete);
+  var mSource = 'states.measurement_scope_complete';
+  if (mVal === null && typeof d.measurement_scope_complete === 'boolean') {
+    mVal = d.measurement_scope_complete;
+    mSource = 'measurement_scope_complete（后端补充字段）';
+  }
+  if (mVal === null && typeof d.closeout_eligible === 'boolean') {
+    mVal = d.closeout_eligible;
+    mSource = 'closeout_eligible（旧字段，仅表示测量范围完成）';
+  }
+  if (mVal === null && typeof ronly.eligible === 'boolean') {
+    mVal = ronly.eligible;
+    mSource = 'eligibility.read_only_measurement.eligible（旧字段）';
+  }
+  var mReasons = asList(d.measurement_scope_reasons).concat(asList(ronly.reasons)).map(String);
+  if (mReasons.length && mVal === true && asList(ronly.reasons).length) {
+    // eligibility.reasons 在 false 时给出未满足原因；true 时为空。这里保持空列表。
+    mReasons = [];
+  }
+
+  var cVal = boolOrNull(st.controlled_change_eligible);
+  var cSource = 'states.controlled_change_eligible';
+  if (cVal === null && typeof d.gain_or_change_eligible === 'boolean') {
+    cVal = d.gain_or_change_eligible;
+    cSource = 'gain_or_change_eligible（旧字段联合口径）';
+  }
+  if (cVal === null && typeof changeElig.eligible === 'boolean') {
+    cVal = changeElig.eligible;
+    cSource = 'eligibility.authorized_change.eligible（旧字段）';
+  }
+  var cReasons = asList(changeElig.reasons).map(String);
+
+  var gVal = boolOrNull(st.formal_gain_confirmed);
+  var gSource = 'states.formal_gain_confirmed';
+  if (gVal === null && typeof gainElig.eligible === 'boolean') {
+    gVal = gainElig.eligible;
+    gSource = 'eligibility.formal_gain.eligible（旧字段）';
+  }
+  if (gVal === null && typeof d.gain_or_change_eligible === 'boolean') {
+    gVal = d.gain_or_change_eligible;
+    gSource = 'gain_or_change_eligible（旧字段联合口径）';
+  }
+  var gReasons = asList(gainElig.reasons).map(String);
+
+  var closeout = boolOrNull(d.closeout_eligible);
+  var combined = boolOrNull(d.gain_or_change_eligible);
+
+  return {
+    legacy: legacy,
+    hasStates: hasStates,
+    missingStateKeys: missingKeys,
+    status: strOr(d.status, 'unknown'),
+    measurement: {
+      value: mVal,
+      label: mVal === true ? '已完成（仅测量范围）' : (mVal === false ? '未完成' : '状态待补'),
+      tone: mVal === true ? 'ok' : (mVal === false ? 'bad' : 'unknown'),
+      source: mSource,
+      reasons: mReasons,
+      closeout_eligible: closeout
+    },
+    sync: sync,
+    change: {
+      value: cVal,
+      label: cVal === true ? '具备受控变更条件' : (cVal === false ? '不具备受控变更条件' : '状态待补（默认按否展示）'),
+      tone: cVal === true ? 'info' : (cVal === false ? 'neutral' : 'unknown'),
+      source: cSource,
+      reasons: cReasons
+    },
+    gain: {
+      value: gVal,
+      label: gVal === true ? '正式收益成立' : (gVal === false ? '正式收益未成立' : '状态待补（默认按否展示）'),
+      tone: gVal === true ? 'ok' : (gVal === false ? 'neutral' : 'unknown'),
+      source: gSource,
+      reasons: gReasons
+    },
+    evidence: ev,
+    recovery: recoveryPlan(d, me),
+    eligibility: elig,
+    rawFlags: {
+      closeout_eligible: closeout,
+      measurement_scope_complete: boolOrNull(d.measurement_scope_complete),
+      gain_or_change_eligible: combined,
+      read_only_measurement: boolOrNull(ronly.eligible),
+      authorized_change: boolOrNull(changeElig.eligible),
+      formal_gain: boolOrNull(gainElig.eligible),
+      controlled_change_eligible: boolOrNull(st.controlled_change_eligible),
+      formal_gain_confirmed: boolOrNull(st.formal_gain_confirmed)
+    }
+  };
+}
+
+function legacyNotice(states) {
+  var s = asObj(states);
+  if (!s.legacy) return '';
+  var msg = '旧字段兼容 / 状态待补：';
+  if (!s.hasStates) {
+    msg += '后端响应未包含 states 四类状态字段，页面已按旧字段（closeout_eligible、gain_or_change_eligible、eligibility）与 management_sync 明细推导。';
+  } else {
+    msg += 'states 字段不完整（缺少 ' + asList(s.missingStateKeys).join('、') + '），已结合旧字段与明细补齐。';
+  }
+  msg += ' closeout_eligible 仅表示测量范围完成，不可单独用于关单；管理同步是否完成以 management_sync 明细为准；四类状态均须以正式验收为准。';
+  return msg;
+}
+
+function rowChips(states) {
+  var s = asObj(states);
+  var m = asObj(s.measurement);
+  var sy = asObj(s.sync);
+  var c = asObj(s.change);
+  var g = asObj(s.gain);
+  var syncLabel = sy.kind === 'complete' ? '同步完成' : (sy.kind === 'partial' ? '同步待补' : (sy.kind === 'failed' ? '同步失败' : '同步待补'));
+  var syncTone = sy.kind === 'complete' ? 'ok' : (sy.kind === 'partial' ? 'warn' : (sy.kind === 'failed' ? 'bad' : 'unknown'));
+  return {
+    measurement: {label: m.value === true ? '测量完成' : (m.value === false ? '测量未完成' : '测量待补'), tone: m.value === true ? 'ok' : (m.value === false ? 'bad' : 'unknown')},
+    sync: {label: syncLabel, tone: syncTone},
+    change: {label: c.value === true ? '可受控变更' : (c.value === false ? '不可受控变更' : '变更待补'), tone: c.value === true ? 'info' : (c.value === false ? 'gray' : 'unknown')},
+    gain: {label: g.value === true ? '正式收益成立' : (g.value === false ? '正式收益未成立' : '收益待补'), tone: g.value === true ? 'ok' : (g.value === false ? 'gray' : 'unknown')}
+  };
+}
+
+function recoverabilitySummary(detail, me) {
+  var rp = recoveryPlan(detail, me);
+  var ev = evidenceInfo(detail);
+  var sy = syncState(detail);
+  return {
+    show: rp.show,
+    enabled: rp.enabled,
+    reason: rp.reason,
+    note: rp.note,
+    evidence_available: ev.available,
+    evidence_state: ev.state,
+    sync_kind: sy.kind
+  };
+}
+/* PURE_LOGIC_END */
+
+// ===== 运行时（DOM / 同源 API） =====
+const API_BASE = '/api/v1';
+let MODE = 'local';
+let ME = null;
+let LIST = null;
+let CACHE = {};
+let ROW_ERRORS = {};
+let SELECTED_ID = null;
+let DETAIL = null;
+let RECOVERING = false;
+let RECOVERY_FEEDBACK = null;
+let REQUEST_LOG = []; // 仅用于页面内调试，不展示/不外传
+
+function $(id) { return document.getElementById(id); }
+
+function showToast(msg, isErr) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.className = 'show' + (isErr ? ' err' : '');
+  clearTimeout(t._tt);
+  t._tt = setTimeout(function () { t.className = ''; }, 2600);
+}
+function showGlobalError(msg) {
+  $('global-error-text').textContent = msg || '';
+  $('global-error').hidden = !msg;
+}
+function hideGlobalError() { $('global-error').hidden = true; }
+function showNotice(msg, kind) {
+  const el = $('global-notice');
+  $('global-notice-text').textContent = msg || '';
+  el.className = 'global-banner ' + (kind || '');
+  el.hidden = !msg;
+}
+function hideNotice() { $('global-notice').hidden = true; }
+
+async function rawFetch(path, options) {
+  const opts = Object.assign({credentials: 'same-origin', cache: 'no-store'}, options || {});
+  opts.headers = Object.assign({'Accept': 'application/json', 'Content-Type': 'application/json'}, opts.headers || {});
+  REQUEST_LOG.push({path: path, method: opts.method || 'GET'});
+  return fetch(API_BASE + path, opts);
+}
+
+async function request(path, options) {
+  let res;
+  try {
+    res = await rawFetch(path, options);
+  } catch (e) {
+    const err = new Error('网络异常或服务不可达：' + e.message);
+    err.status = 0; err.code = -1; err.data = null;
+    throw err;
+  }
+  let body = null;
+  try { body = await res.json(); } catch (e) { body = null; }
+  if (res.status === 401 && path !== '/auth/login') {
+    if (MODE === 'formal') showLogin('会话不存在、已过期或已退出，请重新登录。');
+    const err = new Error((body && body.message) || '未登录');
+    err.status = 401; err.code = body && body.code; err.data = body && body.data;
+    throw err;
+  }
+  if (!res.ok || !body || body.code !== 0) {
+    const err = new Error((body && body.message) || ('接口失败 HTTP ' + res.status));
+    err.status = res.status; err.code = body && body.code; err.data = body && body.data;
+    throw err;
+  }
+  return body.data;
+}
+// 页面只允许对测量与列表发 GET；POST 仅用于登录/退出（见 apiPost 的两个唯一调用点）。
+function apiGet(path) { return request(path, {method: 'GET'}); }
+function apiPost(path, payload) {
+  // 防御：测量相关路径绝不允许走 POST。
+  if (/^\/measurements(\/|$|\?)/.test(path)) {
+    return Promise.reject(new Error('本页禁止对测量接口发起 POST / 新派发；仅允许 GET 回读'));
+  }
+  return request(path, {method: 'POST', body: JSON.stringify(payload || {})});
+}
+
+function setModeUI() {
+  const formal = MODE === 'formal';
+  document.body.setAttribute('data-mode', MODE);
+  const badge = $('mode-badge');
+  badge.textContent = formal ? '正式治理 · 服务端会话' : '本地演示 · 无登录模式';
+  badge.className = 'mode-pill ' + (formal ? 'formal' : 'local');
+  $('logout-btn').hidden = !formal;
+  if (formal) $('who-user').textContent = (ME && ME.username) || '';
+}
+function applyIdentityUI() {
+  const formal = MODE === 'formal';
+  $('who-user').textContent = (ME && ME.username) || '';
+  const roleEl = $('who-role');
+  if (!ME) { roleEl.textContent = ''; roleEl.className = 'pill gray'; return; }
+  if (ME.local) {
+    roleEl.textContent = '本地演示身份 · 可回读';
+    roleEl.className = 'pill info';
+  } else if (ME.approval_role) {
+    roleEl.textContent = '审批角色 · ' + ME.approval_role;
+    roleEl.className = 'pill ok';
+  } else {
+    roleEl.textContent = '只读账号';
+    roleEl.className = 'pill warn';
+  }
+  $('logout-btn').hidden = !formal;
+}
+
+async function detectBackendMode() {
+  try {
+    const res = await fetch(API_BASE + '/auth/me', {
+      credentials: 'same-origin', cache: 'no-store', headers: {'Accept': 'application/json'}
+    });
+    if (res.status === 404 || res.status === 405) return {mode: 'local', me: null};
+    if (res.status === 401 || res.status === 403) return {mode: 'formal', me: null};
+    if (res.status === 200) {
+      let body = null;
+      try { body = await res.json(); } catch (e) { body = null; }
+      if (body && body.code === 0 && body.data && body.data.username) return {mode: 'formal', me: body.data};
+    }
+    return {mode: 'local', me: null};
+  } catch (e) {
+    return {mode: 'local', me: null, error: e.message};
+  }
+}
+
+function showLogin(message) {
+  ME = null; LIST = null; CACHE = {}; ROW_ERRORS = {}; SELECTED_ID = null; DETAIL = null;
+  RECOVERING = false; RECOVERY_FEEDBACK = null;
+  hideGlobalError(); hideNotice();
+  $('app-view').classList.add('hidden');
+  $('login-view').classList.remove('hidden');
+  $('boot-screen').classList.add('hidden');
+  const pwd = $('login-password'); if (pwd) pwd.value = '';
+  $('login-error').textContent = message || '';
+}
+
+async function doLogin(ev) {
+  if (ev && ev.preventDefault) ev.preventDefault();
+  const errEl = $('login-error');
+  errEl.textContent = '';
+  const username = ($('login-username').value || '').trim();
+  const password = $('login-password').value || '';
+  if (!username || !password) { errEl.textContent = '请输入账号和密码。'; return; }
+  const btn = $('login-btn');
+  btn.disabled = true;
+  try {
+    await apiPost('/auth/login', {username: username, password: password});
+    const res = await fetch(API_BASE + '/auth/me', {credentials: 'same-origin', cache: 'no-store', headers: {'Accept': 'application/json'}});
+    let me = null;
+    try {
+      const body = await res.json();
+      if (res.ok && body && body.code === 0 && body.data && body.data.username) me = body.data;
+    } catch (e) { me = null; }
+    if (!me) { errEl.textContent = '登录成功但读取 /auth/me 失败，请重试。'; return; }
+    $('login-password').value = '';
+    await enterApp(me);
+  } catch (e) {
+    errEl.textContent = e.status === 401 ? '用户名或密码错误。' : ('登录失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function doLogout() {
+  try { await apiPost('/auth/logout', {}); } catch (e) { /* 无论后端结果如何都回到登录页 */ }
+  showLogin('已退出登录，会话已从服务端撤销。');
+}
+
+async function enterApp(me) {
+  ME = me || null;
+  $('login-view').classList.add('hidden');
+  $('app-view').classList.remove('hidden');
+  $('login-error').textContent = '';
+  applyIdentityUI();
+  hideGlobalError(); hideNotice();
+  await loadAll();
+}
+
+async function boot() {
+  $('boot-screen').classList.remove('hidden');
+  const detected = await detectBackendMode();
+  MODE = detected.mode;
+  setModeUI();
+  $('boot-screen').classList.add('hidden');
+  if (MODE === 'formal') {
+    if (detected.me) { await enterApp(detected.me); }
+    else { showLogin(''); }
+  } else {
+    ME = {username: '本地演示身份', approval_role: '', local: true, mode: 'local'};
+    applyIdentityUI();
+    $('app-view').classList.remove('hidden');
+    await loadAll();
+  }
+}
+
+// ---------- 列表与详情加载 ----------
+function renderList() {
+  const listEl = $('measurement-list');
+  const items = (LIST && Array.isArray(LIST.items)) ? LIST.items : [];
+  $('list-count').textContent = LIST ? ('共 ' + (LIST.total === undefined ? items.length : LIST.total) + ' 条') : '—';
+  $('list-empty').hidden = !(LIST && items.length === 0);
+  $('list-error').hidden = true;
+  if (!items.length) { listEl.innerHTML = ''; return; }
+  const html = items.map(function (row) {
+    const id = strOr(row.request_id, '');
+    const detail = CACHE[id] || (DETAIL && DETAIL.request_id === id ? DETAIL : null);
+    let chipsHtml = '';
+    if (detail) {
+      const st = deriveStates(detail, ME);
+      const chips = rowChips(st);
+      chipsHtml = '<div class="chips" data-row-chips="1">'
+        + '<span class="chip ' + esc(chips.measurement.tone) + '" data-row-chip="measurement">' + esc(chips.measurement.label) + '</span>'
+        + '<span class="chip ' + esc(chips.sync.tone) + '" data-row-chip="sync">' + esc(chips.sync.label) + '</span>'
+        + '<span class="chip ' + esc(chips.change.tone) + '" data-row-chip="change">' + esc(chips.change.label) + '</span>'
+        + '<span class="chip ' + esc(chips.gain.tone) + '" data-row-chip="gain">' + esc(chips.gain.label) + '</span>'
+        + '</div>';
+    } else if (ROW_ERRORS[id]) {
+      chipsHtml = '<div class="chips"><span class="chip bad" data-row-chip="error" title="' + esc(ROW_ERRORS[id]) + '">详情读取失败</span><span class="chip unknown">状态待补</span></div>';
+    } else {
+      chipsHtml = '<div class="chips"><span class="chip unknown" data-row-chip="pending">读取四类状态…</span></div>';
+    }
+    const selected = id === SELECTED_ID;
+    const statusTone = row.status === 'completed' ? 'ok' : (row.status === 'failed' ? 'bad' : (row.status === 'unknown' ? 'warn' : 'info'));
+    const attempts = row.attempts === undefined || row.attempts === null ? '—' : String(row.attempts);
+    const mini = ''
+      + '<div>task</div><code title="' + esc(row.task_id || '') + '">' + esc(shortId(row.task_id, 15)) + '</code>'
+      + '<div>RUN</div><code>' + esc(row.run_id || '—') + '</code>'
+      + '<div>batch</div><code title="' + esc(row.batch_id || '') + '">' + esc(shortId(row.batch_id, 14)) + '</code>'
+      + '<div>attempts</div><code>' + esc(attempts) + '</code>';
+    return '<button type="button" class="m-row' + (selected ? ' selected' : '') + '" data-row-id="' + esc(id) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">'
+      + '<div class="row-top"><span class="pill ' + statusTone + '">' + esc(row.status || 'unknown') + '</span>'
+      + (selected ? '<span class="chip sel">当前查看</span>' : '') + '</div>'
+      + '<div class="rid">' + esc(id) + '</div>'
+      + '<div class="mini">' + mini + '</div>'
+      + chipsHtml + '</button>';
+  }).join('');
+  listEl.innerHTML = html;
+}
+
+function chipsForStates(states) {
+  return rowChips(states);
+}
+
+function stateCardHtml(key, kicker, label, tone, desc, basis, valueAttr) {
+  const lines = asList(basis).filter(function (x) { return !!x; }).map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('');
+  return '<div class="state-card tone-' + esc(tone) + '" data-state-card="' + esc(key) + '" data-tone="' + esc(tone) + '" data-value="' + esc(valueAttr) + '">'
+    + '<div class="sc-head"><span class="sc-kicker">' + esc(kicker) + '</span><span class="sc-dot"></span></div>'
+    + '<div class="sc-value">' + esc(label) + '</div>'
+    + '<div class="sc-desc">' + esc(desc) + '</div>'
+    + '<ul class="sc-basis">' + lines + '</ul></div>';
+}
+
+function renderReasonItem(item) {
+  if (item === null || item === undefined) return '<li class="r-fallback">（空明细项）</li>';
+  if (typeof item !== 'object') return '<li>' + esc(item) + '</li>';
+  let kind = strOr(item.kind || item.type || '', '');
+  let msg = strOr(item.message || item.error || item.reason || '', '');
+  const extra = [];
+  const fields = ['batch_id', 'report_id', 'field', 'existing', 'incoming', 'expected', 'actual', 'path', 'source_report_store'];
+  fields.forEach(function (k) {
+    if (item[k] !== undefined && item[k] !== null && item[k] !== '') {
+      let v = item[k];
+      if (k === 'batch_id' && msg && msg.indexOf(String(v)) >= 0) return;
+      if (k === 'path' || k === 'source_report_store') v = shortPath(v);
+      extra.push(k + '=' + fmtVal(v));
+    }
+  });
+  if (Array.isArray(item.issues)) {
+    extra.push('issues=' + item.issues.map(function (x) { return typeof x === 'object' ? fmtVal(x) : String(x); }).join('; '));
+  }
+  if (Array.isArray(item.conflicts)) {
+    extra.push('conflicts=' + item.conflicts.map(function (x) { return fmtVal(x); }).join('; '));
+  }
+  if (!msg && !kind && !extra.length) {
+    try { msg = JSON.stringify(item); } catch (e) { msg = String(item); }
+  }
+  return '<li>' + (kind ? '<span class="r-kind">' + esc(kind) + '</span>' : '') + esc(msg || '（无消息）')
+    + (extra.length ? '<span class="r-meta">' + esc(extra.join(' · ')) + '</span>' : '') + '</li>';
+}
+
+function reasonBlock(title, items, tone, fallback, testid) {
+  const list = asList(items);
+  if (!list.length && !fallback) return '';
+  const body = list.length
+    ? '<ul class="reason-list">' + list.map(renderReasonItem).join('') + '</ul>'
+    : '<ul class="reason-list"><li class="r-fallback">' + esc(fallback) + '</li></ul>';
+  return '<div class="reason-block ' + esc(tone || '') + '" data-testid="' + esc(testid || '') + '">'
+    + '<div class="rb-title">' + esc(title) + '<span class="cnt">' + list.length + '</span>'
+    + (list.length ? '' : '<span style="font-weight:400;color:var(--text-3);font-size:11px">仅汇总计数 / 旧字段</span>') + '</div>'
+    + body + '</div>';
+}
+
+function renderMetrics(s, d) {
+  if (s.status !== 'completed') {
+    return '<div class="empty-inline" data-testid="metrics-empty">测量尚未完成（status=' + esc(s.status) + '），暂无指标值与样本；不会补跑 Runner。</div>';
+  }
+  const metrics = asList(d.metrics);
+  if (!metrics.length) {
+    return '<div class="empty-inline" data-testid="metrics-empty">指标值与样本不可用：原始报告证据缺失或仅账本档案可查（archive-only）；不替换其他批次。</div>';
+  }
+  const rows = metrics.map(function (m) {
+    const value = m.value_4dp !== undefined && m.value_4dp !== null ? m.value_4dp : (typeof m.value === 'number' ? m.value.toFixed(4) : fmtVal(m.value));
+    const raw = typeof m.value === 'number' ? ('原始 float ' + m.value) : '';
+    const reportable = m.reportable === true || m.status === 'measurable';
+    return '<tr>'
+      + '<td><b>' + esc(m.metric_id || '—') + '</b><span class="metric-sub">' + esc(m.metric_version || '') + '</span></td>'
+      + '<td><span class="metric-value">' + esc(value) + '</span><span class="metric-sub">' + esc(m.unit || '') + (raw ? ' · ' + esc(raw) : '') + '</span></td>'
+      + '<td class="num">' + esc(fmtVal(m.sample_size)) + '<span class="metric-sub">' + esc(m.dataset_id || '') + '</span></td>'
+      + '<td><span class="pill ' + (reportable ? 'ok' : 'warn') + '">' + esc(reportable ? '可报 / MEASURABLE' : (m.status || '状态待补')) + '</span>'
+      + (m.reason ? '<span class="metric-sub">' + esc(m.reason) + '</span>' : '') + '</td>'
+      + '<td><code style="font-size:11px;word-break:break-all">' + esc(m.result_ref || '—') + '</code></td></tr>';
+  }).join('');
+  const sel = asObj(d.selection);
+  const selFacts = [];
+  if (sel.target_scope_only === true) selFacts.push('仅锁定目标范围（target_scope_only=true）');
+  if (sel.target_scope_only === false) selFacts.push('⚠ target_scope_only=false（存在目标外指标）');
+  if (sel.public_target_metric !== undefined) selFacts.push('目标指标样本 public_target_metric=' + fmtVal(sel.public_target_metric));
+  if (sel.d1_valid_rows !== undefined) selFacts.push('d1_valid_rows=' + fmtVal(sel.d1_valid_rows));
+  if (sel.target_rows_match_dataset !== undefined) selFacts.push('target_rows_match_dataset=' + fmtVal(sel.target_rows_match_dataset));
+  if (sel.reason) selFacts.push('说明：' + sel.reason);
+  return '<div class="table-wrap"><table data-testid="metrics-table"><thead><tr><th>指标</th><th>值 / 单位</th><th class="num">样本</th><th>可报性 / 状态</th><th>结果引用</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+    + (selFacts.length ? '<div class="pill-row" data-testid="selection-facts">' + selFacts.map(function (x) { return '<span class="chip gray">' + esc(x) + '</span>'; }).join('') + '</div>' : '');
+}
+
+function renderSyncBlock(s, d) {
+  const r = asObj(s.recovery);
+  const mgmt = s.managementRun || {present: false};
+  const pills = [];
+  pills.push('<span class="pill ' + (s.ok === true ? 'ok' : (s.ok === false ? 'bad' : 'gray')) + '" data-sync-pill="ok">ok=' + esc(fmtVal(s.ok)) + '</span>');
+  pills.push('<span class="pill ' + (s.kind === 'complete' ? 'ok' : (s.kind === 'failed' ? 'bad' : 'warn')) + '" data-sync-pill="state">state=' + esc(s.rawState || s.kind) + '</span>');
+  pills.push('<span class="pill ' + (s.targetSynced === true ? 'ok' : (s.targetSynced === false ? 'bad' : 'gray')) + '" data-sync-pill="target_synced">target_synced=' + esc(fmtVal(s.targetSynced)) + '</span>');
+  pills.push('<span class="pill ' + (s.targetConsistent === false ? 'bad' : (s.targetConsistent === true ? 'ok' : 'gray')) + '" data-sync-pill="target_consistent">target_consistent=' + esc(fmtVal(s.targetConsistent)) + '</span>');
+  pills.push('<span class="pill ' + (s.errors > 0 ? 'bad' : 'gray') + '" data-sync-pill="errors">errors=' + esc(s.errors) + '</span>');
+  pills.push('<span class="pill ' + (s.reportErrors > 0 || s.reportPending > 0 ? 'warn' : 'gray') + '" data-sync-pill="report_errors">report_errors=' + esc(s.reportErrors) + '</span>');
+  pills.push('<span class="pill ' + (s.conflicts > 0 ? 'bad' : 'gray') + '" data-sync-pill="conflicts">conflicts=' + esc(s.conflicts) + '</span>');
+  if (s.targetRunDbId !== null && s.targetRunDbId !== undefined) pills.push('<span class="pill gray">target_run_db_id=' + esc(s.targetRunDbId) + '</span>');
+
+  let statusLine = '';
+  if (s.kind === 'complete') statusLine = '<div class="sync-status-line ok" data-testid="sync-ok">同步校验通过：目标 RUN / 来源 / 元数据已登记且一致，errors、report_errors、conflicts 均为 0。</div>';
+  else if (s.kind === 'partial') statusLine = '<div class="sync-status-line warn" data-testid="sync-partial">部分失败 / 待补：目标 RUN 可能已登记，但管理同步尚未完全成功（ok=' + esc(fmtVal(s.ok)) + ', state=' + esc(s.rawState || 'partial') + '）。该状态不能当作已完整绑定 / 可关单，按现有契约单独展示待补项。</div>';
+  else if (s.kind === 'failed') statusLine = '<div class="sync-status-line bad" data-testid="sync-failed">管理同步失败：测量结果仍保留，但管理投影未完成 / 冲突未解，不能视为已绑定 / 可关单。请查看下列原因并在修复后仅重新回读 / 补同步。</div>';
+  else if (s.kind === 'pending') statusLine = '<div class="sync-status-line" data-testid="sync-pending">管理同步未开始：测量尚未完成，不能靠回读补跑 Runner 或补发新测量。</div>';
+  else statusLine = '<div class="sync-status-line" data-testid="sync-unknown">管理同步状态待补：缺少可判定的同步结果，不视为同步完成。</div>';
+
+  const reports = s.reports;
+  const reportPills = []
+    .concat(reports.state ? ['reports.state=' + reports.state] : [])
+    .concat(['reports.inserted=' + reports.inserted, 'reports.skipped=' + reports.skipped, 'reports.pending=' + reports.pending, 'reports.errors=' + reports.errors])
+    .concat([reports.out_of_scope ? 'reports.out_of_scope=' + reports.out_of_scope : '']);
+  const extra = s.errorMessage ? '<div class="sync-extra" data-testid="sync-error-message"><b>management_sync.error：</b><code>' + esc(s.errorMessage) + '</code></div>' : '';
+  const errFallback = s.errors > 0 && !s.errorsDetail.length ? ('后端仅返回 errors=' + s.errors + ' 汇总，未提供 errors_detail（旧字段兼容 / 状态待补）；不能仅凭旧 ok 字段判定同步成功。') : '';
+  const repFallback = (s.reportErrors > 0 || s.reportPending > 0) && !s.reportErrorsDetail.length ? ('后端仅返回 report_errors=' + s.reportErrors + ' / pending=' + s.reportPending + ' 汇总，未提供明细（状态待补）。') : '';
+  const confFallback = s.conflicts > 0 && !s.conflictsDetail.length ? ('后端仅返回 conflicts=' + s.conflicts + ' 汇总，未提供冲突字段明细（状态待补）。') : '';
+  const errTone = s.kind === 'partial' ? 'warn' : '';
+  const blocks = ''
+    + reasonBlock('同步错误明细 · errors_detail', s.errorsDetail, errTone, errFallback, 'sync-errors')
+    + reasonBlock('附属报告错误明细 · report_errors_detail（待补）', s.reportErrorsDetail, 'warn', repFallback, 'sync-report-errors')
+    + reasonBlock('来源 / 元数据冲突明细 · conflicts_detail', s.conflictsDetail, '', confFallback, 'sync-conflicts');
+
+  let mrHtml = '';
+  if (mgmt.present) {
+    const o = mgmt.origin || {};
+    const meta = mgmt.meta || {};
+    mrHtml = '<div class="mgmt-run" data-testid="management-run">'
+      + '<div class="subhead">管理 RUN（management_run）<span class="sm">来自管理库实际记录</span>'
+      + (mgmt.mismatches && mgmt.mismatches.length ? '<span class="pill bad">来源不一致：' + esc(mgmt.mismatches.join('、')) + '</span>' : '<span class="pill ok">来源字段与请求一致</span>')
+      + '</div>'
+      + '<div class="kv">'
+      + '<div class="kbox"><div class="k">run_id / db_id</div><div class="v">' + esc(mgmt.run_id || '—') + ' · id=' + esc(fmtVal(mgmt.db_id)) + '</div></div>'
+      + '<div class="kbox"><div class="k">status / level</div><div class="v">' + esc(mgmt.status || '—') + ' · ' + esc(mgmt.level || '—') + '</div></div>'
+      + '<div class="kbox"><div class="k">adapter / metric_total</div><div class="v">' + esc(mgmt.adapter_name || '—') + ' · ' + esc(fmtVal(mgmt.metric_total)) + '</div></div>'
+      + '<div class="kbox"><div class="k">origin.request_id</div><div class="v">' + esc(o.request_id || '—') + '</div></div>'
+      + '<div class="kbox"><div class="k">origin.task_id</div><div class="v">' + esc(o.task_id || '—') + '</div></div>'
+      + '<div class="kbox"><div class="k">origin.batch_id</div><div class="v">' + esc(o.batch_id || '—') + '</div></div>'
+      + '<div class="kbox"><div class="k">origin.purpose / cycle_id</div><div class="v">' + esc(o.purpose || '—') + ' · ' + esc(o.cycle_id || '—') + '</div></div>'
+      + '<div class="kbox"><div class="k">origin.synced_at</div><div class="v">' + esc(o.synced_at || '—') + '</div></div>'
+      + '<div class="kbox"><div class="k">origin.source_report_store</div><div class="v">' + esc(shortPath(o.source_report_store || '')) + '</div></div>'
+      + '<div class="kbox"><div class="k">meta.request_id</div><div class="v">' + esc(meta.request_id || '—') + '</div></div>'
+      + '<div class="kbox"><div class="k">meta.shared_run / anchor_kind</div><div class="v">' + esc(meta.shared_run || '—') + ' · ' + esc(meta.anchor_kind || '—') + '</div></div>'
+      + '</div></div>';
+  } else {
+    mrHtml = '<div class="mgmt-run" data-testid="management-run"><div class="mr-empty">管理 RUN：<b>未登记</b>（management_run=null）。'
+      + (s.kind === 'complete' ? ' ⚠ 状态称同步完成但未返回管理 RUN，请核对后端状态；页面按更严格口径提示。' : ' 目标批次尚未成功映射到管理库 RUN。')
+      + '</div></div>';
+  }
+  return '<div id="sync-section" data-sync-kind="' + esc(s.kind) + '">'
+    + statusLine
+    + '<div class="pill-row" data-testid="sync-pills">' + pills.join('') + '</div>'
+    + '<div class="pill-row" data-testid="sync-report-pills">' + reportPills.filter(function (x) { return !!x; }).map(function (x) { return '<span class="chip gray">' + esc(x) + '</span>'; }).join('') + '</div>'
+    + extra + blocks + mrHtml
+    + '<div class="sync-extra">恢复接口（后端声明）：<code>' + esc(r.method || 'GET') + '</code> <code>' + esc(r.path || ('/api/v1/measurements/' + strOr(d.request_id, ''))) + '</code>'
+    + (r.note ? ' · ' + esc(r.note) : '') + '</div>'
+    + '</div>';
+}
+
+function renderRecovery(states, d) {
+  const plan = states.recovery;
+  const id = strOr(d.request_id, '');
+  const canShow = plan.show;
+  let html = '<div class="recovery-box ' + (canShow ? (plan.enabled ? 'ready' : 'blocked') : 'blocked') + '" id="recovery-box" data-recovery-show="' + (canShow ? 'true' : 'false') + '" data-recovery-enabled="' + (plan.enabled ? 'true' : 'false') + '" data-recovery-source="' + esc(plan.source) + '">'
+    + '<div class="rc-head"><h4>恢复动作 · 重新回读 / 仅补同步</h4><span class="sm">仅 GET 回读既有报告并补同步 · 不会重跑 Runner</span></div>';
+  if (!canShow) {
+    if (plan.permissionReason === 'viewer_readonly') {
+      html += '<div class="viewer-note" id="viewer-note" data-testid="viewer-note">只读账号（' + esc((ME && ME.username) || 'viewer') + '）：仅可查看测量与同步状态；本页不提供恢复按钮，也不提供新测量、派发、关单、受控变更或任何写入按钮。恢复动作仅对 Ops/Admin 且后端 <code>allowed_actions</code> 允许时显示。</div>';
+    } else if (plan.permissionReason === 'backend_excluded') {
+      html += '<div class="viewer-note" id="viewer-note" data-testid="viewer-note">当前账号或当前状态未获恢复动作授权：后端返回的 <code>allowed_actions</code> 未包含恢复动作，因此不显示恢复按钮。' + esc(plan.reason || '') + '</div>';
+    } else {
+      html += '<div class="viewer-note" id="viewer-note" data-testid="viewer-note">只读查看：当前角色非 Ops/Admin，不显示恢复按钮。恢复动作仅对 Ops/Admin 且后端允许时开放。</div>';
+    }
+    html += '<div class="rc-help">本页不会以任何方式绕过权限：所有恢复动作由后端 <code>allowed_actions</code> 与角色共同决定；无权限时仅展示状态与原因。</div></div>';
+    return html;
+  }
+  const disabledAttr = plan.enabled ? '' : ' disabled';
+  const busyAttr = RECOVERING ? ' disabled' : '';
+  const btnLabel = RECOVERING ? '正在重新回读…' : '重新回读 / 仅补同步';
+  html += '<div class="rc-actions">'
+    + '<button class="btn primary" id="recovery-btn" type="button" data-action="re_read" data-method="GET" data-path="/api/v1/measurements/' + esc(id) + '"' + disabledAttr + busyAttr + '>' + esc(btnLabel) + '</button>'
+    + '<span class="pill ' + (plan.enabled ? 'ok' : 'warn') + '" id="recovery-state-pill">' + esc(plan.enabled ? '可执行（仅回读）' : '不可恢复') + '</span>'
+    + '</div>';
+  if (!plan.enabled) {
+    html += '<div class="rc-reason" id="recovery-reason" data-testid="recovery-reason"><span>⛔</span><span>' + esc(plan.reason || '当前状态不可恢复。') + '</span></div>';
+  }
+  if (plan.note) html += '<div class="rc-note" data-testid="recovery-note">' + esc(plan.note) + '</div>';
+  html += '<div class="rc-help">点击仅调用 <code>GET /api/v1/measurements/' + esc(id) + '</code>：重新读取已有报告并按原批次补同步，<b>不会调用 Runner、不会触发新派发 / 新测量，也不会写入知识库、远端变更、注入或回滚</b>。证据不可用或来源冲突时不会替换其他批次；<code>evidence_available=false</code> 或非 completed 时按钮禁用并提示。</div>';
+  if (RECOVERY_FEEDBACK) {
+    html += '<div class="rc-feedback ' + esc(RECOVERY_FEEDBACK.kind || '') + '" id="recovery-feedback" data-testid="recovery-feedback">' + esc(RECOVERY_FEEDBACK.text || '') + '</div>';
+  }
+  html += '</div>';
+  return html;
+}
+
+function renderDetail() {
+  const body = $('detail-body');
+  const empty = $('detail-empty');
+  const loading = $('detail-loading');
+  loading.classList.add('hidden');
+  if (!DETAIL) {
+    body.hidden = true; body.innerHTML = '';
+    empty.hidden = false;
+    return;
+  }
+  empty.hidden = true;
+  body.hidden = false;
+  const d = DETAIL;
+  const s = deriveStates(d, ME);
+  const syn = s.sync;
+  const ev = s.evidence;
+  const led = ledgerInfo(d);
+  const rp = replayInfo(d);
+  const mgmt = syn.managementRun || {present: false};
+  const stateBadges = [];
+  stateBadges.push('<span class="pill ' + (s.status === 'completed' ? 'ok' : (s.status === 'failed' ? 'bad' : 'warn')) + '" data-testid="detail-status">status=' + esc(s.status) + '</span>');
+  if (ev.historical) stateBadges.push('<span class="pill info" data-testid="historical-badge">历史只读回读</span>');
+  else stateBadges.push('<span class="pill gray" data-testid="live-badge">当前周期回读</span>');
+  if (ev.available === false && s.status === 'completed') stateBadges.push('<span class="pill bad" data-testid="evidence-badge">历史证据缺失 · 仅账本档案可查</span>');
+  else if (ev.relocated) stateBadges.push('<span class="pill warn" data-testid="evidence-badge">证据可用 · 受限重定位</span>');
+  else if (ev.available === true) stateBadges.push('<span class="pill ok" data-testid="evidence-badge">证据可用</span>');
+  if (rp.present && rp.idempotent_replay === true) stateBadges.push('<span class="pill ok">幂等回读</span>');
+  if (rp.present && rp.runner_invoked === false && rp.dispatched === false) stateBadges.push('<span class="pill ok" data-testid="no-runner-badge">本次回读未调用 Runner</span>');
+
+  const legacyText = legacyNotice(s);
+  let html = '';
+  html += '<div class="detail-head"><div><div class="eyebrow">测量请求详情</div><h2 class="mono" id="detail-request-id" data-field="request_id">' + esc(d.request_id || '—') + '</h2></div>'
+    + '<div class="badges">' + stateBadges.join('') + '</div></div>';
+  html += '<div class="id-grid">'
+    + '<div class="id-card span2"><div class="k">request_id</div><div class="v" data-field="request_id_value">' + esc(d.request_id || '—') + '</div></div>'
+    + '<div class="id-card"><div class="k">task_id</div><div class="v" data-field="task_id">' + esc(d.task_id || '—') + '</div></div>'
+    + '<div class="id-card"><div class="k">RUN（run_id）</div><div class="v" data-field="run_id">' + esc(d.run_id || d.run_code || '—') + '</div></div>'
+    + '<div class="id-card"><div class="k">batch_id</div><div class="v" data-field="batch_id">' + esc(d.batch_id || '—') + '</div></div>'
+    + '<div class="id-card"><div class="k">batch_status / 记录状态</div><div class="v" data-field="batch_status">' + esc(d.batch_status || '—') + ' / ' + esc(d.status || '—') + '</div></div>'
+    + '<div class="id-card"><div class="k">requested_at（原值）</div><div class="v" data-field="requested_at">' + esc(d.requested_at || '—') + '</div></div>'
+    + '<div class="id-card"><div class="k">cycle.starts_at → ends_at</div><div class="v" data-field="cycle">' + esc(asObj(d.cycle).starts_at || '—') + ' → ' + esc(asObj(d.cycle).ends_at || '—') + '</div></div>'
+    + '</div>';
+  if (legacyText) html += '<div class="notice legacy" id="legacy-note" data-testid="legacy-note" data-legacy="true">⚠ ' + esc(legacyText) + '</div>';
+  else html += '<div class="notice info" id="legacy-note" data-testid="status-source" data-legacy="false">状态来源：后端 <code>states</code> 四类状态字段 + <code>management_sync</code> 明细；四类状态相互独立，不互相替代。</div>';
+
+  // ①–④ 四类状态
+  const mBasis = ['来源：' + s.measurement.source, 'closeout_eligible=' + fmtVal(s.rawFlags.closeout_eligible) + '（旧字段仅表示测量范围完成，不可单独用于关单）', 'measurement_scope_complete=' + fmtVal(s.rawFlags.measurement_scope_complete)];
+  s.measurement.reasons.forEach(function (r) { mBasis.push('原因：' + r); });
+  const syncBasis = ['来源：' + (syn.legacy ? '旧字段 / management_sync 明细推导（状态待补）' : 'states.management_sync_complete + management_sync'), 'management_sync.state=' + (syn.rawState || '—') + ' · target_synced=' + fmtVal(syn.targetSynced) + ' · target_consistent=' + fmtVal(syn.targetConsistent), 'errors=' + syn.errors + ' · report_errors=' + syn.reportErrors + ' · conflicts=' + syn.conflicts, '管理 RUN：' + (mgmt.present ? (mgmt.run_id || '已登记') : '未登记')];
+  syn.reasons.slice(0, 4).forEach(function (r) { syncBasis.push(r); });
+  const changeBasis = ['来源：' + s.change.source, 'eligibility.authorized_change.eligible=' + fmtVal(s.rawFlags.authorized_change)];
+  s.change.reasons.slice(0, 3).forEach(function (r) { changeBasis.push(r); });
+  const gainBasis = ['来源：' + s.gain.source, 'eligibility.formal_gain.eligible=' + fmtVal(s.rawFlags.formal_gain)];
+  s.gain.reasons.slice(0, 3).forEach(function (r) { gainBasis.push(r); });
+  html += '<div class="section" id="states-section"><div class="section-head"><h3>四类状态</h3><span class="hint">相互独立：测量完成 ≠ 同步完成 ≠ 可受控变更 ≠ 正式收益；关闭旧字段不能单独放行</span></div>'
+    + '<div class="state-grid" id="state-cards" data-testid="state-cards">'
+    + stateCardHtml('measurement', '① 测量范围完成', s.measurement.label, s.measurement.tone, '锁定指标的真实 completed + 可报 + 样本/版本/覆盖校验通过；只说明测量完成，不说明管理同步、可关单、可变更或有正式收益。', mBasis, mValAttr(s.measurement.value))
+    + stateCardHtml('sync', '② 管理同步完成 / 待补 / 失败', syn.label, syn.tone, syn.desc, syncBasis, syn.kind)
+    + stateCardHtml('change', '③ 具备受控变更条件', s.change.label, s.change.tone, '受控变更需要已注册的执行 / 回滚能力、授权与正式批准；只读新测量本身不构成受控变更条件，当前不代表可变更。', changeBasis, mValAttr(s.change.value))
+    + stateCardHtml('gain', '④ 正式收益成立', s.gain.label, s.gain.tone, '正式收益需受控变更生效后的两周期观察与正式结论；测量值、候选趋势、模拟周与历史前测均不构成正式收益。', gainBasis, mValAttr(s.gain.value))
+    + '</div></div>';
+
+  // ② 管理同步明细 + 恢复动作
+  html += '<div class="section"><div class="section-head"><h3>管理同步明细</h3><span class="hint">management_sync · 部分失败 / 冲突原因 / 待补项 / 恢复动作</span></div>'
+    + renderSyncBlock(syn, d) + renderRecovery(s, d) + '</div>';
+
+  // 指标值 / 样本
+  html += '<div class="section" id="metrics-section"><div class="section-head"><h3>指标值 / 样本</h3><span class="hint">metrics · 来自既有报告的锁定指标，不由本页重新计算</span></div>' + renderMetrics(s, d) + '</div>';
+
+  // attempts / recovered_from / recovery_count / 回读 replay
+  const errHist = led.error_history.length
+    ? '<div class="error-history" data-testid="error-history"><b>error_history（历史尝试/错误，保留不覆盖）</b>' + led.error_history.map(function (h) {
+        const text = (typeof h === 'object' && h !== null) ? fmtVal(h) : String(h);
+        return '<div class="eh-item">' + esc(text) + '</div>';
+      }).join('') + '</div>'
+    : '';
+  html += '<div class="section" id="ledger-section"><div class="section-head"><h3>账本与尝试 · attempts / recovered_from / recovery_count</h3><span class="hint">不回填、不重跑；replay 记录本次回读是否派发</span></div>'
+    + '<div class="ledger-big">'
+    + '<div class="lb"><div class="k">attempts（尝试次数）</div><div class="v" data-field="attempts">' + esc(led.attempts) + '</div></div>'
+    + '<div class="lb"><div class="k">recovered_from（恢复来源）</div><div class="v small" data-field="recovered_from">' + esc(led.recovered_from === null ? '—（无）' : led.recovered_from) + '</div></div>'
+    + '<div class="lb"><div class="k">recovery_count（恢复次数）</div><div class="v" data-field="recovery_count">' + esc(led.recovery_count) + '</div></div>'
+    + '<div class="lb"><div class="k">ledger.status / error</div><div class="v small" data-field="ledger_status">' + esc(led.status || '—') + (led.error ? ' · ' + esc(led.error) : '') + '</div></div>'
+    + '</div>'
+    + (led.error ? '<div class="sync-extra" data-testid="ledger-error"><b>ledger.error：</b><code>' + esc(led.error) + '</code></div>' : '')
+    + errHist
+    + '<div class="subhead">回读 / 幂等 replay<span class="sm">本次 GET 只回读既有报告；不派发、不调用 Runner</span></div>'
+    + (rp.present
+      ? '<div class="pill-row" data-testid="replay-facts">'
+        + '<span class="chip ' + (rp.runner_invoked === false ? 'ok' : 'warn') + '" data-replay="runner_invoked">runner_invoked=' + esc(fmtVal(rp.runner_invoked)) + '</span>'
+        + '<span class="chip ' + (rp.dispatched === false ? 'ok' : 'warn') + '" data-replay="dispatched">dispatched=' + esc(fmtVal(rp.dispatched)) + '</span>'
+        + '<span class="chip ' + (rp.no_new_dispatch === true ? 'ok' : 'gray') + '" data-replay="no_new_dispatch">no_new_dispatch=' + esc(fmtVal(rp.no_new_dispatch)) + '</span>'
+        + '<span class="chip gray" data-replay="action">action=' + esc(rp.action || '—') + '</span>'
+        + '<span class="chip gray" data-replay="idempotent_replay">idempotent_replay=' + esc(fmtVal(rp.idempotent_replay)) + '</span>'
+        + '<span class="chip gray" data-replay="attempts">attempts ' + esc(fmtVal(rp.attempts_before)) + ' → ' + esc(fmtVal(rp.attempts_after)) + '</span>'
+        + '<span class="chip gray" data-replay="invocations">runner_invocations ' + esc(fmtVal(rp.runner_invocations_before)) + ' → ' + esc(fmtVal(rp.runner_invocations_after)) + '</span>'
+        + '</div>'
+      : '<div class="empty-inline" data-testid="replay-missing">旧字段兼容 / 状态待补：响应未包含 replay 信息；本页恢复动作仅 GET，实测不会触发 Runner。attempts=' + esc(led.attempts) + '，recovered_from=' + esc(led.recovered_from === null ? '—' : led.recovered_from) + '，recovery_count=' + esc(led.recovery_count) + '。</div>')
+    + '</div>';
+
+  // 版本 / 资格
+  const versions = asObj(d.versions);
+  const versionPills = Object.keys(versions).map(function (k) { return '<span class="chip gray">' + esc(k) + '=' + esc(shortId(fmtVal(versions[k]), 46)) + '</span>'; }).join('');
+  const elig = asObj(d.eligibility);
+  const ronly = asObj(elig.read_only_measurement), changeE = asObj(elig.authorized_change), gainE = asObj(elig.formal_gain);
+  html += '<div class="section" id="version-section"><div class="section-head"><h3>版本与资格</h3><span class="hint">version / qualification · 旧字段原值并列展示，不用于放行</span></div>'
+    + '<div class="kv">'
+    + '<div class="kbox"><div class="k">system_version</div><div class="v" data-field="system_version">' + esc(fmtVal(d.system_version)) + '</div></div>'
+    + '<div class="kbox"><div class="k">system_version_bound</div><div class="v" data-field="system_version_bound">' + esc(fmtVal(d.system_version_bound)) + '</div></div>'
+    + '<div class="kbox"><div class="k">system_version_sentinel</div><div class="v" data-field="system_version_sentinel">' + esc(fmtVal(d.system_version_sentinel)) + '</div></div>'
+    + '<div class="kbox"><div class="k">formal / trigger_level</div><div class="v" data-field="formal_trigger">' + esc(fmtVal(d.formal)) + ' · ' + esc(fmtVal(d.trigger_level)) + '</div></div>'
+    + '<div class="kbox"><div class="k">target / adapter / track</div><div class="v" data-field="target_adapter_track">' + esc(fmtVal(d.target_id)) + ' · ' + esc(fmtVal(d.adapter_id)) + ' · ' + esc(fmtVal(d.track)) + '</div></div>'
+    + '<div class="kbox"><div class="k">dataset / version / k</div><div class="v" data-field="dataset">' + esc(fmtVal(d.dataset_id)) + ' · ' + esc(fmtVal(d.dataset_version)) + ' · k=' + esc(fmtVal(d.k)) + '</div></div>'
+    + '<div class="kbox"><div class="k">closeout_eligible（旧字段原值）</div><div class="v" data-field="closeout_eligible">' + esc(fmtVal(s.rawFlags.closeout_eligible)) + '（仅测量范围完成，不可单独关单）</div></div>'
+    + '<div class="kbox"><div class="k">gain_or_change_eligible（旧字段原值）</div><div class="v" data-field="gain_or_change_eligible">' + esc(fmtVal(s.rawFlags.gain_or_change_eligible)) + '</div></div>'
+    + '<div class="kbox"><div class="k">measurement_scope_complete</div><div class="v" data-field="measurement_scope_complete">' + esc(fmtVal(s.rawFlags.measurement_scope_complete)) + '</div></div>'
+    + '</div>'
+    + (versionPills ? '<div class="pill-row" data-testid="versions-pills">' + versionPills + '</div>' : '<div class="rc-note">无 versions 字段（测量未完成或证据缺失）。</div>')
+    + (d.version_basis ? '<div class="rc-note"><b>version_basis：</b>' + esc(d.version_basis) + '</div>' : '')
+    + '<div class="subhead">eligibility（旧字段分账）<span class="sm">仅作兼容展示；权威四类状态见上方</span></div>'
+    + '<div class="elig-grid" data-testid="eligibility-grid">'
+    + '<div class="elig-box"><div class="et">read_only_measurement <span class="pill ' + (ronly.eligible === true ? 'ok' : 'gray') + '">' + esc(fmtVal(ronly.eligible)) + '</span></div><div class="es">仅表示只读测量范围资格</div><ul>' + asList(ronly.reasons).map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul></div>'
+    + '<div class="elig-box"><div class="et">authorized_change <span class="pill ' + (changeE.eligible === true ? 'info' : 'gray') + '">' + esc(fmtVal(changeE.eligible)) + '</span></div><div class="es">受控变更条件（不等于测量资格）</div><ul>' + asList(changeE.reasons).map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul></div>'
+    + '<div class="elig-box"><div class="et">formal_gain <span class="pill ' + (gainE.eligible === true ? 'ok' : 'gray') + '">' + esc(fmtVal(gainE.eligible)) + '</span></div><div class="es">正式收益成立（不等于测量/同步）</div><ul>' + asList(gainE.reasons).map(function (r) { return '<li>' + esc(r) + '</li>'; }).join('') + '</ul></div>'
+    + '</div></div>';
+
+  // 历史证据 / archive / readback
+  let evStateLabel = ev.state || 'unknown';
+  let evPillTone = ev.available === true ? 'ok' : (ev.available === false ? 'bad' : 'gray');
+  let evSummary = '';
+  if (s.status !== 'completed' && ev.available !== true) {
+    evSummary = '测量尚未完成（status=' + s.status + '），尚无原始报告证据；不适用恢复回读，也不会补跑 Runner。';
+  } else if (ev.available === true) {
+    evSummary = '原始报告证据可用' + (ev.relocated ? '（受限重定位：账本目录缺失/移动，按确定性目录 + 精确 RUN/batch 身份复核）' : '（按账本 out_dir 读取并校验）') + '。';
+  } else if (ev.available === false) {
+    evSummary = '原始报告证据不可用：历史证据缺失：' + (ev.archive_only ? '仅账本档案可查（archive-only）' : '账本档案亦不可用') + '；不会替换其他批次，也不允许仅补同步或重跑 Runner。';
+  } else {
+    evSummary = '旧字段未返回证据可用性（状态待补）；不据旧字段推断证据存在。';
+  }
+  const archiveObj = asObj(ev.archive);
+  const attemptsHtml = ev.attempts.length
+    ? '<ul class="attempts-list" data-testid="evidence-attempts">' + ev.attempts.map(function (a, i) {
+        if (!a || typeof a !== 'object') return '<li>#' + (i + 1) + ' ' + esc(a) + '</li>';
+        return '<li>#' + (i + 1) + ' · origin=' + esc(a.origin || '—') + ' · state=' + esc(a.state || '—') + ' · path=' + esc(shortPath(a.path || '')) + (a.error ? ' · error=' + esc(a.error) : '') + '</li>';
+      }).join('') + '</ul>'
+    : '';
+  html += '<div class="section" id="evidence-section"><div class="section-head"><h3>历史证据 / 账本档案（archive-only）/ 回读</h3><span class="hint">evidence · archive · readback</span></div>'
+    + '<div class="evidence-badges">'
+    + '<span class="pill ' + evPillTone + '" data-testid="evidence-state-pill">evidence_state=' + esc(evStateLabel) + '</span>'
+    + '<span class="pill ' + (ev.available === true ? 'ok' : (ev.available === false ? 'bad' : 'gray')) + '" data-testid="evidence-available-pill">evidence_available=' + esc(fmtVal(ev.available)) + '</span>'
+    + '<span class="pill ' + (ev.historical ? 'info' : 'gray') + '">回读模式：' + esc(ev.readback_mode || (ev.historical ? 'historical_read_only' : 'live')) + '</span>'
+    + '<span class="pill ' + (ev.archive_available === true ? 'warn' : 'gray') + '" data-testid="archive-pill">archive.available=' + esc(fmtVal(ev.archive_available)) + (ev.archive_only ? ' · 仅账本档案可查' : '') + '</span>'
+    + (ev.relocated ? '<span class="pill warn">受限重定位可用</span>' : '')
+    + '</div>'
+    + '<div class="sync-status-line ' + (s.status === 'completed' && ev.available === false ? 'bad' : (ev.available === true ? 'ok' : '')) + '" data-testid="evidence-summary">' + esc(evSummary) + '</div>'
+    + (ev.reason ? '<div class="sync-extra" data-testid="evidence-reason"><b>evidence.reason：</b>' + esc(ev.reason) + '</div>' : '')
+    + (ev.error ? '<div class="sync-extra"><b>evidence.error：</b><code>' + esc(ev.error) + '</code></div>' : '')
+    + (ev.relocation_basis ? '<div class="rc-note"><b>relocation_basis：</b>' + esc(ev.relocation_basis) + '</div>' : '')
+    + attemptsHtml
+    + '<div class="kv" style="margin-top:8px">'
+    + '<div class="kbox"><div class="k">readback.mode / historical</div><div class="v" data-field="readback_mode">' + esc(ev.readback_mode || '—') + ' · historical=' + esc(fmtVal(ev.historical)) + '</div></div>'
+    + '<div class="kbox"><div class="k">readback.window_active</div><div class="v" data-field="window_active">' + esc(fmtVal(ev.window_active)) + '</div></div>'
+    + '<div class="kbox"><div class="k">readback.dispatched / runner_invoked</div><div class="v" data-field="readback_dispatch">' + esc(fmtVal(ev.dispatched)) + ' / ' + esc(fmtVal(ev.runner_invoked)) + '</div></div>'
+    + '<div class="kbox"><div class="k">archive.request_id</div><div class="v">' + esc(archiveObj.request_id || d.request_id || '—') + '</div></div>'
+    + '<div class="kbox"><div class="k">archive.batch_status</div><div class="v">' + esc(archiveObj.batch_status || d.batch_status || '—') + '</div></div>'
+    + '<div class="kbox"><div class="k">archive.evidence_state</div><div class="v">' + esc(archiveObj.evidence_state || ev.state || '—') + '</div></div>'
+    + '</div>'
+    + '<details class="paths"><summary>本地产物路径（折叠 · 截图不展示绝对路径）</summary><div class="pv">'
+    + 'ledger_out_dir: ' + esc(shortPath(ev.ledger_out_dir)) + '<br>resolved_out_dir: ' + esc(shortPath(ev.resolved_out_dir)) + '<br>report_store: ' + esc(shortPath(ev.report_store))
+    + '<br>runner_invocations: ' + esc(shortPath(asObj(d.artifacts).runner_invocations)) + '<br>ledger: ' + esc(shortPath(asObj(d.artifacts).ledger))
+    + '</div></details>'
+    + '</div>';
+  body.innerHTML = html;
+  const btn = $('recovery-btn');
+  if (btn) btn.addEventListener('click', doRecovery);
+}
+
+function mValAttr(v) {
+  if (v === true) return 'true';
+  if (v === false) return 'false';
+  if (v === null || v === undefined) return 'unknown';
+  return String(v);
+}
+
+function renderDetailError(err) {
+  DETAIL = null;
+  $('detail-empty').hidden = true;
+  $('detail-loading').hidden = true;
+  const body = $('detail-body');
+  body.hidden = false;
+  const code = err && err.code !== undefined ? err.code : '—';
+  const status = err && err.status !== undefined ? err.status : '—';
+  body.innerHTML = '<div class="detail-error" id="detail-error" data-testid="detail-error"><div class="de-title">读取测量详情失败（HTTP ' + esc(status) + ' / code ' + esc(code) + '）</div>'
+    + '<div>' + esc((err && err.message) || '未知错误') + '</div>'
+    + '<div style="margin-top:6px">本页仅回读，不会补跑 Runner 或改写账本；请稍后点击右上角“刷新回读”重试，或核对后端服务与权限。</div></div>';
+}
+
+async function loadDetail(id) {
+  if (!id || RECOVERING) return;
+  const prevId = SELECTED_ID;
+  if (prevId !== id) { RECOVERY_FEEDBACK = null; hideNotice(); }
+  SELECTED_ID = id;
+  $('detail-empty').hidden = true;
+  $('detail-body').hidden = true;
+  $('detail-loading').classList.remove('hidden');
+  renderList();
+  try {
+    const d = await apiGet('/measurements/' + encodeURIComponent(id));
+    CACHE[id] = d;
+    delete ROW_ERRORS[id];
+    DETAIL = d;
+    try { history.replaceState(null, '', '?id=' + encodeURIComponent(id)); } catch (e) { /* file:// 等场景忽略 */ }
+    renderList();
+    renderDetail();
+  } catch (e) {
+    $('detail-loading').classList.add('hidden');
+    if (e && e.status === 401) return;
+    renderDetailError(e);
+  }
+}
+
+async function enrichOthers(selectedId) {
+  const items = (LIST && Array.isArray(LIST.items)) ? LIST.items : [];
+  let count = 0;
+  for (const row of items) {
+    if (count >= 20) break;
+    const id = strOr(row.request_id, '');
+    if (!id || id === selectedId || CACHE[id]) continue;
+    count += 1;
+    try {
+      CACHE[id] = await apiGet('/measurements/' + encodeURIComponent(id));
+      delete ROW_ERRORS[id];
+    } catch (e) {
+      ROW_ERRORS[id] = (e && e.message) || '读取失败';
+    }
+    renderList();
+  }
+}
+
+async function loadAll(preferId) {
+  hideGlobalError();
+  $('list-error').hidden = true;
+  $('detail-empty').innerHTML = '<div style="font-size:22px;opacity:.4;margin-bottom:6px">◫</div>请选择左侧测量请求查看详情<br><span style="font-size:12px">列表只展示账本摘要；详情展示四类状态、管理同步明细、指标值/样本、attempts 与回读证据。</span>';
+  $('detail-loading').classList.remove('hidden');
+  $('detail-body').hidden = true;
+  $('detail-empty').hidden = true;
+  let data;
+  try {
+    data = await apiGet('/measurements?limit=50');
+  } catch (e) {
+    $('detail-loading').classList.add('hidden');
+    $('detail-empty').hidden = false;
+    $('detail-empty').textContent = '无法读取测量列表：' + ((e && e.message) || '未知错误');
+    if (e && e.status === 401) return;
+    showGlobalError('读取测量列表失败：' + ((e && e.message) || '未知错误') + (e && e.status ? '（HTTP ' + e.status + '）' : ''));
+    return;
+  }
+  LIST = data || {total: 0, items: []};
+  CACHE = {}; ROW_ERRORS = {}; SELECTED_ID = null; DETAIL = null; RECOVERY_FEEDBACK = null;
+  renderList();
+  const items = Array.isArray(LIST.items) ? LIST.items : [];
+  let wanted = preferId || null;
+  if (!wanted) {
+    try { wanted = new URLSearchParams(location.search).get('id'); } catch (e) { wanted = null; }
+  }
+  const known = !!wanted && items.some(function (r) { return r.request_id === wanted; });
+  if (!known) wanted = items.length ? items[0].request_id : null;
+  if (wanted) {
+    await loadDetail(wanted);
+    if (!DETAIL && items.length && items[0].request_id !== wanted) {
+      await loadDetail(items[0].request_id);
+    }
+    await enrichOthers(SELECTED_ID);
+  } else {
+    $('detail-loading').classList.add('hidden');
+    $('detail-empty').hidden = false;
+    DETAIL = null;
+    renderDetail();
+  }
+}
+
+async function doRecovery() {
+  if (RECOVERING || !DETAIL) return;
+  const id = strOr(DETAIL.request_id, '');
+  const btn = $('recovery-btn');
+  if (!btn || btn.disabled) return;
+  RECOVERING = true;
+  const oldLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '正在重新回读…';
+  hideGlobalError();
+  RECOVERY_FEEDBACK = {kind: 'warn', text: '正在仅回读：GET /api/v1/measurements/' + id + ' … 不会触发 Runner 或新派发。'};
+  try {
+    // 唯一的恢复动作：同源 GET 回读既有报告并补同步；绝不调用 POST /measurements 或 Runner。
+    const fresh = await apiGet('/measurements/' + encodeURIComponent(id));
+    CACHE[id] = fresh;
+    delete ROW_ERRORS[id];
+    DETAIL = fresh;
+    const s = deriveStates(fresh, ME);
+    const rp = replayInfo(fresh);
+    const syncOk = s.sync.kind === 'complete' && s.measurement.value === true;
+    if (syncOk) {
+      const noRunner = (rp.present && rp.runner_invoked === false && rp.dispatched === false) ? '；replay：dispatched=false、runner_invoked=false、attempts ' + fmtVal(rp.attempts_before) + '→' + fmtVal(rp.attempts_after) : '';
+      RECOVERY_FEEDBACK = {kind: 'ok', text: '重新回读完成：管理同步已完成（management_sync.state=' + (s.sync.rawState || 'complete') + '，errors=' + s.sync.errors + '，report_errors=' + s.sync.reportErrors + '，conflicts=' + s.sync.conflicts + '）' + noRunner + '。本次仅 GET 回读，未触发 Runner。'};
+      showNotice(RECOVERY_FEEDBACK.text, 'ok');
+    } else {
+      const main = s.sync.reasons.length ? s.sync.reasons[0] : (s.sync.kind + ' / ' + (s.sync.rawState || '状态待补'));
+      RECOVERY_FEEDBACK = {kind: 'warn', text: '已重新回读，但管理同步仍为「' + s.sync.label + '」：' + main + '。本次仅 GET 回读，未触发 Runner；请查看下方原因，修复冲突/故障后再点击。'};
+      showNotice(RECOVERY_FEEDBACK.text, 'warn');
+    }
+    renderList();
+  } catch (e) {
+    if (e && e.status === 401) { RECOVERING = false; return; }
+    RECOVERY_FEEDBACK = {kind: 'err', text: '重新回读失败：' + ((e && e.message) || '未知错误') + (e && e.status ? '（HTTP ' + e.status + '）' : '') + '。未触发 Runner；本次失败不会改写账本或重跑测量。'};
+    showNotice(RECOVERY_FEEDBACK.text, 'err');
+  } finally {
+    RECOVERING = false;
+    const b = $('recovery-btn');
+    if (b) { b.disabled = false; b.textContent = oldLabel || '重新回读 / 仅补同步'; }
+    renderDetail();
+  }
+}
+
+async function doRefresh() {
+  if (RECOVERING) return;
+  const keep = SELECTED_ID;
+  await loadAll(keep);
+  showToast('已重新回读列表与当前详情（仅 GET）');
+}
+
+function bindEvents() {
+  $('login-form').addEventListener('submit', doLogin);
+  $('logout-btn').addEventListener('click', doLogout);
+  $('refresh-btn').addEventListener('click', doRefresh);
+  $('global-error-close').addEventListener('click', hideGlobalError);
+  $('global-notice-close').addEventListener('click', hideNotice);
+  $('measurement-list').addEventListener('click', function (ev) {
+    const row = ev.target && ev.target.closest ? ev.target.closest('[data-row-id]') : null;
+    if (!row || RECOVERING) return;
+    const id = row.getAttribute('data-row-id');
+    if (id && id !== SELECTED_ID) loadDetail(id);
+  });
+}
+
+bindEvents();
+boot().catch(function (e) {
+  $('boot-screen').classList.add('hidden');
+  $('app-view').classList.remove('hidden');
+  showGlobalError('页面初始化失败：' + ((e && e.message) || e));
+});
+</script>
+</body>
+</html>

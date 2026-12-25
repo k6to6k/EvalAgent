@@ -1,0 +1,68 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+.idea/
+.mypy_cache/
+.ruff_cache/
+
+# 本地机密（含真实 LLM 密钥 / 服务令牌），绝不提交
+.env
+.env.*
+!.env.example
+
+# 已废弃的本地模型/语料（工作区已删除，archive/legacy 留档）
+kb/
+models/
+*.npy
+*.faiss
+
+# 需求提取中间产物 / 备份
+_extracted/
+_backup/
+qa_batches/
+
+# SQLite 临时文件（-shm/-wal 由运行期重建）
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite3-shm
+*.sqlite3-wal
+
+# 日志（运行时临时）
+*.log
+
+# 服务端账号文件含明文密码（本地 isolated 验收），不入库；账号密码见 登录账号说明.md
+results/formal_accounts.json
+
+# 验证隔离副本（N3 趋势验证临时产物，可再生成），不上传
+results/trend_verify/
+
+# 遗留参考实现（工作区已删除，archive/legacy 留档）
+feat__metrics-probes/
+openkb/
+openkb_llama/
+adapters/
+benchmarks/
+tools/
+samples/
+adr/
+fixtures/
+serve.py
+preview.py
+preview_snapshot.py
+
+# 根目录临时日志/脚本
+/_*.log
+/_*.py
+
+# 语料交付包
+deliverables/
+_export/
+
+# 适配器令牌
+adapters/*/.token
+
+v/cache/

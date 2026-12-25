@@ -1,0 +1,1000 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="4584" height="1566" viewBox="0 0 4584 1566" font-family='"Microsoft YaHei", "Segoe UI", "PingFang SC", sans-serif'>
+<rect width="100%" height="100%" fill="#f7f8fa"/>
+<text x="48" y="52" font-size="26" font-weight="700" fill="#111827">OpenKB-Eval 数据库 ER 图</text>
+<text x="48" y="78" font-size="13" fill="#6b7280">依据 table_design.docx · 25 张表 · 38 条关联 · PostgreSQL 14+ · 主键 PK / 外键 FK</text>
+<rect x="48" y="100" width="11" height="11" rx="2" fill="#2563eb"/>
+<text x="65" y="110" font-size="12" fill="#374151">接入管理</text>
+<rect x="135" y="100" width="11" height="11" rx="2" fill="#0d9488"/>
+<text x="152" y="110" font-size="12" fill="#374151">数据集管理</text>
+<rect x="234" y="100" width="11" height="11" rx="2" fill="#7c3aed"/>
+<text x="251" y="110" font-size="12" fill="#374151">指标定义</text>
+<rect x="321" y="100" width="11" height="11" rx="2" fill="#d97706"/>
+<text x="338" y="110" font-size="12" fill="#374151">测评执行</text>
+<rect x="408" y="100" width="11" height="11" rx="2" fill="#e11d48"/>
+<text x="425" y="110" font-size="12" fill="#374151">结果与分析</text>
+<rect x="507" y="100" width="11" height="11" rx="2" fill="#16a34a"/>
+<text x="524" y="110" font-size="12" fill="#374151">报告</text>
+<rect x="570" y="100" width="11" height="11" rx="2" fill="#475569"/>
+<text x="587" y="110" font-size="12" fill="#374151">EvalAgent</text>
+<text x="717" y="110" font-size="12" fill="#9ca3af">虚线＝文档指出的待补关联（diagnostic → run）</text>
+<path d="M 440 720.0 C 954.8000000000001 720.0, 1069.1999999999998 1120.0, 1584 1120.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 443 715.0 L 443 725.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 1120.0 l -11 -6 M 1584 1120.0 l -11 0 M 1584 1120.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 440 720.0 C 2106.8 720.0, 2477.2 655.0, 4144 655.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 443 715.0 L 443 725.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 4144 655.0 l -11 -6 M 4144 655.0 l -11 0 M 4144 655.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 265.0 C 1012 265.0, 1012 221.0, 1072 221.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 260.0 L 955 270.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1072 221.0 l -11 -6 M 1072 221.0 l -11 0 M 1072 221.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 265.0 C 1236.4 265.0, 1299.6 988.0, 1584 988.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 260.0 L 955 270.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 988.0 l -11 -6 M 1584 988.0 l -11 0 M 1584 988.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 265.0 C 1466.8000000000002 265.0, 1581.1999999999998 681.0, 2096 681.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 260.0 L 955 270.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2096 681.0 l -11 -6 M 2096 681.0 l -11 0 M 2096 681.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 265.0 C 1927.6 265.0, 2144.4 852.0, 3120 852.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 260.0 L 955 270.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 3120 852.0 l -11 -6 M 3120 852.0 l -11 0 M 3120 852.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 265.0 C 1927.6 265.0, 2144.4 512.0, 3120 512.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 260.0 L 955 270.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 3120 512.0 l -11 -6 M 3120 512.0 l -11 0 M 3120 512.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 199.0 C 1524 199.0, 1012 605.0, 1072 605.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 194.0 L 1467 204.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1072 605.0 l -11 -6 M 1072 605.0 l -11 0 M 1072 605.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 199.0 C 1524 199.0, 1524 1010.0, 1584 1010.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 194.0 L 1467 204.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 1010.0 l -11 -6 M 1584 1010.0 l -11 0 M 1584 1010.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 199.0 C 1748.4 199.0, 1811.6 703.0, 2096 703.0" fill="none" stroke="#2563eb" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 194.0 L 1467 204.0" stroke="#2563eb" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2096 703.0 l -11 -6 M 2096 703.0 l -11 0 M 2096 703.0 l -11 6" fill="none" stroke="#2563eb" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 517.0 C 1236.4 517.0, 1299.6 660.0, 1584 660.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 512.0 L 955 522.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 660.0 l -11 -6 M 1584 660.0 l -11 0 M 1584 660.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 769.0 C 1012 769.0, 1012 857.0, 1072 857.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 764.0 L 955 774.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1072 857.0 l -11 -6 M 1072 857.0 l -11 0 M 1072 857.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 769.0 C 1236.4 769.0, 1299.6 408.0, 1584 408.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 764.0 L 955 774.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 408.0 l -11 -6 M 1584 408.0 l -11 0 M 1584 408.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 769.0 C 1012 769.0, 1012 1109.0, 1072 1109.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 764.0 L 955 774.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1072 1109.0 l -11 -6 M 1072 1109.0 l -11 0 M 1072 1109.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 835.0 C 1524 835.0, 1524 824.0, 1584 824.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 830.0 L 1467 840.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 824.0 l -11 -6 M 1584 824.0 l -11 0 M 1584 824.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 835.0 C 1524 835.0, 1524 430.0, 1584 430.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 830.0 L 1467 840.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 430.0 l -11 -6 M 1584 430.0 l -11 0 M 1584 430.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 835.0 C 1748.4 835.0, 1811.6 539.0, 2096 539.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 830.0 L 1467 840.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2096 539.0 l -11 -6 M 2096 539.0 l -11 0 M 2096 539.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 835.0 C 1978.8000000000002 835.0, 2093.2 731.0, 2608 731.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 830.0 L 1467 840.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2608 731.0 l -11 -6 M 2608 731.0 l -11 0 M 2608 731.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 835.0 C 1978.8000000000002 835.0, 2093.2 1005.0, 2608 1005.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 830.0 L 1467 840.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2608 1005.0 l -11 -6 M 2608 1005.0 l -11 0 M 2608 1005.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 967.0 C 1506 967.0, 1506 835.0, 1466 835.0" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.75"/>
+<path d="M 1464 962.0 L 1464 972.0" stroke="#0d9488" stroke-width="1.8"/>
+<path d="M 1466 835.0 l 12 -7 M 1466 835.0 l 12 0 M 1466 835.0 l 12 7" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.75"/>
+<path d="M 1464 1087.0 C 1524 1087.0, 1524 846.0, 1584 846.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 1082.0 L 1467 1092.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 846.0 l -11 -6 M 1584 846.0 l -11 0 M 1584 846.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 1087.0 C 1524 1087.0, 1524 638.0, 1584 638.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 1082.0 L 1467 1092.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 1584 638.0 l -11 -6 M 1584 638.0 l -11 0 M 1584 638.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1464 1087.0 C 1978.8000000000002 1087.0, 2093.2 983.0, 2608 983.0" fill="none" stroke="#0d9488" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1467 1082.0 L 1467 1092.0" stroke="#0d9488" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2608 983.0 l -11 -6 M 2608 983.0 l -11 0 M 2608 983.0 l -11 6" fill="none" stroke="#0d9488" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 1021.0 C 1697.2 1021.0, 1862.8 533.0, 2608 533.0" fill="none" stroke="#7c3aed" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 1016.0 L 955 1026.0" stroke="#7c3aed" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2608 533.0 l -11 -6 M 2608 533.0 l -11 0 M 2608 533.0 l -11 6" fill="none" stroke="#7c3aed" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 1021.0 C 1697.2 1021.0, 1862.8 961.0, 2608 961.0" fill="none" stroke="#7c3aed" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 1016.0 L 955 1026.0" stroke="#7c3aed" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2608 961.0 l -11 -6 M 2608 961.0 l -11 0 M 2608 961.0 l -11 6" fill="none" stroke="#7c3aed" stroke-width="1.4" opacity="0.85"/>
+<path d="M 952 1021.0 C 1927.6 1021.0, 2144.4 490.0, 3120 490.0" fill="none" stroke="#7c3aed" stroke-width="1.3" opacity="0.55"/>
+<path d="M 955 1016.0 L 955 1026.0" stroke="#7c3aed" stroke-width="1.9" opacity="0.85"/>
+<path d="M 3120 490.0 l -11 -6 M 3120 490.0 l -11 0 M 3120 490.0 l -11 6" fill="none" stroke="#7c3aed" stroke-width="1.4" opacity="0.85"/>
+<path d="M 1976 966.0 C 2036 966.0, 2036 659.0, 2096 659.0" fill="none" stroke="#d97706" stroke-width="1.3" opacity="0.55"/>
+<path d="M 1979 961.0 L 1979 971.0" stroke="#d97706" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2096 659.0 l -11 -6 M 2096 659.0 l -11 0 M 2096 659.0 l -11 6" fill="none" stroke="#d97706" stroke-width="1.4" opacity="0.85"/>
+<path d="M 2488 637.0 C 2548 637.0, 2036 495.0, 2096 495.0" fill="none" stroke="#d97706" stroke-width="1.3" opacity="0.55"/>
+<path d="M 2491 632.0 L 2491 642.0" stroke="#d97706" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2096 495.0 l -11 -6 M 2096 495.0 l -11 0 M 2096 495.0 l -11 6" fill="none" stroke="#d97706" stroke-width="1.4" opacity="0.85"/>
+<path d="M 2488 637.0 C 2548 637.0, 2548 347.0, 2608 347.0" fill="none" stroke="#d97706" stroke-width="1.3" opacity="0.55"/>
+<path d="M 2491 632.0 L 2491 642.0" stroke="#d97706" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2608 347.0 l -11 -6 M 2608 347.0 l -11 0 M 2608 347.0 l -11 6" fill="none" stroke="#d97706" stroke-width="1.4" opacity="0.85"/>
+<path d="M 2488 637.0 C 2548 637.0, 2548 511.0, 2608 511.0" fill="none" stroke="#d97706" stroke-width="1.3" opacity="0.55"/>
+<path d="M 2491 632.0 L 2491 642.0" stroke="#d97706" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2608 511.0 l -11 -6 M 2608 511.0 l -11 0 M 2608 511.0 l -11 6" fill="none" stroke="#d97706" stroke-width="1.4" opacity="0.85"/>
+<path d="M 2488 637.0 C 2548 637.0, 2548 939.0, 2608 939.0" fill="none" stroke="#d97706" stroke-width="1.3" opacity="0.55"/>
+<path d="M 2491 632.0 L 2491 642.0" stroke="#d97706" stroke-width="1.9" opacity="0.85"/>
+<path d="M 2608 939.0 l -11 -6 M 2608 939.0 l -11 0 M 2608 939.0 l -11 6" fill="none" stroke="#d97706" stroke-width="1.4" opacity="0.85"/>
+<path d="M 2488 637.0 C 2772.4 637.0, 2835.6 1104.0, 3120 1104.0" fill="none" stroke="#d97706" stroke-width="1.3" opacity="0.55"/>
+<path d="M 2491 632.0 L 2491 642.0" stroke="#d97706" stroke-width="1.9" opacity="0.85"/>
+<path d="M 3120 1104.0 l -11 -6 M 3120 1104.0 l -11 0 M 3120 1104.0 l -11 6" fill="none" stroke="#d97706" stroke-width="1.4" opacity="0.85"/>
+<path d="M 2488 637.0 C 2772.4 637.0, 2835.6 468.0, 3120 468.0" fill="none" stroke="#d97706" stroke-width="1.3" opacity="0.55"/>
+<path d="M 2491 632.0 L 2491 642.0" stroke="#d97706" stroke-width="1.9" opacity="0.85"/>
+<path d="M 3120 468.0 l -11 -6 M 3120 468.0 l -11 0 M 3120 468.0 l -11 6" fill="none" stroke="#d97706" stroke-width="1.4" opacity="0.85"/>
+<path d="M 3512 786.0 C 3572 786.0, 3060 1082.0, 3120 1082.0" fill="none" stroke="#16a34a" stroke-width="1.3" opacity="0.55"/>
+<path d="M 3515 781.0 L 3515 791.0" stroke="#16a34a" stroke-width="1.9" opacity="0.85"/>
+<path d="M 3120 1082.0 l -11 -6 M 3120 1082.0 l -11 0 M 3120 1082.0 l -11 6" fill="none" stroke="#16a34a" stroke-width="1.4" opacity="0.85"/>
+<path d="M 4024 643.0 C 4084 643.0, 4084 435.0, 4144 435.0" fill="none" stroke="#475569" stroke-width="1.3" opacity="0.55"/>
+<path d="M 4027 638.0 L 4027 648.0" stroke="#475569" stroke-width="1.9" opacity="0.85"/>
+<path d="M 4144 435.0 l -11 -6 M 4144 435.0 l -11 0 M 4144 435.0 l -11 6" fill="none" stroke="#475569" stroke-width="1.4" opacity="0.85"/>
+<path d="M 4024 643.0 C 4084 643.0, 4084 841.0, 4144 841.0" fill="none" stroke="#475569" stroke-width="1.3" opacity="0.55"/>
+<path d="M 4027 638.0 L 4027 648.0" stroke="#475569" stroke-width="1.9" opacity="0.85"/>
+<path d="M 4144 841.0 l -11 -6 M 4144 841.0 l -11 0 M 4144 841.0 l -11 6" fill="none" stroke="#475569" stroke-width="1.4" opacity="0.85"/>
+<path d="M 4024 643.0 C 4084 643.0, 4084 1049.0, 4144 1049.0" fill="none" stroke="#475569" stroke-width="1.3" opacity="0.55"/>
+<path d="M 4027 638.0 L 4027 648.0" stroke="#475569" stroke-width="1.9" opacity="0.85"/>
+<path d="M 4144 1049.0 l -11 -6 M 4144 1049.0 l -11 0 M 4144 1049.0 l -11 6" fill="none" stroke="#475569" stroke-width="1.4" opacity="0.85"/>
+<path d="M 4024 643.0 L 4062 643.0 L 4062 1546.0 L 2292.0 1546.0 L 2292.0 1072.0" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-linejoin="round" stroke-dasharray="7 5" opacity="0.9"/>
+<path d="M 2292.0 1072.0 l -7 10 M 2292.0 1072.0 l 0 10 M 2292.0 1072.0 l 7 10" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+<text x="2306.0" y="1096.0" font-size="11" fill="#64748b">建议补充：诊断依据哪次运行</text>
+<g><rect x="48" y="669.0" width="392" height="178" rx="7" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>
+<path d="M 48 676.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#2563eb" opacity="0.10"/>
+<text x="60" y="688.0" font-size="13.5" font-weight="700" fill="#2563eb">app_user</text>
+<text x="60" y="702.0" font-size="10.5" fill="#6b7280">平台用户</text>
+<text x="60" y="724.0" font-size="8.5" font-weight="700" fill="#2563eb">PK</text>
+<text x="100" y="724.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="428" y="724.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="100" y="746.0" font-size="11.5" fill="#1f2937">username</text>
+<text x="428" y="746.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 49 731.0 H 439" stroke="#eef0f3" stroke-width="1"/>
+<text x="100" y="768.0" font-size="11.5" fill="#1f2937">display_name</text>
+<text x="428" y="768.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(128)</text>
+<path d="M 49 753.0 H 439" stroke="#eef0f3" stroke-width="1"/>
+<text x="100" y="790.0" font-size="11.5" fill="#1f2937">role</text>
+<text x="428" y="790.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 49 775.0 H 439" stroke="#eef0f3" stroke-width="1"/>
+<text x="100" y="812.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="428" y="812.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 49 797.0 H 439" stroke="#eef0f3" stroke-width="1"/>
+<text x="100" y="834.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="428" y="834.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 49 819.0 H 439" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="560" y="214.0" width="392" height="222" rx="7" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>
+<path d="M 560 221.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#2563eb" opacity="0.10"/>
+<text x="572" y="233.0" font-size="13.5" font-weight="700" fill="#2563eb">tested_system</text>
+<text x="572" y="247.0" font-size="10.5" fill="#6b7280">被测系统</text>
+<text x="572" y="269.0" font-size="8.5" font-weight="700" fill="#2563eb">PK</text>
+<text x="612" y="269.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="940" y="269.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="612" y="291.0" font-size="11.5" fill="#1f2937">name</text>
+<text x="940" y="291.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(128)</text>
+<path d="M 561 276.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="313.0" font-size="11.5" fill="#1f2937">icon</text>
+<text x="940" y="313.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 561 298.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="335.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="940" y="335.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 561 320.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="357.0" font-size="11.5" fill="#1f2937">version</text>
+<text x="940" y="357.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 561 342.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="379.0" font-size="11.5" fill="#1f2937">description</text>
+<text x="940" y="379.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 561 364.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="401.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="940" y="401.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 561 386.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="423.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="940" y="423.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 561 408.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="1072" y="148.0" width="392" height="354" rx="7" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>
+<path d="M 1072 155.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#2563eb" opacity="0.10"/>
+<text x="1084" y="167.0" font-size="13.5" font-weight="700" fill="#2563eb">adapter</text>
+<text x="1084" y="181.0" font-size="10.5" fill="#6b7280">适配器</text>
+<text x="1084" y="203.0" font-size="8.5" font-weight="700" fill="#2563eb">PK</text>
+<text x="1124" y="203.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="1452" y="203.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="1084" y="225.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1124" y="225.0" font-size="11.5" fill="#1f2937">system_id</text>
+<text x="1452" y="225.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1073 210.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="247.0" font-size="11.5" fill="#1f2937">name</text>
+<text x="1452" y="247.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(128)</text>
+<path d="M 1073 232.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="269.0" font-size="11.5" fill="#1f2937">version</text>
+<text x="1452" y="269.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 1073 254.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="291.0" font-size="11.5" fill="#1f2937">access_mode</text>
+<text x="1452" y="291.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 1073 276.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="313.0" font-size="11.5" fill="#1f2937">health_status</text>
+<text x="1452" y="313.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 1073 298.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="335.0" font-size="11.5" fill="#1f2937">success_rate</text>
+<text x="1452" y="335.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(6,4)</text>
+<path d="M 1073 320.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="357.0" font-size="11.5" fill="#1f2937">conformance_result</text>
+<text x="1452" y="357.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 1073 342.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="379.0" font-size="11.5" fill="#1f2937">capability_status</text>
+<text x="1452" y="379.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 1073 364.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="401.0" font-size="11.5" fill="#1f2937">endpoint_config</text>
+<text x="1452" y="401.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 1073 386.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="423.0" font-size="11.5" fill="#1f2937">probe_capabilities</text>
+<text x="1452" y="423.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 1073 408.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="445.0" font-size="11.5" fill="#1f2937">degraded_reason</text>
+<text x="1452" y="445.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 1073 430.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="467.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="1452" y="467.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1073 452.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="489.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="1452" y="489.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1073 474.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="1072" y="532.0" width="392" height="222" rx="7" fill="#ffffff" stroke="#2563eb" stroke-width="1.6"/>
+<path d="M 1072 539.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#2563eb" opacity="0.10"/>
+<text x="1084" y="551.0" font-size="13.5" font-weight="700" fill="#2563eb">adapter_probe</text>
+<text x="1084" y="565.0" font-size="10.5" fill="#6b7280">适配器探针能力</text>
+<text x="1084" y="587.0" font-size="8.5" font-weight="700" fill="#2563eb">PK</text>
+<text x="1124" y="587.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="1452" y="587.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="1084" y="609.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1124" y="609.0" font-size="11.5" fill="#1f2937">adapter_id</text>
+<text x="1452" y="609.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1073 594.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="631.0" font-size="11.5" fill="#1f2937">probe_name</text>
+<text x="1452" y="631.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 1073 616.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="653.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="1452" y="653.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 1073 638.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="675.0" font-size="11.5" fill="#1f2937">detail</text>
+<text x="1452" y="675.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 1073 660.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="697.0" font-size="11.5" fill="#1f2937">metric_value</text>
+<text x="1452" y="697.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(10,4)</text>
+<path d="M 1073 682.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="719.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="1452" y="719.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1073 704.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="741.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="1452" y="741.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1073 726.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="560" y="466.0" width="392" height="222" rx="7" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M 560 473.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#0d9488" opacity="0.10"/>
+<text x="572" y="485.0" font-size="13.5" font-weight="700" fill="#0d9488">corpus</text>
+<text x="572" y="499.0" font-size="10.5" fill="#6b7280">语料仓</text>
+<text x="572" y="521.0" font-size="8.5" font-weight="700" fill="#0d9488">PK</text>
+<text x="612" y="521.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="940" y="521.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="612" y="543.0" font-size="11.5" fill="#1f2937">name</text>
+<text x="940" y="543.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(256)</text>
+<path d="M 561 528.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="565.0" font-size="11.5" fill="#1f2937">type</text>
+<text x="940" y="565.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 561 550.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="587.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="940" y="587.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 561 572.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="609.0" font-size="11.5" fill="#1f2937">file_ref</text>
+<text x="940" y="609.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(512)</text>
+<path d="M 561 594.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="631.0" font-size="11.5" fill="#1f2937">doc_count</text>
+<text x="940" y="631.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 561 616.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="653.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="940" y="653.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 561 638.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="675.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="940" y="675.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 561 660.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="560" y="718.0" width="392" height="222" rx="7" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M 560 725.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#0d9488" opacity="0.10"/>
+<text x="572" y="737.0" font-size="13.5" font-weight="700" fill="#0d9488">dataset</text>
+<text x="572" y="751.0" font-size="10.5" fill="#6b7280">数据集</text>
+<text x="572" y="773.0" font-size="8.5" font-weight="700" fill="#0d9488">PK</text>
+<text x="612" y="773.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="940" y="773.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="612" y="795.0" font-size="11.5" fill="#1f2937">code</text>
+<text x="940" y="795.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 561 780.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="817.0" font-size="11.5" fill="#1f2937">name</text>
+<text x="940" y="817.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(128)</text>
+<path d="M 561 802.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="839.0" font-size="11.5" fill="#1f2937">capability_domain</text>
+<text x="940" y="839.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 561 824.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="861.0" font-size="11.5" fill="#1f2937">description</text>
+<text x="940" y="861.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 561 846.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="883.0" font-size="11.5" fill="#1f2937">question_count</text>
+<text x="940" y="883.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 561 868.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="905.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="940" y="905.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 561 890.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="927.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="940" y="927.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 561 912.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="1072" y="784.0" width="392" height="222" rx="7" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M 1072 791.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#0d9488" opacity="0.10"/>
+<text x="1084" y="803.0" font-size="13.5" font-weight="700" fill="#0d9488">dataset_version</text>
+<text x="1084" y="817.0" font-size="10.5" fill="#6b7280">数据集版本</text>
+<text x="1084" y="839.0" font-size="8.5" font-weight="700" fill="#0d9488">PK</text>
+<text x="1124" y="839.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="1452" y="839.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="1084" y="861.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1124" y="861.0" font-size="11.5" fill="#1f2937">dataset_id</text>
+<text x="1452" y="861.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1073 846.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="883.0" font-size="11.5" fill="#1f2937">version</text>
+<text x="1452" y="883.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 1073 868.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="905.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="1452" y="905.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 1073 890.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="927.0" font-size="11.5" fill="#1f2937">change_summary</text>
+<text x="1452" y="927.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 1073 912.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="949.0" font-size="11.5" fill="#1f2937">question_count</text>
+<text x="1452" y="949.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 1073 934.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1084" y="971.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1124" y="971.0" font-size="11.5" fill="#1f2937">parent_version_id</text>
+<text x="1452" y="971.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1073 956.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="993.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="1452" y="993.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1073 978.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="1584" y="335.0" width="392" height="200" rx="7" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M 1584 342.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#0d9488" opacity="0.10"/>
+<text x="1596" y="354.0" font-size="13.5" font-weight="700" fill="#0d9488">dataset_change_log</text>
+<text x="1596" y="368.0" font-size="10.5" fill="#6b7280">数据集变更日志</text>
+<text x="1596" y="390.0" font-size="8.5" font-weight="700" fill="#0d9488">PK</text>
+<text x="1636" y="390.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="1964" y="390.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="1596" y="412.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1636" y="412.0" font-size="11.5" fill="#1f2937">dataset_id</text>
+<text x="1964" y="412.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1585 397.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1596" y="434.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1636" y="434.0" font-size="11.5" fill="#1f2937">version_id</text>
+<text x="1964" y="434.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1585 419.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="456.0" font-size="11.5" fill="#1f2937">change_date</text>
+<text x="1964" y="456.0" font-size="10" fill="#9ca3af" text-anchor="end">DATE</text>
+<path d="M 1585 441.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="478.0" font-size="11.5" fill="#1f2937">action</text>
+<text x="1964" y="478.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 1585 463.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="500.0" font-size="11.5" fill="#1f2937">detail</text>
+<text x="1964" y="500.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 1585 485.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="522.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="1964" y="522.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1585 507.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="1072" y="1036.0" width="392" height="332" rx="7" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M 1072 1043.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#0d9488" opacity="0.10"/>
+<text x="1084" y="1055.0" font-size="13.5" font-weight="700" fill="#0d9488">question</text>
+<text x="1084" y="1069.0" font-size="10.5" fill="#6b7280">测试题目</text>
+<text x="1084" y="1091.0" font-size="8.5" font-weight="700" fill="#0d9488">PK</text>
+<text x="1124" y="1091.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="1452" y="1091.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="1084" y="1113.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1124" y="1113.0" font-size="11.5" fill="#1f2937">dataset_id</text>
+<text x="1452" y="1113.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1073 1098.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1135.0" font-size="11.5" fill="#1f2937">code</text>
+<text x="1452" y="1135.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 1073 1120.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1157.0" font-size="11.5" fill="#1f2937">content</text>
+<text x="1452" y="1157.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 1073 1142.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1179.0" font-size="11.5" fill="#1f2937">difficulty</text>
+<text x="1452" y="1179.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 1073 1164.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1201.0" font-size="11.5" fill="#1f2937">answerability</text>
+<text x="1452" y="1201.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 1073 1186.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1223.0" font-size="11.5" fill="#1f2937">standard_answer</text>
+<text x="1452" y="1223.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 1073 1208.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1245.0" font-size="11.5" fill="#1f2937">relevance_grades</text>
+<text x="1452" y="1245.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 1073 1230.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1267.0" font-size="11.5" fill="#1f2937">standard_evidence</text>
+<text x="1452" y="1267.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 1073 1252.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1289.0" font-size="11.5" fill="#1f2937">annotation_status</text>
+<text x="1452" y="1289.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 1073 1274.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1311.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="1452" y="1311.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 1073 1296.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1333.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="1452" y="1333.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1073 1318.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+<text x="1124" y="1355.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="1452" y="1355.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1073 1340.0 H 1463" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="1584" y="565.0" width="392" height="178" rx="7" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M 1584 572.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#0d9488" opacity="0.10"/>
+<text x="1596" y="584.0" font-size="13.5" font-weight="700" fill="#0d9488">question_source</text>
+<text x="1596" y="598.0" font-size="10.5" fill="#6b7280">题目来源</text>
+<text x="1596" y="620.0" font-size="8.5" font-weight="700" fill="#0d9488">PK</text>
+<text x="1636" y="620.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="1964" y="620.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="1596" y="642.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1636" y="642.0" font-size="11.5" fill="#1f2937">question_id</text>
+<text x="1964" y="642.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1585 627.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1596" y="664.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1636" y="664.0" font-size="11.5" fill="#1f2937">corpus_id</text>
+<text x="1964" y="664.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1585 649.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="686.0" font-size="11.5" fill="#1f2937">doc_ref</text>
+<text x="1964" y="686.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(256)</text>
+<path d="M 1585 671.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="708.0" font-size="11.5" fill="#1f2937">weight</text>
+<text x="1964" y="708.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(6,4)</text>
+<path d="M 1585 693.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="730.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="1964" y="730.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1585 715.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="1584" y="773.0" width="392" height="112" rx="7" fill="#ffffff" stroke="#0d9488" stroke-width="1.6"/>
+<path d="M 1584 780.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#0d9488" opacity="0.10"/>
+<text x="1596" y="792.0" font-size="13.5" font-weight="700" fill="#0d9488">dataset_version_question</text>
+<text x="1596" y="806.0" font-size="10.5" fill="#6b7280">版本题目关联</text>
+<text x="1596" y="828.0" font-size="8.5" font-weight="700" fill="#b45309">PK,FK</text>
+<text x="1636" y="828.0" font-size="11.5" fill="#1f2937" font-weight="600">dataset_version_id</text>
+<text x="1964" y="828.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<text x="1596" y="850.0" font-size="8.5" font-weight="700" fill="#b45309">PK,FK</text>
+<text x="1636" y="850.0" font-size="11.5" fill="#1f2937" font-weight="600">question_id</text>
+<text x="1964" y="850.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1585 835.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="872.0" font-size="11.5" fill="#1f2937">membership_status</text>
+<text x="1964" y="872.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 1585 857.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="560" y="970.0" width="392" height="332" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6"/>
+<path d="M 560 977.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#7c3aed" opacity="0.10"/>
+<text x="572" y="989.0" font-size="13.5" font-weight="700" fill="#7c3aed">metric_definition</text>
+<text x="572" y="1003.0" font-size="10.5" fill="#6b7280">指标定义</text>
+<text x="572" y="1025.0" font-size="8.5" font-weight="700" fill="#7c3aed">PK</text>
+<text x="612" y="1025.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="940" y="1025.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="612" y="1047.0" font-size="11.5" fill="#1f2937">code</text>
+<text x="940" y="1047.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 561 1032.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1069.0" font-size="11.5" fill="#1f2937">name</text>
+<text x="940" y="1069.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(128)</text>
+<path d="M 561 1054.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1091.0" font-size="11.5" fill="#1f2937">dimension</text>
+<text x="940" y="1091.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 561 1076.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1113.0" font-size="11.5" fill="#1f2937">description</text>
+<text x="940" y="1113.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 561 1098.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1135.0" font-size="11.5" fill="#1f2937">unit</text>
+<text x="940" y="1135.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 561 1120.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1157.0" font-size="11.5" fill="#1f2937">target_line</text>
+<text x="940" y="1157.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(10,4)</text>
+<path d="M 561 1142.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1179.0" font-size="11.5" fill="#1f2937">higher_is_better</text>
+<text x="940" y="1179.0" font-size="10" fill="#9ca3af" text-anchor="end">BOOLEAN</text>
+<path d="M 561 1164.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1201.0" font-size="11.5" fill="#1f2937">support_status</text>
+<text x="940" y="1201.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 561 1186.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1223.0" font-size="11.5" fill="#1f2937">support_note</text>
+<text x="940" y="1223.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 561 1208.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1245.0" font-size="11.5" fill="#1f2937">formula</text>
+<text x="940" y="1245.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 561 1230.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1267.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="940" y="1267.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 561 1252.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+<text x="612" y="1289.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="940" y="1289.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 561 1274.0 H 951" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="1584" y="915.0" width="392" height="266" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
+<path d="M 1584 922.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#d97706" opacity="0.10"/>
+<text x="1596" y="934.0" font-size="13.5" font-weight="700" fill="#d97706">eval_task</text>
+<text x="1596" y="948.0" font-size="10.5" fill="#6b7280">测评任务</text>
+<text x="1596" y="970.0" font-size="8.5" font-weight="700" fill="#d97706">PK</text>
+<text x="1636" y="970.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="1964" y="970.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="1596" y="992.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1636" y="992.0" font-size="11.5" fill="#1f2937">system_id</text>
+<text x="1964" y="992.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1585 977.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1596" y="1014.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1636" y="1014.0" font-size="11.5" fill="#1f2937">adapter_id</text>
+<text x="1964" y="1014.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1585 999.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="1036.0" font-size="11.5" fill="#1f2937">name</text>
+<text x="1964" y="1036.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(128)</text>
+<path d="M 1585 1021.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="1058.0" font-size="11.5" fill="#1f2937">level</text>
+<text x="1964" y="1058.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(4)</text>
+<path d="M 1585 1043.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="1080.0" font-size="11.5" fill="#1f2937">report_format</text>
+<text x="1964" y="1080.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 1585 1065.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="1102.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="1964" y="1102.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 1585 1087.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1596" y="1124.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="1636" y="1124.0" font-size="11.5" fill="#1f2937">created_by</text>
+<text x="1964" y="1124.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 1585 1109.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="1146.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="1964" y="1146.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1585 1131.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+<text x="1636" y="1168.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="1964" y="1168.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 1585 1153.0 H 1975" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="2096" y="444.0" width="392" height="112" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
+<path d="M 2096 451.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#d97706" opacity="0.10"/>
+<text x="2108" y="463.0" font-size="13.5" font-weight="700" fill="#d97706">eval_run_dataset</text>
+<text x="2108" y="477.0" font-size="10.5" fill="#6b7280">运行数据集关联</text>
+<text x="2108" y="499.0" font-size="8.5" font-weight="700" fill="#b45309">PK,FK</text>
+<text x="2148" y="499.0" font-size="11.5" fill="#1f2937" font-weight="600">run_id</text>
+<text x="2476" y="499.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<text x="2108" y="521.0" font-size="8.5" font-weight="700" fill="#b45309">PK,FK</text>
+<text x="2148" y="521.0" font-size="11.5" fill="#1f2937" font-weight="600">dataset_id</text>
+<text x="2476" y="521.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2097 506.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2108" y="543.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2148" y="543.0" font-size="11.5" fill="#1f2937">dataset_version_id</text>
+<text x="2476" y="543.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2097 528.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="2096" y="586.0" width="392" height="486" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
+<path d="M 2096 593.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#d97706" opacity="0.10"/>
+<text x="2108" y="605.0" font-size="13.5" font-weight="700" fill="#d97706">eval_run</text>
+<text x="2108" y="619.0" font-size="10.5" fill="#6b7280">测评运行</text>
+<text x="2108" y="641.0" font-size="8.5" font-weight="700" fill="#d97706">PK</text>
+<text x="2148" y="641.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="2476" y="641.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="2108" y="663.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2148" y="663.0" font-size="11.5" fill="#1f2937">task_id</text>
+<text x="2476" y="663.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2097 648.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2108" y="685.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2148" y="685.0" font-size="11.5" fill="#1f2937">system_id</text>
+<text x="2476" y="685.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2097 670.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2108" y="707.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2148" y="707.0" font-size="11.5" fill="#1f2937">adapter_id</text>
+<text x="2476" y="707.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2097 692.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="729.0" font-size="11.5" fill="#1f2937">batch_no</text>
+<text x="2476" y="729.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 2097 714.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="751.0" font-size="11.5" fill="#1f2937">mode</text>
+<text x="2476" y="751.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 2097 736.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="773.0" font-size="11.5" fill="#1f2937">level</text>
+<text x="2476" y="773.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(4)</text>
+<path d="M 2097 758.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="795.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="2476" y="795.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 2097 780.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="817.0" font-size="11.5" fill="#1f2937">progress_percent</text>
+<text x="2476" y="817.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(5,2)</text>
+<path d="M 2097 802.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="839.0" font-size="11.5" fill="#1f2937">total_count</text>
+<text x="2476" y="839.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2097 824.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="861.0" font-size="11.5" fill="#1f2937">completed_count</text>
+<text x="2476" y="861.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2097 846.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="883.0" font-size="11.5" fill="#1f2937">running_count</text>
+<text x="2476" y="883.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2097 868.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="905.0" font-size="11.5" fill="#1f2937">queued_count</text>
+<text x="2476" y="905.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2097 890.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="927.0" font-size="11.5" fill="#1f2937">estimated_remaining_seconds</text>
+<text x="2476" y="927.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2097 912.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="949.0" font-size="11.5" fill="#1f2937">triggered_by</text>
+<text x="2476" y="949.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 2097 934.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="971.0" font-size="11.5" fill="#1f2937">trigger_rule</text>
+<text x="2476" y="971.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(128)</text>
+<path d="M 2097 956.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="993.0" font-size="11.5" fill="#1f2937">started_at</text>
+<text x="2476" y="993.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2097 978.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="1015.0" font-size="11.5" fill="#1f2937">finished_at</text>
+<text x="2476" y="1015.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2097 1000.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="1037.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="2476" y="1037.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2097 1022.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+<text x="2148" y="1059.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="2476" y="1059.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2097 1044.0 H 2487" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="2608" y="274.0" width="392" height="156" rx="7" fill="#ffffff" stroke="#d97706" stroke-width="1.6"/>
+<path d="M 2608 281.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#d97706" opacity="0.10"/>
+<text x="2620" y="293.0" font-size="13.5" font-weight="700" fill="#d97706">run_log</text>
+<text x="2620" y="307.0" font-size="10.5" fill="#6b7280">运行日志</text>
+<text x="2620" y="329.0" font-size="8.5" font-weight="700" fill="#d97706">PK</text>
+<text x="2660" y="329.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="2988" y="329.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="2620" y="351.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2660" y="351.0" font-size="11.5" fill="#1f2937">run_id</text>
+<text x="2988" y="351.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2609 336.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="373.0" font-size="11.5" fill="#1f2937">ts</text>
+<text x="2988" y="373.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2609 358.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="395.0" font-size="11.5" fill="#1f2937">level</text>
+<text x="2988" y="395.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(8)</text>
+<path d="M 2609 380.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="417.0" font-size="11.5" fill="#1f2937">message</text>
+<text x="2988" y="417.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 2609 402.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="2608" y="460.0" width="392" height="376" rx="7" fill="#ffffff" stroke="#e11d48" stroke-width="1.6"/>
+<path d="M 2608 467.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#e11d48" opacity="0.10"/>
+<text x="2620" y="479.0" font-size="13.5" font-weight="700" fill="#e11d48">run_metric</text>
+<text x="2620" y="493.0" font-size="10.5" fill="#6b7280">运行指标</text>
+<text x="2620" y="515.0" font-size="8.5" font-weight="700" fill="#b45309">PK,FK</text>
+<text x="2660" y="515.0" font-size="11.5" fill="#1f2937" font-weight="600">run_id</text>
+<text x="2988" y="515.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<text x="2620" y="537.0" font-size="8.5" font-weight="700" fill="#b45309">PK,FK</text>
+<text x="2660" y="537.0" font-size="11.5" fill="#1f2937" font-weight="600">metric_id</text>
+<text x="2988" y="537.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2609 522.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="559.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="2988" y="559.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 2609 544.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="581.0" font-size="11.5" fill="#1f2937">progress_done</text>
+<text x="2988" y="581.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2609 566.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="603.0" font-size="11.5" fill="#1f2937">progress_total</text>
+<text x="2988" y="603.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2609 588.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="625.0" font-size="11.5" fill="#1f2937">score</text>
+<text x="2988" y="625.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(10,4)</text>
+<path d="M 2609 610.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="647.0" font-size="11.5" fill="#1f2937">score_ci_lower</text>
+<text x="2988" y="647.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(10,4)</text>
+<path d="M 2609 632.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="669.0" font-size="11.5" fill="#1f2937">score_ci_upper</text>
+<text x="2988" y="669.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(10,4)</text>
+<path d="M 2609 654.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="691.0" font-size="11.5" fill="#1f2937">sample_count</text>
+<text x="2988" y="691.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2609 676.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="713.0" font-size="11.5" fill="#1f2937">failed_count</text>
+<text x="2988" y="713.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2609 698.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2620" y="735.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2660" y="735.0" font-size="11.5" fill="#1f2937">dataset_version_id</text>
+<text x="2988" y="735.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2609 720.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="757.0" font-size="11.5" fill="#1f2937">error_message</text>
+<text x="2988" y="757.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 2609 742.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="779.0" font-size="11.5" fill="#1f2937">started_at</text>
+<text x="2988" y="779.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2609 764.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="801.0" font-size="11.5" fill="#1f2937">finished_at</text>
+<text x="2988" y="801.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2609 786.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="823.0" font-size="11.5" fill="#1f2937">updated_at</text>
+<text x="2988" y="823.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2609 808.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="2608" y="866.0" width="392" height="376" rx="7" fill="#ffffff" stroke="#e11d48" stroke-width="1.6"/>
+<path d="M 2608 873.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#e11d48" opacity="0.10"/>
+<text x="2620" y="885.0" font-size="13.5" font-weight="700" fill="#e11d48">question_result</text>
+<text x="2620" y="899.0" font-size="10.5" fill="#6b7280">逐题测评结果</text>
+<text x="2620" y="921.0" font-size="8.5" font-weight="700" fill="#e11d48">PK</text>
+<text x="2660" y="921.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="2988" y="921.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="2620" y="943.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2660" y="943.0" font-size="11.5" fill="#1f2937">run_id</text>
+<text x="2988" y="943.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2609 928.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2620" y="965.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2660" y="965.0" font-size="11.5" fill="#1f2937">metric_id</text>
+<text x="2988" y="965.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2609 950.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2620" y="987.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2660" y="987.0" font-size="11.5" fill="#1f2937">question_id</text>
+<text x="2988" y="987.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2609 972.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2620" y="1009.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="2660" y="1009.0" font-size="11.5" fill="#1f2937">dataset_version_id</text>
+<text x="2988" y="1009.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 2609 994.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1031.0" font-size="11.5" fill="#1f2937">verdict</text>
+<text x="2988" y="1031.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 2609 1016.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1053.0" font-size="11.5" fill="#1f2937">score</text>
+<text x="2988" y="1053.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(10,4)</text>
+<path d="M 2609 1038.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1075.0" font-size="11.5" fill="#1f2937">confidence</text>
+<text x="2988" y="1075.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(6,4)</text>
+<path d="M 2609 1060.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1097.0" font-size="11.5" fill="#1f2937">latency_ms</text>
+<text x="2988" y="1097.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 2609 1082.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1119.0" font-size="11.5" fill="#1f2937">error_message</text>
+<text x="2988" y="1119.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 2609 1104.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1141.0" font-size="11.5" fill="#1f2937">request_payload</text>
+<text x="2988" y="1141.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 2609 1126.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1163.0" font-size="11.5" fill="#1f2937">response_payload</text>
+<text x="2988" y="1163.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 2609 1148.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1185.0" font-size="11.5" fill="#1f2937">retrieved_evidence</text>
+<text x="2988" y="1185.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 2609 1170.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1207.0" font-size="11.5" fill="#1f2937">judge_detail</text>
+<text x="2988" y="1207.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 2609 1192.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+<text x="2660" y="1229.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="2988" y="1229.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 2609 1214.0 H 2999" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="3120" y="395.0" width="392" height="310" rx="7" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+<path d="M 3120 402.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#16a34a" opacity="0.10"/>
+<text x="3132" y="414.0" font-size="13.5" font-weight="700" fill="#16a34a">anomaly_event</text>
+<text x="3132" y="428.0" font-size="10.5" fill="#6b7280">异常事件</text>
+<text x="3132" y="450.0" font-size="8.5" font-weight="700" fill="#16a34a">PK</text>
+<text x="3172" y="450.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="3500" y="450.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="3132" y="472.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="3172" y="472.0" font-size="11.5" fill="#1f2937">run_id</text>
+<text x="3500" y="472.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 3121 457.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3132" y="494.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="3172" y="494.0" font-size="11.5" fill="#1f2937">metric_id</text>
+<text x="3500" y="494.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 3121 479.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3132" y="516.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="3172" y="516.0" font-size="11.5" fill="#1f2937">system_id</text>
+<text x="3500" y="516.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 3121 501.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="538.0" font-size="11.5" fill="#1f2937">detected_at</text>
+<text x="3500" y="538.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 3121 523.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="560.0" font-size="11.5" fill="#1f2937">severity</text>
+<text x="3500" y="560.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 3121 545.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="582.0" font-size="11.5" fill="#1f2937">deviation</text>
+<text x="3500" y="582.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(10,4)</text>
+<path d="M 3121 567.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="604.0" font-size="11.5" fill="#1f2937">duration_days</text>
+<text x="3500" y="604.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 3121 589.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="626.0" font-size="11.5" fill="#1f2937">related_change</text>
+<text x="3500" y="626.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 3121 611.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="648.0" font-size="11.5" fill="#1f2937">attribution_class</text>
+<text x="3500" y="648.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 3121 633.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="670.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="3500" y="670.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 3121 655.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="692.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="3500" y="692.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 3121 677.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="3120" y="735.0" width="392" height="266" rx="7" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+<path d="M 3120 742.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#16a34a" opacity="0.10"/>
+<text x="3132" y="754.0" font-size="13.5" font-weight="700" fill="#16a34a">report</text>
+<text x="3132" y="768.0" font-size="10.5" fill="#6b7280">测评报告</text>
+<text x="3132" y="790.0" font-size="8.5" font-weight="700" fill="#16a34a">PK</text>
+<text x="3172" y="790.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="3500" y="790.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="3172" y="812.0" font-size="11.5" fill="#1f2937">report_no</text>
+<text x="3500" y="812.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 3121 797.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="834.0" font-size="11.5" fill="#1f2937">report_type</text>
+<text x="3500" y="834.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 3121 819.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3132" y="856.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="3172" y="856.0" font-size="11.5" fill="#1f2937">system_id</text>
+<text x="3500" y="856.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 3121 841.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="878.0" font-size="11.5" fill="#1f2937">title</text>
+<text x="3500" y="878.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(256)</text>
+<path d="M 3121 863.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="900.0" font-size="11.5" fill="#1f2937">format</text>
+<text x="3500" y="900.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 3121 885.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="922.0" font-size="11.5" fill="#1f2937">content_ref</text>
+<text x="3500" y="922.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(512)</text>
+<path d="M 3121 907.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="944.0" font-size="11.5" fill="#1f2937">summary</text>
+<text x="3500" y="944.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 3121 929.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="966.0" font-size="11.5" fill="#1f2937">generated_at</text>
+<text x="3500" y="966.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 3121 951.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+<text x="3172" y="988.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="3500" y="988.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 3121 973.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="3120" y="1031.0" width="392" height="90" rx="7" fill="#ffffff" stroke="#16a34a" stroke-width="1.6"/>
+<path d="M 3120 1038.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#16a34a" opacity="0.10"/>
+<text x="3132" y="1050.0" font-size="13.5" font-weight="700" fill="#16a34a">report_run</text>
+<text x="3132" y="1064.0" font-size="10.5" fill="#6b7280">报告运行关联</text>
+<text x="3132" y="1086.0" font-size="8.5" font-weight="700" fill="#b45309">PK,FK</text>
+<text x="3172" y="1086.0" font-size="11.5" fill="#1f2937" font-weight="600">report_id</text>
+<text x="3500" y="1086.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<text x="3132" y="1108.0" font-size="8.5" font-weight="700" fill="#b45309">PK,FK</text>
+<text x="3172" y="1108.0" font-size="11.5" fill="#1f2937" font-weight="600">run_id</text>
+<text x="3500" y="1108.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 3121 1093.0 H 3511" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="3632" y="592.0" width="392" height="332" rx="7" fill="#ffffff" stroke="#475569" stroke-width="1.6"/>
+<path d="M 3632 599.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#475569" opacity="0.10"/>
+<text x="3644" y="611.0" font-size="13.5" font-weight="700" fill="#475569">evalagent_loop</text>
+<text x="3644" y="625.0" font-size="10.5" fill="#6b7280">诊断循环</text>
+<text x="3644" y="647.0" font-size="8.5" font-weight="700" fill="#475569">PK</text>
+<text x="3684" y="647.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="4012" y="647.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="3684" y="669.0" font-size="11.5" fill="#1f2937">loop_no</text>
+<text x="4012" y="669.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 3633 654.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="691.0" font-size="11.5" fill="#1f2937">level</text>
+<text x="4012" y="691.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(4)</text>
+<path d="M 3633 676.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="713.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="4012" y="713.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 3633 698.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="735.0" font-size="11.5" fill="#1f2937">stage</text>
+<text x="4012" y="735.0" font-size="10" fill="#9ca3af" text-anchor="end">SMALLINT</text>
+<path d="M 3633 720.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="757.0" font-size="11.5" fill="#1f2937">problem_title</text>
+<text x="4012" y="757.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(256)</text>
+<path d="M 3633 742.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="779.0" font-size="11.5" fill="#1f2937">llm_calls_used</text>
+<text x="4012" y="779.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 3633 764.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="801.0" font-size="11.5" fill="#1f2937">llm_calls_limit</text>
+<text x="4012" y="801.0" font-size="10" fill="#9ca3af" text-anchor="end">INTEGER</text>
+<path d="M 3633 786.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="823.0" font-size="11.5" fill="#1f2937">benefit_pp</text>
+<text x="4012" y="823.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(6,2)</text>
+<path d="M 3633 808.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="845.0" font-size="11.5" fill="#1f2937">conclusion</text>
+<text x="4012" y="845.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 3633 830.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="867.0" font-size="11.5" fill="#1f2937">started_at</text>
+<text x="4012" y="867.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 3633 852.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="889.0" font-size="11.5" fill="#1f2937">finished_at</text>
+<text x="4012" y="889.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 3633 874.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+<text x="3684" y="911.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="4012" y="911.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 3633 896.0 H 4023" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="4144" y="362.0" width="392" height="376" rx="7" fill="#ffffff" stroke="#475569" stroke-width="1.6"/>
+<path d="M 4144 369.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#475569" opacity="0.10"/>
+<text x="4156" y="381.0" font-size="13.5" font-weight="700" fill="#475569">evalagent_change_order</text>
+<text x="4156" y="395.0" font-size="10.5" fill="#6b7280">变更单</text>
+<text x="4156" y="417.0" font-size="8.5" font-weight="700" fill="#475569">PK</text>
+<text x="4196" y="417.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="4524" y="417.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="4156" y="439.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="4196" y="439.0" font-size="11.5" fill="#1f2937">loop_id</text>
+<text x="4524" y="439.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 4145 424.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="461.0" font-size="11.5" fill="#1f2937">change_no</text>
+<text x="4524" y="461.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 4145 446.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="483.0" font-size="11.5" fill="#1f2937">risk_level</text>
+<text x="4524" y="483.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(16)</text>
+<path d="M 4145 468.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="505.0" font-size="11.5" fill="#1f2937">change_target</text>
+<text x="4524" y="505.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(256)</text>
+<path d="M 4145 490.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="527.0" font-size="11.5" fill="#1f2937">summary</text>
+<text x="4524" y="527.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 4145 512.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="549.0" font-size="11.5" fill="#1f2937">content</text>
+<text x="4524" y="549.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 4145 534.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="571.0" font-size="11.5" fill="#1f2937">rationale</text>
+<text x="4524" y="571.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 4145 556.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="593.0" font-size="11.5" fill="#1f2937">expected_benefit</text>
+<text x="4524" y="593.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 4145 578.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="615.0" font-size="11.5" fill="#1f2937">rollback_plan</text>
+<text x="4524" y="615.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 4145 600.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="637.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="4524" y="637.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(24)</text>
+<path d="M 4145 622.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4156" y="659.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="4196" y="659.0" font-size="11.5" fill="#1f2937">approver_id</text>
+<text x="4524" y="659.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 4145 644.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="681.0" font-size="11.5" fill="#1f2937">approved_at</text>
+<text x="4524" y="681.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 4145 666.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="703.0" font-size="11.5" fill="#1f2937">evidence_refs</text>
+<text x="4524" y="703.0" font-size="10" fill="#9ca3af" text-anchor="end">JSONB</text>
+<path d="M 4145 688.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="725.0" font-size="11.5" fill="#1f2937">created_at</text>
+<text x="4524" y="725.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 4145 710.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="4144" y="768.0" width="392" height="178" rx="7" fill="#ffffff" stroke="#475569" stroke-width="1.6"/>
+<path d="M 4144 775.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#475569" opacity="0.10"/>
+<text x="4156" y="787.0" font-size="13.5" font-weight="700" fill="#475569">evalagent_activity</text>
+<text x="4156" y="801.0" font-size="10.5" fill="#6b7280">活动记录</text>
+<text x="4156" y="823.0" font-size="8.5" font-weight="700" fill="#475569">PK</text>
+<text x="4196" y="823.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="4524" y="823.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="4156" y="845.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="4196" y="845.0" font-size="11.5" fill="#1f2937">loop_id</text>
+<text x="4524" y="845.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 4145 830.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="867.0" font-size="11.5" fill="#1f2937">ts</text>
+<text x="4524" y="867.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 4145 852.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="889.0" font-size="11.5" fill="#1f2937">stage</text>
+<text x="4524" y="889.0" font-size="10" fill="#9ca3af" text-anchor="end">SMALLINT</text>
+<path d="M 4145 874.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="911.0" font-size="11.5" fill="#1f2937">task_type</text>
+<text x="4524" y="911.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 4145 896.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="933.0" font-size="11.5" fill="#1f2937">description</text>
+<text x="4524" y="933.0" font-size="10" fill="#9ca3af" text-anchor="end">TEXT</text>
+<path d="M 4145 918.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<g><rect x="4144" y="976.0" width="392" height="178" rx="7" fill="#ffffff" stroke="#475569" stroke-width="1.6"/>
+<path d="M 4144 983.0 a 7 7 0 0 1 7 -7 h 378 a 7 7 0 0 1 7 7 v 33 h -392 z" fill="#475569" opacity="0.10"/>
+<text x="4156" y="995.0" font-size="13.5" font-weight="700" fill="#475569">evalagent_archive</text>
+<text x="4156" y="1009.0" font-size="10.5" fill="#6b7280">进化档案</text>
+<text x="4156" y="1031.0" font-size="8.5" font-weight="700" fill="#475569">PK</text>
+<text x="4196" y="1031.0" font-size="11.5" fill="#1f2937" font-weight="600">id</text>
+<text x="4524" y="1031.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGSERIAL</text>
+<text x="4156" y="1053.0" font-size="8.5" font-weight="700" fill="#b45309">FK</text>
+<text x="4196" y="1053.0" font-size="11.5" fill="#1f2937">loop_id</text>
+<text x="4524" y="1053.0" font-size="10" fill="#9ca3af" text-anchor="end">BIGINT</text>
+<path d="M 4145 1038.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="1075.0" font-size="11.5" fill="#1f2937">archived_at</text>
+<text x="4524" y="1075.0" font-size="10" fill="#9ca3af" text-anchor="end">TIMESTAMPTZ</text>
+<path d="M 4145 1060.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="1097.0" font-size="11.5" fill="#1f2937">benefit_pp</text>
+<text x="4524" y="1097.0" font-size="10" fill="#9ca3af" text-anchor="end">NUMERIC(6,2)</text>
+<path d="M 4145 1082.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="1119.0" font-size="11.5" fill="#1f2937">conclusion</text>
+<text x="4524" y="1119.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(64)</text>
+<path d="M 4145 1104.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+<text x="4196" y="1141.0" font-size="11.5" fill="#1f2937">status</text>
+<text x="4524" y="1141.0" font-size="10" fill="#9ca3af" text-anchor="end">VARCHAR(32)</text>
+<path d="M 4145 1126.0 H 4535" stroke="#eef0f3" stroke-width="1"/>
+</g>
+<text x="48" y="1428" font-size="12" font-weight="700" fill="#374151">说明</text>
+<text x="48" y="1448" font-size="11.5" fill="#6b7280">· 读法：源端竖线＝一，目标端鸦爪＝多；连线多数从「一」方主键行连到「多」方外键行（自关联从外键行绕回主键行）。</text>
+<text x="48" y="1468" font-size="11.5" fill="#6b7280">· 状态语义红线：探针「不支持」≠ 探针「探测失败」；run_metric 的 unsupported 与 failed 也必须分开记。</text>
+<text x="48" y="1488" font-size="11.5" fill="#6b7280">· 文档标注的四处待补：运行快照（适配器配置/能力声明/系统版本）、指标公式版本、探针调用明细、数据集冻结与内容哈希。</text>
+<text x="48" y="1508" font-size="11.5" fill="#6b7280">· EvalAgent 尚未关联 eval_run（图中虚线），诊断依据哪次测评运行无法回溯——这是当前表结构最明显的缺口。</text>
+</svg>

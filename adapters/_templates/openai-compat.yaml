@@ -1,0 +1,52 @@
+# 通用 OpenAI 兼容适配器
+#
+# 用法：
+#   mkdir adapters/my-openai-compat
+#   cp adapters/_templates/openai-compat.yaml adapters/my-openai-compat/adapter.yaml
+#   把下面 2~3 个 REPLACE_ 项改成真实值，然后：
+#   python -m openkb_eval capability --adapter httpjson --config adapters/my-openai-compat/adapter.yaml
+#   python -m openkb_eval retrieve   --adapter httpjson --config adapters/my-openai-compat/adapter.yaml \
+#       --query "你的问题" --k 5
+#
+# 需要准备：一个 OpenAI 兼容的 /v1/chat/completions 端点（vLLM、Ollama、网关、各类 SaaS 都算）。
+
+# 适用面最广的模板：只要对方能说 OpenAI 协议，就能接。
+# 注意：/chat/completions 只给答案，不给检索结果，
+# 所以召回类指标会全部 N/A，只能算端到端质量与拒答。
+name: openai_compat
+version: 1.0.0
+probe_version: 1.0.0
+modes: [blackbox]
+probes: [query]
+base_url: "REPLACE_BASE_URL"          # 例如 http://your-host:8090
+
+auth:
+  type: bearer
+  token_env: OPENAI_API_KEY
+
+endpoints:
+  query:
+    method: POST
+    path: /v1/chat/completions
+    body:
+      model: "REPLACE_MODEL_NAME"
+      messages:
+        - role: user
+          content: "{question}"
+      temperature: 0.2
+      max_tokens: 800
+
+response:
+  answer_paths: ["choices[0].message.content"]
+  # 没有引用与检索块时留空，对应指标会被标 N/A 而不是算成 0
+  citation_paths: []
+  chunk_paths: []
+  refusal_paths: ["choices[0].message.refusal"]
+  tokens_in_paths: [usage.prompt_tokens]
+  tokens_out_paths: [usage.completion_tokens]
+
+fields:
+  citations: false
+  acl_label: false
+  refusal: "native"
+  tokens: "reported"

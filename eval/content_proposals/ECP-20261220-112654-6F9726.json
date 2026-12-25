@@ -1,0 +1,76 @@
+{
+  "schema_version": 1,
+  "proposal_id": "ECP-20261220-112654-6F9726",
+  "status": "PENDING",
+  "created_at": "2026-12-20T11:26:54.532615+00:00",
+  "kind": "EVAL_CONTENT_ADD_CASES",
+  "title": "评测内容自进化：新增同域事实检索题",
+  "kb": {
+    "name": "fastgpt",
+    "source_name": "fastgpt",
+    "version": "ec7d57363c7795cb",
+    "n_docs": 1618,
+    "n_chunks": 7203,
+    "fingerprint": {
+      "corpus": "ec7d57363c7795cb"
+    },
+    "read_only_http": true
+  },
+  "target": {
+    "dataset_id": "QA-D1",
+    "volume": "QA-D1-EVOL",
+    "cases_file": "cases.jsonl",
+    "manifest_file": "manifest.json"
+  },
+  "base": {
+    "exists": false,
+    "n_cases": 0,
+    "sha256": null
+  },
+  "candidates": [
+    {
+      "case": {
+        "case_id": "ev-qa-d1-0001",
+        "dataset_id": "QA-D1",
+        "question": "国家留学基金委第八届国际研究生奖学金信息说明会将于10月分别在四所高校举办，请列出这四所高校及各自对应的举办城市和日期。",
+        "gold_doc_ids": [
+          "0026103106285f04"
+        ],
+        "relevance_grades": {
+          "0026103106285f04": 2
+        },
+        "evaluation_k": 5
+      },
+      "evidence": {
+        "doc_id": "0026103106285f04",
+        "chunk_id": "262a1a9414a3150c",
+        "title": "第十二届中国研究生电子设计竞赛华中赛区比赛结果公示",
+        "reference_answer": "清华大学（北京，15日）、郑州大学（郑州，17日）、电子科技大学（成都，19日）和中国科学技术大学（合肥，22日）",
+        "evidence_quote": "国家留学基金委第八届国际研究生奖学金信息说明会将于10月分别在清华大学（北京，15日）、郑州大学（郑州，17日）、电子科技大学（成都，19日）和中国科学技术大学（合肥，22日）四校举办。",
+        "source": "fastgpt"
+      }
+    }
+  ],
+  "validation": {
+    "passed": 1,
+    "rejected": [],
+    "checks": [
+      "question 非空且与现有题卷不重复",
+      "gold_doc_ids 来自最新知识库未覆盖文档",
+      "reference_answer 为片段原文",
+      "evidence_quote 为片段原文且包含 reference_answer"
+    ]
+  },
+  "generator": {
+    "task": "evolve_eval_content_case",
+    "schema_name": "EvalContentCandidate",
+    "model": "deepseek-v4.1-flash",
+    "llm_calls": 1
+  },
+  "guardrails": {
+    "human_approval_required": true,
+    "kb_read_only": true,
+    "public_benchmark_untouched": true,
+    "source": "latest fastgpt read-only HTTP API, not SUT probes"
+  }
+}

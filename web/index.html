@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenKB 评测控制台</title>
+<link rel="stylesheet" href="/ui/assets/app.css?v=0.3.0">
+</head>
+<body>
+<div class="app">
+  <aside class="rail">
+    <div class="brand">
+      <span class="brand-mark"></span>
+      <div class="brand-text">
+        <b>OpenKB</b>
+        <span>评测控制台</span>
+      </div>
+    </div>
+
+    <nav class="nav" id="nav">
+      <div class="nav-group">概览</div>
+      <a href="#overview" data-view="overview">总览</a>
+      <a href="#adapters" data-view="adapters">适配器</a>
+
+      <div class="nav-group">评测</div>
+      <a href="#metrics" data-view="metrics">指标矩阵</a>
+      <a href="#runs" data-view="runs">评测记录</a>
+      <a href="#datasets" data-view="datasets">题库</a>
+
+      <div class="nav-group">协议</div>
+      <a href="#conformance" data-view="conformance">一致性</a>
+    </nav>
+
+    <div class="rail-foot">
+      <div id="railFoot" class="rail-line">连接中…</div>
+      <a class="rail-link" href="/probe/v1/capability" target="_blank" rel="noreferrer">原始 capability ↗</a>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title">
+        <h1 id="title">总览</h1>
+        <p id="subtitle">被测系统、题库与最近一次评测的合集</p>
+      </div>
+      <div class="topbar-right" id="topbarRight"></div>
+    </header>
+    <section class="view" id="view"></section>
+  </main>
+</div>
+
+<div class="mask" id="mask" hidden></div>
+<aside class="drawer" id="drawer" hidden aria-hidden="true"></aside>
+
+<script src="/ui/assets/app.js?v=0.3.0"></script>
+</body>
+</html>

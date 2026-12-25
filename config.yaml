@@ -1,0 +1,60 @@
+server:
+  host: 127.0.0.1
+  port: 8100
+
+embedding:
+  # auto = 有 CUDA 用 GPU，否则 CPU；也可以写 cpu / cuda
+  device: auto
+  batch_size: 32
+
+retrieval:
+  # dense = 预计算向量余弦检索；bm25 = 纯词法检索（同一批块，无嵌入依赖）
+  retriever: bm25
+  top_k: 4
+
+answer:
+  # extract = 抽取式基线（不调 LLM，开箱可用）；llm = 走 OpenAI 兼容端点
+  mode: extract
+  max_sentences: 3
+  # 抽取式模式下的拒答阈值：最佳命中句与问题的词面重合度低于该值就返回拒答标记
+  abstain_threshold: 0.0
+  # 问题二元组在命中块里的覆盖率下限：低于它同样拒答。
+  # 单靠 abstain_threshold 分不开"可答"与"不可答"——抽取式句相似度普遍在
+  # 0.2–0.4，阈值一过 0.3 就变成全拒。覆盖率反映"问题的话在资料里出现过没"，
+  # 实测 0.40 处拒答率 65%、误拒率 12%（0.30 时是 27%/4%，0.45 时 85%/35%）。
+  min_query_coverage: 0.40
+  # dense 模式下改用 top-1 余弦做拒答判据：语义召回按字面算覆盖率会天然偏低，
+  # 同一套 0.40 阈值会把可答题也拒掉一半。实测两类余弦完全可分
+  # （不可答 0.42–0.59 / 可答 0.51–0.77），0.50 处误拒接近 0。
+  min_top_score: 0.50
+
+llm:
+  # 留空则不启用。填 OpenAI 兼容端点，例如：
+  #   llama.cpp:  http://127.0.0.1:8080/v1
+  #   DeepSeek:   https://api.deepseek.com/v1
+  #   Ollama:     http://127.0.0.1:11434/v1
+  base_url: ""
+  model: ""
+  api_key: ""
+  temperature: 0.0
+  max_tokens: 300
+  seed: 42
+  timeout_s: 120
+
+probe:
+  # /probe/v1 契约（OpenKB-Eval 探针协议 v1.0.0）
+  enabled: true
+  kb: wiki_zh      # 默认被测知识库（大库：中文维基 100020 块），可用 X-OpenKB-KB 头临时切换
+  token: "openkb-test-token"   # Bearer 令牌；置空 = 关闭鉴权（L1-08 会测不到）
+  version: "1.0.0"          # X-Probe-Version 必须等于它，否则 1003
+  top_k: 4                  # query 探针的检索深度
+  retriever: bm25          # query 探针默认检索器；retrieve 请求可用 retriever 字段覆盖
+  # 未列出的 scope 在 audit 里返回 null，不整体失败（L1-11 口径）。
+  # acl_model 故意不授权：摘要指纹的价值依赖真实 ACL，这些库没有就显式 N/A；
+  # 权限模型明细走 acl_detail（type=none 的等价模型），正文走 documents（需 include_text）。
+  audit_scopes: [corpus_stats, embedding_version, changelog, capability, acl_detail, documents, digests, extraction]
+  # 写操作（inject/rollback）默认关闭（代码默认 false）。本仓是隔离的本地测试库，
+  # 因此显式打开；令牌与普通探针令牌分离（§5.4.6）。
+  inject:
+    enabled: true
+    token: "openkb-inject-token"

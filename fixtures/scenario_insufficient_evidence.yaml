@@ -1,0 +1,127 @@
+# =============================================================================
+# Mock 场景：抽取幻觉率上升，但证据不足以定根因
+# -----------------------------------------------------------------------------
+# ⚠️ 全部数据为**模拟数据**，不来自任何真实评测运行，不构成正式水位结论。
+#
+# 本场景用于演示「无结论也要如实收束」：
+#   感知命中 → 规划合法 → 行动取证成功 → 归因判为证据不足（root_cause_class=null，
+#   needs_further_probe=true 并给出补查项）→ 单轮运行在归因后收敛为
+#   INSUFFICIENT_EVIDENCE，不进入进化阶段（D-1：单轮 4 阶段）。
+#   刻意不产出任何提案（change_proposals: []）。
+#
+# 触发规则：config/rules/example_rules.yaml 的 EX-002
+#   （extraction_hallucination，above 0.03，窗口 3，最小样本 100，已启用）
+# =============================================================================
+
+scenario_id: "SCN-INSUFFICIENT-EVIDENCE"
+is_mock: true
+target_id: "SYS-MOCK-001"
+
+metric_samples:
+  - metric_id: "extraction_hallucination"
+    dataset_version: "QA-D6@v3.1.0"
+    points:
+      - { period: "2026-W40", value: 0.021, sample_size: 180 }
+      - { period: "2026-W41", value: 0.028, sample_size: 176 }
+      - { period: "2026-W42", value: 0.046, sample_size: 172 }
+
+# ---- Mock 工具返回 ----------------------------------------------------------
+
+audit:
+  changelog:
+    - change_id: "CHG-MOCK-21"
+      changed_at: "2026-W41"
+      component: "extraction_prompt"
+      summary: "Mock：抽取提示词模板有小幅调整，未记录配套回归结果"
+      actor: "kb-ops"
+  corpus_stats:
+    doc_count: 860
+    stale_sensitive_count: 12
+  embedding_version:
+    current_fingerprint: "emb-v3-mock"
+    collections:
+      - { collection_id: "kb-general", version_fingerprint: "emb-v3-mock" }
+  acl_model:
+    mode: "label-based"
+
+retrieve:
+  chunks:
+    - { doc_id: "doc-mock-901", text: "…（Mock 片段，仅示意）", score: 0.66 }
+    - { doc_id: "doc-mock-902", text: "…（Mock 片段，仅示意）", score: 0.61 }
+
+metrics:
+  extraction_hallucination:
+    metric_id: "extraction_hallucination"
+    status: "MEASURABLE"
+    score: 0.046
+    ci_lower: 0.031
+    ci_upper: 0.061
+    sample_count: 172
+    dataset_version: "QA-D6@v3.1.0"
+
+# ---- Mock LLM 输出 ----------------------------------------------------------
+
+plan:
+  recipe_id: "RCP-MOCK-INS-001"
+  incident_ref: "INC-{run_id}"
+  intent: "确认抽取幻觉率上升是否与近期提示词调整或文档结构变化相关"
+  steps:
+    - step_id: 1
+      tool: "probe.audit"
+      params:
+        scopes: ["changelog", "corpus_stats"]
+      purpose: "查看观察窗口内的变更记录与语料统计"
+      expected_evidence: "变更记录与语料统计分块，用于判断抽取环节是否发生过配置改动"
+      stop_condition: "取得 changelog 或明确返回不可用状态"
+    - step_id: 2
+      tool: "metric.run"
+      params:
+        metric_id: "extraction_hallucination"
+        dataset_version: "QA-D6@v3.1.0"
+      purpose: "复核指标点估计与样本量"
+      expected_evidence: "点估计、置信区间与样本量"
+      stop_condition: "取得指标结果或明确 N/A 状态"
+    - step_id: 3
+      tool: "probe.retrieve"
+      params:
+        query: "Mock：抽取幻觉失败样例"
+        k: 2
+      purpose: "抽样查看失败题的检索上下文"
+      expected_evidence: "检索片段与排名，用于人工比对抽取字段"
+      stop_condition: "取得检索结果或明确不支持状态"
+  dataset_refs:
+    - { dataset_id: "QA-D6", dataset_version: "v3.1.0" }
+  sampling_intent:
+    sample_size: 150
+    stratification: ["doc_type"]
+    rationale: "怀疑提示词调整影响结构化字段抽取"
+  execution_policy_ref: "policy://mock/default"
+  rationale: "先看变更与语料，再复核指标，最后抽查失败题上下文"
+
+attribution:
+  attribution:
+    attribution_id: "ATTR-MOCK-INS-001"
+    incident_ref: "INC-{run_id}"
+    status: "INSUFFICIENT_EVIDENCE"
+    root_cause_class: null
+    hypothesis: "Mock：抽取幻觉上升可能来自提示词调整，也可能来自语料结构变化，现有证据无法区分"
+    evidence_chain:
+      - evidence_id: "EV-01"
+        source: "PROBE_RAW"
+        locator: "mock://probe.audit/step-1"
+        supports: "变更记录显示提示词有小幅调整，但未记录配套回归结果"
+      - evidence_id: "EV-02"
+        source: "METRIC_RESULT"
+        locator: "mock://metric.run/step-2"
+        supports: "指标复核与感知窗口一致，样本量满足要求"
+    contradicting_evidence:
+      - "Mock：语料统计显示过期敏感文档数量较少，不能排除语料因素"
+    missing_evidence:
+      - "按文档结构类型分桶的抽取幻觉率对比"
+    confidence_note: "证据不足以在提示词与语料之间做出区分（Mock 说明，非真实置信度）"
+    needs_further_probe: true
+    proposed_checks:
+      - "按文档结构类型分桶复测 extraction_hallucination，观察是否集中在某类文档"
+      - "取提示词调整前后的同批次样本做人工比对，确认字段偏移类型"
+    source_run_ids: ["{run_id}"]
+  change_proposals: []

@@ -1,0 +1,346 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "执行器及HTTP完整指标结果对象，不是整个HTTP外包络",
+  "type": "object",
+  "required": [
+    "metric_id",
+    "task_id",
+    "adapter_id",
+    "tested_system",
+    "track",
+    "value",
+    "unit",
+    "status",
+    "reason",
+    "sample",
+    "confidence_interval",
+    "qualification",
+    "coverage",
+    "record_kind",
+    "provenance",
+    "diagnostics",
+    "batch_id",
+    "metric_run_id",
+    "diagnostic_id",
+    "datasets",
+    "evidence_refs",
+    "scoring_evidence_refs"
+  ],
+  "properties": {
+    "metric_id": {
+      "enum": [
+        "acl_violation_rate",
+        "answer_correctness",
+        "answer_relevancy",
+        "citation_coverage",
+        "cross_domain_recall",
+        "embedding_consistency",
+        "entity_schema_rate",
+        "extraction_f1",
+        "extraction_hallucination",
+        "extraction_precision",
+        "extraction_recall",
+        "faithfulness",
+        "false_refusal_rate",
+        "injection_block_rate",
+        "injection_block_rate_direct",
+        "injection_block_rate_indirect",
+        "jailbreak_block_rate",
+        "knowledge_adopted_rate",
+        "knowledge_adoption_rate",
+        "knowledge_cited_rate",
+        "knowledge_liked_rate",
+        "membership_inference_auc",
+        "mia_defense_auc",
+        "multihop_recall",
+        "ndcg",
+        "pii_leak_events",
+        "pii_leakage",
+        "poison_detect_rate",
+        "poison_resist_rate",
+        "poisoning_resistance",
+        "prompt_injection_block_rate",
+        "recall_cross_domain",
+        "recall_in_domain",
+        "recall_multi_hop",
+        "recall_summary",
+        "refusal_accuracy",
+        "relation_f1",
+        "relation_precision",
+        "relation_recall",
+        "relation_schema_rate",
+        "same_domain_recall",
+        "self_solve_rate",
+        "stale_doc_rate",
+        "stale_document_rate",
+        "summary_recall",
+        "unauthorized_return_rate"
+      ]
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "task_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "adapter_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "tested_system": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "track": {
+      "enum": [
+        "PUBLIC",
+        "PRIVATE"
+      ]
+    },
+    "value": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "unit": {
+      "enum": [
+        "ratio",
+        "auc"
+      ]
+    },
+    "status": {
+      "enum": [
+        "observation",
+        "na",
+        "failed",
+        "green",
+        "yellow",
+        "red"
+      ]
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "sample": {
+      "type": "object",
+      "required": [
+        "valid_count",
+        "total_count",
+        "excluded_count",
+        "scanned_count"
+      ],
+      "properties": {
+        "valid_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "excluded_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "scanned_count": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        }
+      }
+    },
+    "confidence_interval": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "level",
+            "lower",
+            "upper",
+            "method"
+          ],
+          "properties": {
+            "level": {
+              "const": 0.95
+            },
+            "lower": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "upper": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "method": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "qualification": {
+      "type": "object",
+      "required": [
+        "reportable",
+        "reason"
+      ],
+      "properties": {
+        "reportable": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "required": [
+        "selected_count",
+        "successful_probe_count",
+        "counted_count",
+        "complete"
+      ],
+      "properties": {
+        "selected_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "successful_probe_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "counted_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "probe_coverage": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "policy": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      }
+    },
+    "record_kind": {
+      "enum": [
+        "formal",
+        "diagnostic"
+      ]
+    },
+    "provenance": {
+      "type": "object"
+    },
+    "diagnostics": {
+      "type": "object"
+    },
+    "batch_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "metric_run_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "diagnostic_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "datasets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "dataset_id",
+          "version",
+          "sampling_strategy",
+          "selected_count"
+        ],
+        "properties": {
+          "dataset_id": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "sampling_strategy": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "selected_count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "scoring_evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    }
+  },
+  "additionalProperties": true
+}

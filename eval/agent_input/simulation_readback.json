@@ -1,0 +1,171 @@
+{
+  "anchor_batch_id": "aa319cc17e4d473a8caf24d9777b98bf",
+  "readback": "openkb_eval.evolve.shared_input.load_shared_batch",
+  "ruleset": "config/rules/retrieval_weekly_review.yaml (preview=True)",
+  "target_id": "fastgpt",
+  "sample_count": 17,
+  "multi_period_sample_count": 5,
+  "multi_period_samples": [
+    {
+      "metric_id": "ndcg",
+      "periods": [
+        "2026-10-12",
+        "2026-10-19",
+        "2026-10-26"
+      ],
+      "values": [
+        0.41055967716792524,
+        0.33947719003053867,
+        0.3239255958373585
+      ],
+      "sample_sizes": [
+        220,
+        220,
+        220
+      ],
+      "dataset_version": "QA-D1@ed723a175597a21a",
+      "result_statuses": [
+        "UNCERTAIN",
+        "UNCERTAIN",
+        "UNCERTAIN"
+      ],
+      "point_comparison_issues": [
+        "批次启动时无生效目标线",
+        "批次启动时无生效目标线",
+        "批次启动时无生效目标线"
+      ],
+      "distinct_comparison_keys": 3,
+      "perception_comparability_issue": "批次启动时无生效目标线"
+    },
+    {
+      "metric_id": "recall_cross_domain",
+      "periods": [
+        "2026-10-05",
+        "2026-10-12",
+        "2026-10-19",
+        "2026-10-26"
+      ],
+      "values": [
+        0.7818181818181819,
+        0.6227272727272727,
+        0.5909090909090909,
+        0.5863636363636363
+      ],
+      "sample_sizes": [
+        220,
+        220,
+        220,
+        220
+      ],
+      "dataset_version": "QA-D2@ed723a175597a21a",
+      "result_statuses": [
+        "MEASURABLE",
+        "MEASURABLE",
+        "MEASURABLE",
+        "MEASURABLE"
+      ],
+      "point_comparison_issues": [
+        null,
+        null,
+        null,
+        null
+      ],
+      "distinct_comparison_keys": 4,
+      "perception_comparability_issue": "指标 recall_cross_domain 的窗口内双指纹、范围、指标口径或生效目标线变化"
+    },
+    {
+      "metric_id": "recall_in_domain",
+      "periods": [
+        "2026-10-12",
+        "2026-10-19",
+        "2026-10-26"
+      ],
+      "values": [
+        0.6363636363636364,
+        0.45454545454545453,
+        0.3090909090909091
+      ],
+      "sample_sizes": [
+        220,
+        220,
+        220
+      ],
+      "dataset_version": "QA-D1@ed723a175597a21a",
+      "result_statuses": [
+        "MEASURABLE",
+        "MEASURABLE",
+        "MEASURABLE"
+      ],
+      "point_comparison_issues": [
+        null,
+        null,
+        null
+      ],
+      "distinct_comparison_keys": 3,
+      "perception_comparability_issue": "指标 recall_in_domain 的窗口内双指纹、范围、指标口径或生效目标线变化"
+    },
+    {
+      "metric_id": "recall_multi_hop",
+      "periods": [
+        "2026-10-12",
+        "2026-10-19",
+        "2026-10-26"
+      ],
+      "values": [
+        0.95,
+        0.8954545454545455,
+        0.8545454545454545
+      ],
+      "sample_sizes": [
+        220,
+        220,
+        220
+      ],
+      "dataset_version": "QA-D3@ed723a175597a21a",
+      "result_statuses": [
+        "MEASURABLE",
+        "MEASURABLE",
+        "MEASURABLE"
+      ],
+      "point_comparison_issues": [
+        null,
+        null,
+        null
+      ],
+      "distinct_comparison_keys": 3,
+      "perception_comparability_issue": "指标 recall_multi_hop 的窗口内双指纹、范围、指标口径或生效目标线变化"
+    },
+    {
+      "metric_id": "recall_summary",
+      "periods": [
+        "2026-10-12",
+        "2026-10-19",
+        "2026-10-26"
+      ],
+      "values": [
+        0.625,
+        0.5,
+        0.5
+      ],
+      "sample_sizes": [
+        8,
+        8,
+        8
+      ],
+      "dataset_version": "QA-D7@ed723a175597a21a",
+      "result_statuses": [
+        "UNCERTAIN",
+        "UNCERTAIN",
+        "UNCERTAIN"
+      ],
+      "point_comparison_issues": [
+        "批次启动时无生效目标线",
+        "批次启动时无生效目标线",
+        "批次启动时无生效目标线"
+      ],
+      "distinct_comparison_keys": 3,
+      "perception_comparability_issue": "批次启动时无生效目标线"
+    }
+  ],
+  "blocking": "result_statuses are MEASURABLE for three recall metrics; corpus fingerprints differ across stages so point_comparison_keys differ and PerceptionStage comparability check rejects the trend window"
+}

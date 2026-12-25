@@ -1,0 +1,5 @@
+# A 统一布局兼容入口：release/ 不是独立发布包。
+# 完整依赖由 A 根 pyproject.toml 声明（推荐：install.ps1 → pip install -e <A 根>）；
+# 部署最小运行依赖见 A 根 requirements.txt。此处仅转发，避免维护第二份旧锁定清单。
+# 真实探针链路可选依赖（pyproject 的 [llama,sut]）按需通过 install.ps1 -WithServices 安装。
+-r ../requirements.txt

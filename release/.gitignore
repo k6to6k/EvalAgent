@@ -1,0 +1,5 @@
+# release runtime holds generated credentials and mutable state: never commit.
+runtime/
+__pycache__/
+*.pyc
+*.pyo

@@ -1,0 +1,26 @@
+{"case_id": "ar-0001", "dataset_id": "QA-D4C", "question": "蒋彦士曾就读的金陵大学是哪所学院的前身？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3123340"], "relevance_grades": {"wiki_3123340": 2}}
+{"case_id": "ar-0002", "dataset_id": "QA-D4C", "question": "南京地铁5号线列车造型与哪条线路列车相似？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_2928792"], "relevance_grades": {"wiki_2928792": 2}}
+{"case_id": "ar-0003", "dataset_id": "QA-D4C", "question": "伊尔斯·科赫被指控谋杀哪种犯人并剥下人皮做纪念品？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3186139"], "relevance_grades": {"wiki_3186139": 2}}
+{"case_id": "ar-0004", "dataset_id": "QA-D4C", "question": "危全讽被哪支军队击败并失去领地？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3365770"], "relevance_grades": {"wiki_3365770": 2}}
+{"case_id": "ar-0005", "dataset_id": "QA-D4C", "question": "1984年春晚张明敏凭哪首歌曲一炮走红？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_2861662"], "relevance_grades": {"wiki_2861662": 2}}
+{"case_id": "ar-0006", "dataset_id": "QA-D4C", "question": "贝西科维奇覆盖定理中直线间夹角下限与交点间球面距离下限是什么关系？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3089895"], "relevance_grades": {"wiki_3089895": 2}}
+{"case_id": "ar-0007", "dataset_id": "QA-D4C", "question": "丹尼·格林与杰拉德·格林是什么亲属关系？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3356713"], "relevance_grades": {"wiki_3356713": 2}}
+{"case_id": "ar-0008", "dataset_id": "QA-D4C", "question": "为什么转炉炼钢重新成为当代炼钢的主流？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3538311"], "relevance_grades": {"wiki_3538311": 2}}
+{"case_id": "ar-0009", "dataset_id": "QA-D4C", "question": "《二十四诗品》认为每种风格用什么形式加以说明？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3184444"], "relevance_grades": {"wiki_3184444": 2}}
+{"case_id": "ar-0010", "dataset_id": "QA-D4C", "question": "自1989年以来出产的57架图-204中，哪架是唯一涉及人员死伤的班机？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3246169"], "relevance_grades": {"wiki_3246169": 2}}
+{"case_id": "ar-0011", "dataset_id": "QA-D4C", "question": "2015年亚洲杯外围赛需要决定出多少支球队出席决赛周？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3069621"], "relevance_grades": {"wiki_3069621": 2}}
+{"case_id": "ar-0012", "dataset_id": "QA-D4C", "question": "敦诚的儿子敦慧担任什么职务？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3323856"], "relevance_grades": {"wiki_3323856": 2}}
+{"case_id": "ar-0013", "dataset_id": "QA-D4C", "question": "TRAXX F140 MS机车的额定功率是多少千瓦？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3127106"], "relevance_grades": {"wiki_3127106": 2}}
+{"case_id": "ar-0014", "dataset_id": "QA-D4C", "question": "曹维恭成为首位来自中国大陆的什么机构雇员？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3477726"], "relevance_grades": {"wiki_3477726": 2}}
+{"case_id": "ar-0015", "dataset_id": "QA-D4C", "question": "奥吉尔2010赛季在雪铁龙青年队的新队友是谁？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3251877"], "relevance_grades": {"wiki_3251877": 2}}
+{"case_id": "ar-0016", "dataset_id": "QA-D4C", "question": "德国铁路订购的200台机车中至2010年已有多少台交付使用？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3127106"], "relevance_grades": {"wiki_3127106": 2}}
+{"case_id": "ar-0017", "dataset_id": "QA-D4C", "question": "丹尼·格林靠什么成为马刺不可或缺的夺冠拼图？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3356713"], "relevance_grades": {"wiki_3356713": 2}}
+{"case_id": "ar-0018", "dataset_id": "QA-D4C", "question": "阿努纳奇与苏美尔被称为伊吉吉的天神是什么关系？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3066897"], "relevance_grades": {"wiki_3066897": 2}}
+{"case_id": "ar-0019", "dataset_id": "QA-D4C", "question": "2020年勒蓬泰市镇人口数量是多少？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3018448"], "relevance_grades": {"wiki_3018448": 2}}
+{"case_id": "ar-0020", "dataset_id": "QA-D4C", "question": "苗族人在十成节前多少天开始酿酒？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_2859158"], "relevance_grades": {"wiki_2859158": 2}}
+{"case_id": "ar-0021", "dataset_id": "QA-D4C", "question": "《Rage on》首周销量约为多少万张？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3562051"], "relevance_grades": {"wiki_3562051": 2}}
+{"case_id": "ar-0022", "dataset_id": "QA-D4C", "question": "濑奈纯出生于日本哪里？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3200342"], "relevance_grades": {"wiki_3200342": 2}}
+{"case_id": "ar-0023", "dataset_id": "QA-D4C", "question": "《灰色的果实》中「果实」的象征物是什么？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3120339"], "relevance_grades": {"wiki_3120339": 2}}
+{"case_id": "ar-0024", "dataset_id": "QA-D4C", "question": "阿逊平克溪战役中莫里斯为大陆军做了什么？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3559912"], "relevance_grades": {"wiki_3559912": 2}}
+{"case_id": "ar-0025", "dataset_id": "QA-D4C", "question": "吉莉安在2014年3月23日被澳洲升格为什么级别？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3449300"], "relevance_grades": {"wiki_3449300": 2}}
+{"case_id": "ar-0026", "dataset_id": "QA-D4C", "question": "沃尔维克所在公交系统截至2021年5月共有几条线路？", "answerable": true, "expect_refusal": false, "gold_doc_ids": ["wiki_3116859"], "relevance_grades": {"wiki_3116859": 2}}

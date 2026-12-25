@@ -1,0 +1,52 @@
+# FastGPT 原生 API 适配器
+#
+# 用法：
+#   mkdir adapters/my-fastgpt
+#   cp adapters/_templates/fastgpt.yaml adapters/my-fastgpt/adapter.yaml
+#   把下面 2~3 个 REPLACE_ 项改成真实值，然后：
+#   python -m openkb_eval capability --adapter httpjson --config adapters/my-fastgpt/adapter.yaml
+#   python -m openkb_eval retrieve   --adapter httpjson --config adapters/my-fastgpt/adapter.yaml \
+#       --query "你的问题" --k 5
+#
+# 需要准备：① API Key（账号 → API 密钥，带知识库权限）；② datasetId。
+
+# 说明：这是走 FastGPT **官方 OpenAPI** 的版本。
+# 如果碰巧能直连它的 pg/mongo，用 adapters/fg-whitebox 那种直读版更准（字段更全）。
+name: fastgpt
+version: 1.0.0
+probe_version: 1.0.0
+modes: [blackbox]
+probes: [retrieve]
+base_url: "REPLACE_BASE_URL"          # 通常 http://your-host:3000
+
+auth:
+  type: bearer
+  token_env: FASTGPT_API_KEY
+
+endpoints:
+  retrieve:
+    method: POST
+    path: /api/core/dataset/search
+    body:
+      scope:
+        datasetIds:
+          - "REPLACE_DATASET_ID"
+      query:
+        text: "{query}"
+      limit: "{k}"
+
+response:
+  chunk_paths: [data.list, list]
+  id_keys: [collectionId, datasetId]
+  chunk_id_keys: [id, _id]
+  # chunk 模式下正文在 q；QA 模式 q=问题、a=答案
+  text_keys: [q, text, a]
+  score_keys: [score]
+  title_keys: [collectionName, name]
+  total_paths: [data.total, total]
+
+fields:
+  citations: false
+  acl_label: false
+  refusal: "absent"
+  tokens: "absent"

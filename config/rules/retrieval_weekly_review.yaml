@@ -1,0 +1,28 @@
+# 联调候选，未经评审不自动加载。普通 load_ruleset 调用会拒绝此文件。
+# 检索指标的可报告下限是 100 题。本候选用它作为每期建单下限，须经评审。
+# 指标组另设 200 题出灯下限。此处不给不足 200 题的数据出灯。
+# 均按北京时间周一切周，窗口包含下降开始前的一个基线点。这里不产生红黄绿灯。
+rules_version: "retrieval-weekly-20261214-review"
+review_pending: true
+is_example: false
+rules:
+  - rule_id: R5-RETRIEVAL
+    rule_version: "1-review"
+    source: "知识库自我测评体系设计方案 §2.6.1 R5，连续两周下降"
+    applies_to:
+      metric_ids: [recall_in_domain, recall_multi_hop, recall_summary, ndcg]
+    window: {periods: 3}
+    threshold: {type: weekly_down_by_pp, value: 0}
+    preconditions: {min_sample_size: 100, same_dataset_version: true}
+    action: create_incident
+    enabled: true
+  - rule_id: R5-CROSS
+    rule_version: "1-review"
+    source: "知识库自我测评体系设计方案 §5.6.3，跨域召回连续三周下降且累计至少 10pp"
+    applies_to:
+      metric_ids: [recall_cross_domain]
+    window: {periods: 4}
+    threshold: {type: weekly_down_by_pp, value: 10}
+    preconditions: {min_sample_size: 100, same_dataset_version: true}
+    action: create_incident
+    enabled: true

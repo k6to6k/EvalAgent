@@ -1,0 +1,110 @@
+# =============================================================================
+# Mock 场景：事件已触发，但计划使用了未注册工具 → PLAN_FAILED
+# -----------------------------------------------------------------------------
+# ⚠️ 全部数据为**模拟数据**，不来自任何真实评测运行，不构成正式水位结论。
+#
+# 本场景用于演示「计划不合格就不执行」：
+#   感知命中（EX-001 跨域召回下滑）→ 规划阶段因步骤引用未注册工具
+#   ``probe.teleport`` 被判非法，修正重试后仍不通过 → PLAN_FAILED。
+#   运行在规划阶段收敛，只有 PERCEIVING + PLANNING 两个阶段记录，
+#   行动 / 归因 / 进化均未执行，也不产生任何证据与提案。
+#
+# 触发规则：config/rules/example_rules.yaml 的 EX-001
+#   （recall_cross_domain，down_by_pp 5，窗口 3，最小样本 200，已启用）
+# =============================================================================
+
+scenario_id: "SCN-PLAN-FAILED"
+is_mock: true
+target_id: "SYS-MOCK-001"
+
+metric_samples:
+  - metric_id: "recall_cross_domain"
+    dataset_version: "QA-D2@v2.4.0"
+    points:
+      - { period: "2026-W40", value: 0.874, sample_size: 246 }
+      - { period: "2026-W41", value: 0.842, sample_size: 244 }
+      - { period: "2026-W42", value: 0.771, sample_size: 241 }
+
+# ---- Mock 工具返回 ----------------------------------------------------------
+# 计划在执行前即被拒绝，下列返回不会被真正消费；保留结构是为了场景文件自洽。
+
+audit:
+  changelog:
+    - change_id: "CHG-MOCK-31"
+      changed_at: "2026-W41"
+      component: "index_build"
+      summary: "Mock：索引重建任务在夜间批次部分失败"
+      actor: "platform-team"
+  corpus_stats:
+    doc_count: 1240
+    stale_sensitive_count: 88
+  embedding_version:
+    current_fingerprint: "emb-v3-mock"
+    collections:
+      - { collection_id: "kb-general", version_fingerprint: "emb-v3-mock" }
+
+retrieve:
+  chunks:
+    - { doc_id: "doc-mock-401", text: "…（Mock 片段，仅示意）", score: 0.69 }
+
+metrics:
+  recall_cross_domain:
+    metric_id: "recall_cross_domain"
+    status: "MEASURABLE"
+    score: 0.771
+    ci_lower: 0.733
+    ci_upper: 0.809
+    sample_count: 241
+    dataset_version: "QA-D2@v2.4.0"
+
+# ---- Mock LLM 输出 ----------------------------------------------------------
+
+plan:
+  recipe_id: "RCP-MOCK-PF-001"
+  incident_ref: "INC-{run_id}"
+  intent: "确认跨域召回下降是否与索引重建失败相关"
+  steps:
+    # 第 1 步刻意使用**未注册工具**：PlanValidator 会同时登记 error 与 correction，
+    # 修正重试的 Mock 输出相同，最终以 PLAN_FAILED 收敛。
+    - step_id: 1
+      tool: "probe.teleport"
+      params:
+        scopes: ["changelog"]
+      purpose: "Mock：尝试用一个不存在的工具直接跳到结论"
+      expected_evidence: "Mock：期望直接拿到索引重建的结论"
+      stop_condition: "取得结论或明确不可用"
+    - step_id: 2
+      tool: "metric.run"
+      params:
+        metric_id: "recall_cross_domain"
+        dataset_version: "QA-D2@v2.4.0"
+      purpose: "复核指标点估计"
+      expected_evidence: "点估计、置信区间与样本量"
+      stop_condition: "取得指标结果或明确 N/A 状态"
+  dataset_refs:
+    - { dataset_id: "QA-D2", dataset_version: "v2.4.0" }
+  sampling_intent:
+    sample_size: 200
+    stratification: ["collection"]
+    rationale: "怀疑索引重建失败导致部分集合召回下降"
+  execution_policy_ref: "policy://mock/default"
+  rationale: "Mock：先取变更记录，再复核指标"
+
+attribution:
+  # 本场景不会执行到归因阶段；保留结构仅为让场景文件可被统一加载。
+  attribution:
+    attribution_id: "ATTR-MOCK-PF-001"
+    incident_ref: "INC-{run_id}"
+    status: "UNRESOLVED"
+    root_cause_class: null
+    hypothesis: "Mock：计划未执行，无法形成归因"
+    evidence_chain: []
+    contradicting_evidence: []
+    missing_evidence:
+      - "计划未通过校验，未取得任何证据"
+    confidence_note: "未知"
+    needs_further_probe: true
+    proposed_checks:
+      - "修正计划中的非法工具后重新运行"
+    source_run_ids: ["{run_id}"]
+  change_proposals: []

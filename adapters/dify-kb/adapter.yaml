@@ -1,0 +1,46 @@
+name: dify
+version: 1.0.0
+probe_version: 1.0.0
+modes:
+- blackbox
+probes:
+- retrieve
+base_url: http://127.0.0.1:8088/v1
+auth:
+  type: bearer
+  token_env: DIFY_KB_API_KEY
+endpoints:
+  retrieve:
+    method: POST
+    path: /datasets/2f7062d8-b6c9-4990-b05b-cc4ad6263c76/retrieve
+    body:
+      query: '{query}'
+      retrieval_model:
+        search_method: semantic_search
+        reranking_enable: false
+        top_k: '{k}'
+        score_threshold_enabled: false
+response:
+  chunk_paths:
+  - records
+  id_keys:
+  - segment.document_id
+  - document_id
+  chunk_id_keys:
+  - segment.id
+  - id
+  text_keys:
+  - segment.content
+  - content
+  score_keys:
+  - score
+  title_keys:
+  - segment.document.name
+  - document.name
+  total_paths:
+  - total
+fields:
+  citations: true
+  acl_label: false
+  refusal: absent
+  tokens: absent

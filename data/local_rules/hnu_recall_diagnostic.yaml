@@ -1,0 +1,23 @@
+# 本地专项诊断：仅由 --rules 显式选用，不替代正式评测规则或页面出灯标准。
+# 适用输入：hnu_grad / HNU-GRAD-mini 原始 qa.jsonl，M1-01，同域可答单跳 18 题。
+# 仅判定单批点估计是否低于该批存档目标，不推断趋势、显著性或既有根因。
+# 此处为实际启用的本地诊断策略，不是演示夹具。不得用于其他系统或正式报告放行。
+rules_version: "hnu-local-diagnostic-1.0"
+is_example: false
+rules:
+  - rule_id: HNU-LOCAL-M101-BELOW-TARGET
+    rule_version: "1.0"
+    source: "HNU-GRAD-mini / RUN-20261207-0001 / M1-01 target >= 0.85；仅对完整同域子集做小样本排查，非正式劣化结论。"
+    applies_to:
+      metric_ids: [recall_in_domain]
+      scenarios: [same_domain]
+    window:
+      periods: 1
+    threshold:
+      type: below
+      value: 0.85
+    preconditions:
+      min_sample_size: 18
+      same_dataset_version: true
+    action: create_incident
+    enabled: true

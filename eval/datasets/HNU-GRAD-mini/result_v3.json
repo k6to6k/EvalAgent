@@ -1,0 +1,334 @@
+{
+  "n": 18,
+  "strict_recall@5": 0.3889,
+  "strict_mrr": 0.3472,
+  "doc_recall@5": 0.6111,
+  "evidence_recall@5": 0.7778,
+  "evidence_mrr": 0.7361,
+  "answer_correct": 0.7222,
+  "refusal_rate": 0.2222,
+  "evidence_but_refused": 2,
+  "answer_without_evidence": 2,
+  "no_fact_units": 3,
+  "search_ms_median": 80,
+  "chat_ms_median": 1455,
+  "cases": [
+    {
+      "case_id": "hg-0001",
+      "q": "2025年湖南大学国家公派留学研究生项目中，国际组织实习生合作项目的申请材料需在什么时间提交给学院研究生秘书？",
+      "facts": [
+        "2025",
+        "4",
+        "14"
+      ],
+      "strict_rank": 1,
+      "doc_hit": true,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": false,
+      "answer_ratio": 1.0,
+      "answer_ok": true,
+      "answer": "根据资料中的信息，2025年湖南大学国家公派留学研究生项目中，国际组织实习生合作项目的申请材料需在4月14日前提交给学院研究生秘书。(来源网址：https://gra.hnu.ed",
+      "search_ms": 157,
+      "chat_ms": 1255
+    },
+    {
+      "case_id": "hg-0002",
+      "q": "2026年湖南大学研究生院关于2026年端午节假期教学安排的通知中提到的放假天数是多少？",
+      "facts": [
+        "3"
+      ],
+      "strict_rank": 1,
+      "doc_hit": true,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": false,
+      "answer_ratio": 1.0,
+      "answer_ok": true,
+      "answer": "根据2026年湖南大学研究生院关于2026年端午节假期教学安排的通知，端午节放假天数为3天。具体放假时间为2026年6月19日（星期五）至6月21日（星期日）。(来源：https:",
+      "search_ms": 53,
+      "chat_ms": 1404
+    },
+    {
+      "case_id": "hg-0003",
+      "q": "湖南大学研究生办理因公出国手续的文件名称是什么？",
+      "facts": [],
+      "strict_rank": null,
+      "doc_hit": false,
+      "evidence_rank": null,
+      "evidence_ratio": 0.0,
+      "refused": false,
+      "answer_ratio": 0.0,
+      "answer_ok": true,
+      "answer": "湖南大学研究生办理因公出国手续的文件名称是《湖南大学学生因公出国（境）及参加线上外事活动手续》（来源网址：https://gra.hnu.edu.cn/info/1157/7369",
+      "search_ms": 105,
+      "chat_ms": 923
+    },
+    {
+      "case_id": "hg-0004",
+      "q": "2023年立项的研究生科研创新项目若不能按期结题需填写什么表格？",
+      "facts": [
+        "2023",
+        "湖南省研究生科研创新项目延期结题申请表"
+      ],
+      "strict_rank": null,
+      "doc_hit": true,
+      "evidence_rank": 1,
+      "evidence_ratio": 0.5,
+      "refused": false,
+      "answer_ratio": 0.5,
+      "answer_ok": true,
+      "answer": "资料中未找到直接关于2023年立项的研究生科研创新项目若不能按期结题需填写什么表格的信息。\n\n不过，根据提供的信息，可以推测一般项目结题时需要提交的材料包括结题报告材料（电子版和纸",
+      "search_ms": 70,
+      "chat_ms": 2944
+    },
+    {
+      "case_id": "hg-0005",
+      "q": "2020年湖南大学与东莞市合作的研究生实践项目中共有多少家企业参与，具体提供了多少个实践项目岗位？",
+      "facts": [
+        "200",
+        "360"
+      ],
+      "strict_rank": 4,
+      "doc_hit": true,
+      "evidence_rank": 4,
+      "evidence_ratio": 1.0,
+      "refused": true,
+      "answer_ratio": 0.0,
+      "answer_ok": false,
+      "answer": "",
+      "search_ms": 109,
+      "chat_ms": 67
+    },
+    {
+      "case_id": "hg-0006",
+      "q": "2016年中国研究生教育高端论坛由哪个单位承办？",
+      "facts": [],
+      "strict_rank": 1,
+      "doc_hit": true,
+      "evidence_rank": null,
+      "evidence_ratio": 0.0,
+      "refused": false,
+      "answer_ratio": 0.0,
+      "answer_ok": true,
+      "answer": "2016年中国研究生教育高端论坛由云南大学承办。（来源网址：https://gra.hnu.edu.cn/info/1050/1659.htm）",
+      "search_ms": 38,
+      "chat_ms": 686
+    },
+    {
+      "case_id": "hg-0007",
+      "q": "湖南大学2023年硕士研究生提交学位档案时需要提供几张2寸纸质版照片？",
+      "facts": [
+        "2023",
+        "2"
+      ],
+      "strict_rank": null,
+      "doc_hit": true,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": false,
+      "answer_ratio": 1.0,
+      "answer_ok": true,
+      "answer": "资料中未找到直接关于2023年硕士研究生提交学位档案时需要提供几张2寸纸质版照片的信息。根据提供的资料，最接近的时间是2025年的通知，要求提交2张2寸纸质版照片。因此，可以推测2",
+      "search_ms": 98,
+      "chat_ms": 2917
+    },
+    {
+      "case_id": "hg-0008",
+      "q": "2015年以本科毕业生同等学力身份报考湖南大学研究生的考生需在什么时间前提交材料进行审核？",
+      "facts": [
+        "2015",
+        "10",
+        "25"
+      ],
+      "strict_rank": null,
+      "doc_hit": false,
+      "evidence_rank": null,
+      "evidence_ratio": 0.0,
+      "refused": true,
+      "answer_ratio": 0.0,
+      "answer_ok": false,
+      "answer": "资料中未找到相关信息。(来源网址：[1][2][3][4])",
+      "search_ms": 102,
+      "chat_ms": 419
+    },
+    {
+      "case_id": "hg-0009",
+      "q": "2018年全日制学术博士研究生的学费标准是多少？",
+      "facts": [
+        "10000"
+      ],
+      "strict_rank": null,
+      "doc_hit": false,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": false,
+      "answer_ratio": 1.0,
+      "answer_ok": true,
+      "answer": "2018年全日制学术博士研究生的学费标准是10000元/生·年。（来源：https://gra.hnu.edu.cn/info/1075/5003.htm）",
+      "search_ms": 66,
+      "chat_ms": 843
+    },
+    {
+      "case_id": "hg-0010",
+      "q": "湖南大学接受同等学力人员申请硕士学位报名登记表需要包含哪些具体材料？",
+      "facts": [],
+      "strict_rank": null,
+      "doc_hit": true,
+      "evidence_rank": null,
+      "evidence_ratio": 0.0,
+      "refused": true,
+      "answer_ratio": 0.0,
+      "answer_ok": false,
+      "answer": "资料中未找到相关信息。(https://gra.hnu.edu.cn/info/1075/10264.htm, https://gra.hnu.edu.cn/info/1075/9",
+      "search_ms": 48,
+      "chat_ms": 1159
+    },
+    {
+      "case_id": "hg-0011",
+      "q": "2023年湖南大学研究生报名第一步注册的具体时间是什么？",
+      "facts": [
+        "2023",
+        "9",
+        "00",
+        "16"
+      ],
+      "strict_rank": null,
+      "doc_hit": false,
+      "evidence_rank": 1,
+      "evidence_ratio": 0.5,
+      "refused": false,
+      "answer_ratio": 0.5,
+      "answer_ok": true,
+      "answer": "根据提供的资料，2023年湖南大学研究生报名第一步注册的具体时间未直接提及。不过，可以参考2022-2023学年春季学期研究生注册的通知发布时间是2023-02-13，以及2023",
+      "search_ms": 68,
+      "chat_ms": 3604
+    },
+    {
+      "case_id": "hg-0012",
+      "q": "2016年湖南大学出国留学人员行前培训会的培训内容有哪些？",
+      "facts": [
+        "2016"
+      ],
+      "strict_rank": 1,
+      "doc_hit": true,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": false,
+      "answer_ratio": 1.0,
+      "answer_ok": true,
+      "answer": "2016年湖南大学出国留学人员行前培训会的培训内容包括留学手续的办理、国外生活学习讲座、安全防范应急能力培训、现代礼仪、心理辅导、中医保健等内容。其中，由教育部留学服务中心相关专家",
+      "search_ms": 81,
+      "chat_ms": 1766
+    },
+    {
+      "case_id": "hg-0013",
+      "q": "2020级全日制硕士研究生参评研究生国家奖学金时，重点考察哪些方面？",
+      "facts": [
+        "2020"
+      ],
+      "strict_rank": 1,
+      "doc_hit": true,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": false,
+      "answer_ratio": 1.0,
+      "answer_ok": true,
+      "answer": "对于参评的2020级研究生，重点考察其发展潜力。除考察统招研究生入学考试初试、复试成绩或免试推荐研究生入学笔试、面试成绩外，可同时采取组织专家和研究生导师对研究生新生进行会审等形式",
+      "search_ms": 107,
+      "chat_ms": 1506
+    },
+    {
+      "case_id": "hg-0014",
+      "q": "2023年湖南大学硕士研究生出国留学人员应在抵达留学所在国后多少天内办理报到手续？",
+      "facts": [
+        "2023",
+        "10"
+      ],
+      "strict_rank": null,
+      "doc_hit": false,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": false,
+      "answer_ratio": 1.0,
+      "answer_ok": true,
+      "answer": "资料中未找到相关信息。(来源网址：https://gra.hnu.edu.cn/info/1050/10147.htm, https://gra.hnu.edu.cn/info/1",
+      "search_ms": 98,
+      "chat_ms": 2128
+    },
+    {
+      "case_id": "hg-0015",
+      "q": "2021年湖南大学研究生教学成果奖（研究生类）申报意向表的报送截止日期是哪一天？",
+      "facts": [
+        "2021",
+        "11",
+        "30"
+      ],
+      "strict_rank": null,
+      "doc_hit": true,
+      "evidence_rank": 1,
+      "evidence_ratio": 0.67,
+      "refused": false,
+      "answer_ratio": 0.33,
+      "answer_ok": false,
+      "answer": "根据提供的资料，2021年湖南大学研究生教学成果奖（研究生类）的相应材料及电子文档请于2022年1月10日前报送至研究生院培养办公室。因此，申报意向表的报送截止日期是2022年1月",
+      "search_ms": 78,
+      "chat_ms": 1726
+    },
+    {
+      "case_id": "hg-0016",
+      "q": "2022年湖南大学研究生院关于“双碳”创新与创意大赛作品提交要求中，参赛作品文件中需说明哪些内容？",
+      "facts": [
+        "双碳"
+      ],
+      "strict_rank": null,
+      "doc_hit": false,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": false,
+      "answer_ratio": 1.0,
+      "answer_ok": true,
+      "answer": "参赛作品文件中需说明本届参赛作品与往届获奖作品相比较的新进展和新成果。这是依据2022年的资料（来源：https://gra.hnu.edu.cn/info/1050/10536.",
+      "search_ms": 80,
+      "chat_ms": 2221
+    },
+    {
+      "case_id": "hg-0017",
+      "q": "2023年湖南大学研究生院国家建设高水平大学公派研究生项目（博士联培）共有多少学生被录取？",
+      "facts": [
+        "2023",
+        "12"
+      ],
+      "strict_rank": null,
+      "doc_hit": false,
+      "evidence_rank": 1,
+      "evidence_ratio": 1.0,
+      "refused": true,
+      "answer_ratio": 0.0,
+      "answer_ok": false,
+      "answer": "资料中未找到相关信息。(来源网址：[片段1] https://gra.hnu.edu.cn/info/1075/8831.htm，[片段2] https://gra.hnu.edu",
+      "search_ms": 119,
+      "chat_ms": 1699
+    },
+    {
+      "case_id": "hg-0018",
+      "q": "2025年湖南大学优秀博士、硕士学位论文或实践成果评选工作的评选范围是什么时间段？",
+      "facts": [
+        "2022",
+        "1",
+        "6",
+        "30"
+      ],
+      "strict_rank": 1,
+      "doc_hit": true,
+      "evidence_rank": 1,
+      "evidence_ratio": 0.75,
+      "refused": false,
+      "answer_ratio": 0.75,
+      "answer_ok": true,
+      "answer": "2025年湖南大学优秀博士、硕士学位论文或实践成果评选工作的评选范围是202月1日至202年6月30日期间。来源：https://gra.hnu.edu.cn/info/1080/",
+      "search_ms": 62,
+      "chat_ms": 1117
+    }
+  ]
+}

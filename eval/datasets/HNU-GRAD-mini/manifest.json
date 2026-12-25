@@ -1,0 +1,14 @@
+{
+  "name": "HNU-GRAD-mini",
+  "n_cases": 25,
+  "sha256": "9057b8c4ae51ff9a781be46a98a552aaf4956cdcbbf7fa0c7cf40f7c76c51160",
+  "purpose": "湖大研究生院知识库回归题库：18 道可答 + 7 道库外不可答（含可答对照，用于拒答准确率）",
+  "derived_from": "kb:hnu-kb@c6390efdbf7851de",
+  "kb_version": "c6390efdbf7851de",
+  "kb_chunks": 7198,
+  "generator": "qwen2.5-7b 块级反推（seed=42, 候选 6303 块，尝试 18，弃 0）",
+  "created_at": "2026-12-05T23:19:54+08:00",
+  "disclaimer": "题目由块级 gold 反推生成，gold 必然在库内，分数偏乐观；只用于机制验证与纵向回归，不得作为绝对水位或跨系统对比依据。",
+  "dropped": [],
+  "unanswerable_n": 7
+}

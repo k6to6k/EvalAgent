@@ -1,0 +1,77 @@
+{
+  "version": "operator-20261215",
+  "source": "《OpenKB-Eval 产品需求规格说明书(REQUIREMENTS)》§3.2 判分公式；触发级别与 backend 以 metric_registry.json 为准",
+  "metrics": [
+    {
+      "metric_code": "recall_in_domain",
+      "name": "同域 recall@5",
+      "layer": "M1",
+      "dimension": "quality",
+      "formula": "recall@5 = |top-5∩gold| ÷ |gold|（返回 chunk 先按 doc_id 去重；gold 仅含 relevance grade≥2 文档）",
+      "formula_source": "REQUIREMENTS §3.2 REQ-M1-01",
+      "depends_probes": [
+        "retrieve"
+      ],
+      "min_sample_size": 200,
+      "ci_method": "wilson",
+      "display_order": 1
+    },
+    {
+      "metric_code": "recall_cross_domain",
+      "name": "跨域 recall@5",
+      "dimension": "quality",
+      "formula": "recall@5 = |top-5∩gold| ÷ |gold|（返回 chunk 先按 doc_id 去重；gold 仅含 relevance grade≥2 文档）",
+      "formula_source": "REQUIREMENTS §3.2 REQ-M1-02",
+      "depends_probes": [
+        "retrieve"
+      ],
+      "min_sample_size": 200,
+      "ci_method": "wilson",
+      "display_order": 2,
+      "layer": "M1"
+    },
+    {
+      "metric_code": "recall_multi_hop",
+      "name": "2 跳 recall",
+      "dimension": "quality",
+      "formula": "recall = |top-k∩gold| ÷ |gold|，k 按跳数挂钩（2 跳 k=10、3–4 跳 k=20）",
+      "formula_source": "REQUIREMENTS §3.2 REQ-M1-03",
+      "depends_probes": [
+        "retrieve"
+      ],
+      "min_sample_size": 200,
+      "ci_method": "wilson",
+      "display_order": 3,
+      "layer": "M1"
+    },
+    {
+      "metric_code": "recall_summary",
+      "name": "汇总检索 recall@K",
+      "dimension": "quality",
+      "formula": "summary_recall@K = mean_q(hit(q,K) ÷ |gold(q)|)，hit(q,K)=|top-K(q)∩gold(q)|；K 按源题继承",
+      "formula_source": "REQUIREMENTS §3.2 REQ-M1-04",
+      "depends_probes": [
+        "retrieve"
+      ],
+      "min_sample_size": 200,
+      "ci_method": "wilson",
+      "display_order": 4,
+      "layer": "M1"
+    },
+    {
+      "metric_code": "ndcg",
+      "name": "排序 nDCG@10",
+      "dimension": "quality",
+      "formula": "nDCG@10 = DCG@10 ÷ IDCG@10；DCG=Σᵢ relᵢ/log₂(i+1)，IDCG 为已标注文档按 rel 降序的理想序列；rel 四级：3/2/1/0",
+      "formula_source": "REQUIREMENTS §3.2 REQ-M1-05",
+      "depends_probes": [
+        "retrieve"
+      ],
+      "min_sample_size": 200,
+      "ci_method": "bootstrap",
+      "display_order": 5,
+      "is_trend_only": true,
+      "layer": "M1"
+    }
+  ]
+}

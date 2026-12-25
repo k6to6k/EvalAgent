@@ -1,0 +1,100 @@
+version: 1
+llm:
+  base_url: http://127.0.0.1:8090/v1
+  model: deepseek-v4.1-flash
+  api_key_env: OPENKB_EVALAGENT_LLM_API_KEY
+  timeout_s: 60
+  max_retries: 0
+  max_output_tokens: 0
+  output_token_field: max_tokens
+  call_limit: null
+budget:
+  token_budget: 0
+  warn_ratio: 0.9
+  plan_validation_limit: 2
+perception:
+  changelog_mode: context_only
+  rules_path: data/local_rules/hnu_recall_diagnostic.yaml
+  default_window: 2
+  t0_solve_enabled: true
+  registry_path: ''
+  escalation_rules: []
+planning:
+  max_probe_steps: null
+  forbidden_tool_prefixes:
+  - metric.write
+  - dataset.write
+  - report.override
+action:
+  max_attempts: 1
+  retry_delay_ms: 0
+  max_retry_delay_ms: null
+  inject_enabled: false
+attribution:
+  model: ''
+  root_cause_classes:
+  - DATA
+  - RETRIEVAL
+  - EXTRACTION
+  - CONFIG_PROMPT
+  prompt_version: v1
+evolution:
+  approval:
+    approvers:
+    - name: reviewer_a
+      role: quality
+    - name: reviewer_b
+      role: ops
+  observation_periods: 2
+  on_gain_missed: mark_ineffective
+  auto_rollback: false
+paths:
+  incident_db: ''
+  run_db: ''
+  results_dir: ./results
+services:
+  target: hnu_grad
+  adapter_id: hnu-live
+  workspace_id: '1'
+  track: PRIVATE
+  adapter_mode: blackbox
+  probe_evidence_dir: results/evidence/live
+  sampling:
+    strategy: first
+    count: 20
+    seed: 0
+  probe:
+    base_url: http://127.0.0.1:8106
+    token_env: OPENKB_EVALAGENT_PROBE_TOKEN
+    timeout_s: 30
+  dataset:
+    base_url: http://127.0.0.1:8002
+    token_env: ''
+    timeout_s: 5
+  metric:
+    base_url: http://127.0.0.1:8774/api/v1
+    token_env: OPENKB_EVALAGENT_METRIC_TOKEN
+    timeout_s: 10
+    poll_start_s: 2
+    poll_max_s: 10
+    total_timeout_s: 900
+    judge_timeout_s: 60
+    max_retries: 3
+    registry_path: config/metric_registry.json
+    definitions_path: config/metric_definitions.json
+  history:
+    database_path: ''
+    run_code: ''
+  # ⑤ 进化阶段只允许针对已授权变更对象提出提案；未列出的目标一律拒收。
+  # 三类高风险变更对象（REQUIREMENTS §3.4.8/§1106）：红队库入库、裁判重校准、阈值调整，
+  # 均强制双人会签。当前授权：
+  #   - target_data（红队库入库）→ hnu_grad.corpus
+  #   - prompt_config（裁判重校准，canary 带 + IAA κ，防裁判漂移）→ hnu_grad.judge
+  # 注：阈值调整（改指标目标线）违反 REQ-F-07「代理不得修改自身阈值」红线，不授权。
+  authorized_targets:
+    - proposal_type: retrieval_config
+      target_component: hnu_grad.retrieval
+    - proposal_type: target_data
+      target_component: hnu_grad.corpus
+    - proposal_type: prompt_config
+      target_component: hnu_grad.judge

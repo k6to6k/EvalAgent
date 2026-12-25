@@ -1,0 +1,73 @@
+{
+  "run_id": "RUN-WIKI-SHARED-011",
+  "terminal_state": "INSUFFICIENT_EVIDENCE",
+  "completed_scope": "PERCEIVING/PLANNING/ACTING/ATTRIBUTING",
+  "rules_version": "wiki-e2e-1.0",
+  "sources": {
+    "llm": "online",
+    "perception_input": "shared",
+    "probe": "live",
+    "metric": "live",
+    "dataset": "live",
+    "persistence": "local_sqlite"
+  },
+  "calls": {
+    "llm_calls": 2,
+    "probe_calls": 4,
+    "tokens_in": 5911,
+    "tokens_out": 7651
+  },
+  "stages": [
+    {
+      "stage": "PERCEIVING",
+      "status": "INCIDENT",
+      "llm_calls": 0
+    },
+    {
+      "stage": "PLANNING",
+      "status": "PLAN_OK",
+      "llm_calls": 1
+    },
+    {
+      "stage": "ACTING",
+      "status": "ACTION_OK",
+      "llm_calls": 0
+    },
+    {
+      "stage": "ATTRIBUTING",
+      "status": "INSUFFICIENT_EVIDENCE",
+      "llm_calls": 1
+    }
+  ],
+  "error_code": null,
+  "validated_plan": {
+    "validation_status": "PASSED",
+    "steps": [
+      {
+        "step_id": 1,
+        "tool": "probe.capability"
+      },
+      {
+        "step_id": 2,
+        "tool": "dataset.list"
+      },
+      {
+        "step_id": 3,
+        "tool": "probe.audit"
+      },
+      {
+        "step_id": 4,
+        "tool": "probe.retrieve"
+      },
+      {
+        "step_id": 5,
+        "tool": "probe.query"
+      },
+      {
+        "step_id": 6,
+        "tool": "metric.run"
+      }
+    ],
+    "correction_count": 0
+  }
+}

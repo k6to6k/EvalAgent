@@ -1,0 +1,56 @@
+{
+ "task_id": "LOCAL-2026",
+ "synthetic": true,
+ "events": [
+  {
+   "case_id": "syn-d5-001",
+   "clicked": true,
+   "liked": false,
+   "cited": true,
+   "adopted": true,
+   "self_solved": true,
+   "channel": "web",
+   "user_role": "student"
+  },
+  {
+   "case_id": "syn-d5-002",
+   "clicked": true,
+   "liked": true,
+   "cited": true,
+   "adopted": false,
+   "self_solved": true,
+   "channel": "web",
+   "user_role": "student"
+  },
+  {
+   "case_id": "syn-d5-003",
+   "clicked": true,
+   "liked": false,
+   "cited": false,
+   "adopted": true,
+   "self_solved": true,
+   "channel": "web",
+   "user_role": "student"
+  },
+  {
+   "case_id": "syn-d5-004",
+   "clicked": true,
+   "liked": true,
+   "cited": true,
+   "adopted": false,
+   "self_solved": false,
+   "channel": "web",
+   "user_role": "student"
+  },
+  {
+   "case_id": "syn-d5-005",
+   "clicked": true,
+   "liked": false,
+   "cited": true,
+   "adopted": true,
+   "self_solved": true,
+   "channel": "web",
+   "user_role": "student"
+  }
+ ]
+}

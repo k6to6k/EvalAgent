@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenKB-Eval · 评测运行时</title>
+<style>
+:root{
+  --bg:#070b14; --panel:#101a2c; --panel2:#152238; --line:#22324d;
+  --fg:#e9f0fb; --muted:#95a7bf; --dim:#667992;
+  --cyan:#4dd4ff; --green:#38d996; --amber:#ffc04d; --red:#ff7b8a; --violet:#b79cff;
+}
+*{box-sizing:border-box}
+body{
+  margin:0; min-height:100vh; color:var(--fg);
+  font:15px/1.7 -apple-system,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  background:
+    radial-gradient(1000px 600px at 10% -10%, rgba(77,212,255,.12), transparent 55%),
+    radial-gradient(900px 600px at 95% 0%, rgba(108,155,255,.12), transparent 55%),
+    linear-gradient(180deg,var(--bg),#0b111e);
+}
+a{color:var(--cyan);text-decoration:none} a:hover{text-decoration:underline}
+button,select,input{font:inherit}
+.hidden{display:none!important}
+.mono{font-family:ui-monospace,Consolas,"Cascadia Mono",monospace}
+.muted{color:var(--muted)} .dim{color:var(--dim)}
+header{display:flex;align-items:center;gap:14px;padding:18px 28px;border-bottom:1px solid var(--line);
+  background:rgba(8,14,25,.86);backdrop-filter:blur(12px);position:sticky;top:0;z-index:5}
+.brand{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:900;
+  color:#041019;background:linear-gradient(135deg,var(--cyan),#6b9bff)}
+header h1{font-size:15px;margin:0;font-weight:650}
+header .sub{font-size:11px;color:var(--dim)}
+header .spacer{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+  border:1px solid var(--line);font-size:12px;color:var(--muted);background:rgba(16,26,44,.55)}
+main{max-width:1320px;margin:0 auto;padding:28px 24px 60px}
+.eyebrow{font-size:11px;letter-spacing:.15em;color:var(--cyan);text-transform:uppercase;margin-bottom:12px}
+.panel{background:rgba(10,18,32,.7);border:1px solid var(--line);border-radius:16px;padding:18px}
+.tier-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.tier-card{display:block;position:relative;background:linear-gradient(145deg,rgba(21,34,56,.96),rgba(12,21,37,.96));
+  border:1px solid var(--line);border-radius:14px;padding:14px 15px;cursor:pointer;transition:.15s}
+.tier-card:hover{border-color:rgba(77,212,255,.5);transform:translateY(-1px)}
+.tier-card.on{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(77,212,255,.3),0 18px 40px rgba(0,0,0,.25)}
+.tier-card input{position:absolute;opacity:0;pointer-events:none}
+.tier-card .kind{font-size:17px;font-weight:800;color:var(--cyan);letter-spacing:.04em}
+.tier-card .name{font-size:12px;color:var(--muted);margin-top:1px}
+.tier-card .counts{font-size:11px;color:var(--dim);margin-top:11px}
+.tier-card .counts b{color:var(--fg);font-weight:650}
+.tier-hint{font-size:12px;color:var(--muted);margin-top:12px;min-height:22px}
+.layout{display:grid;grid-template-columns:minmax(310px,380px) minmax(0,1fr);gap:16px;margin-top:16px;align-items:start}
+.form label{display:block;font-size:11px;color:var(--dim);margin:12px 0 5px}
+select,input[type=number],input[type=text]{width:100%;background:#0a1424;border:1px solid var(--line);border-radius:8px;
+  color:var(--fg);padding:8px 9px;outline:none}
+select:focus,input:focus{border-color:rgba(77,212,255,.6)}
+.check{display:flex!important;align-items:flex-start;gap:8px;color:var(--muted)!important;font-size:12px!important;margin:14px 0 0!important;line-height:1.55}
+.check input{width:auto!important;margin-top:3px}
+.actions{display:flex;gap:9px;margin-top:16px}
+.btn{border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;font-size:12.5px;
+  color:var(--fg);background:var(--panel2)}
+.btn:hover{border-color:var(--cyan)}
+.btn.primary{flex:1;background:linear-gradient(135deg,rgba(77,212,255,.23),rgba(107,155,255,.23));
+  border-color:rgba(77,212,255,.5);color:#dff8ff;font-weight:700}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.danger:hover{border-color:var(--red);color:#ffb3be}
+.msg{font-size:11.5px;margin-top:10px;min-height:20px;line-height:1.55;word-break:break-word}
+.msg.error{color:#ffb3be}.msg.ok{color:#a8f4d2}
+.hint{font-size:11px;color:var(--dim);margin-top:8px;line-height:1.55}
+.status-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.badge{display:inline-flex;align-items:center;gap:7px;padding:4px 11px;border-radius:999px;border:1px solid var(--line);font-size:11.5px;color:var(--muted)}
+.badge .dot{width:7px;height:7px;border-radius:50%;background:var(--dim)}
+.badge.running{color:#a9e9ff;border-color:rgba(77,212,255,.4)} .badge.running .dot{background:var(--cyan);animation:pulse 1.2s infinite}
+.badge.done{color:#a8f4d2;border-color:rgba(56,217,150,.4)} .badge.done .dot{background:var(--green)}
+.badge.failed,.badge.stopped{color:#ffb3be;border-color:rgba(255,123,138,.4)} .badge.failed .dot,.badge.stopped .dot{background:var(--red)}
+@keyframes pulse{50%{opacity:.35}}
+.job-meta{font-size:11.5px;color:var(--dim);word-break:break-all}
+.hero{background:linear-gradient(145deg,rgba(21,34,56,.96),rgba(12,21,37,.96));border:1px solid var(--line);border-radius:14px;padding:18px;margin-top:14px}
+.hero .metric{font-size:22px;font-weight:750;line-height:1.25;word-break:break-word}
+.hero .code{font-size:11.5px;color:var(--muted);margin-top:4px}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px}
+.fact{border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:rgba(255,255,255,.02);min-width:0}
+.fact .k{font-size:10px;color:var(--dim);margin-bottom:2px}
+.fact .v{font-size:12.5px;font-weight:600;word-break:break-word}
+.progress-track{height:10px;border-radius:999px;background:#0b1424;border:1px solid var(--line);overflow:hidden;margin-top:14px}
+.progress-bar{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--cyan),var(--green));transition:width .25s ease}
+.progress-bar.indeterminate{width:35%;animation:indeterminate 1.2s infinite ease-in-out}
+@keyframes indeterminate{0%{margin-left:-35%}100%{margin-left:105%}}
+.progress-text{display:flex;justify-content:space-between;gap:12px;margin-top:6px;font-size:11px;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid rgba(34,50,77,.6)}
+th{color:var(--dim);font-size:10.5px;font-weight:600;background:rgba(16,26,44,.7)}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.table-wrap{border:1px solid var(--line);border-radius:11px;overflow:auto;background:rgba(10,18,32,.45);margin-top:10px}
+.tag{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--line);font-size:10px;color:var(--muted)}
+.tag.pass{color:var(--green);border-color:rgba(56,217,150,.4)}
+.tag.fail{color:var(--red);border-color:rgba(255,123,138,.4)}
+.tag.observe{color:var(--amber);border-color:rgba(255,192,77,.4)}
+h3{font-size:12px;color:var(--muted);font-weight:650;margin:18px 0 8px}
+details{margin-top:14px}
+summary{cursor:pointer;color:var(--muted);font-size:12px}
+pre{margin:9px 0 0;background:#050a12;border:1px solid var(--line);border-radius:10px;padding:11px 13px;
+  overflow:auto;color:#cfe3ff;font:11px/1.65 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:280px}
+.warn{border:1px solid rgba(255,192,77,.4);background:rgba(255,192,77,.08);color:#ffd58a;
+  padding:10px 14px;border-radius:10px;font-size:12px;margin-bottom:14px}
+.foot{margin-top:24px;color:var(--dim);font-size:11px}
+@media(max-width:1000px){
+  .tier-grid{grid-template-columns:repeat(2,1fr)}
+  .layout{grid-template-columns:1fr}
+}
+@media(max-width:640px){
+  header{padding:14px 16px} main{padding:20px 14px 40px}
+  .facts{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">▶</div>
+  <div>
+    <h1>评测运行时</h1>
+    <div class="sub">选择 T0–T3 档位 · 按档位启动真实评测 · 实时进度</div>
+  </div>
+  <div class="spacer"></div>
+  <a class="pill" href="/reports">报告中心 ↗</a>
+  <a class="pill" href="/live">实时进度 ↗</a>
+  <a class="pill" href="/ui">控制台 ↗</a>
+</header>
+<main>
+  <div id="fatal" class="warn hidden"></div>
+  <section class="panel">
+    <div class="eyebrow">1 · 选择测评档位</div>
+    <div id="tierGrid" class="tier-grid"></div>
+    <div id="tierHint" class="tier-hint">读取档位…</div>
+  </section>
+
+  <div class="layout">
+    <section class="panel form">
+      <div class="eyebrow">2 · 启动评测</div>
+      <label for="adapter">适配器</label>
+      <select id="adapter"><option value="">加载中…</option></select>
+      <label for="dataset">综合回归题库</label>
+      <select id="dataset"><option value="">加载中…</option></select>
+      <label for="limit">题数上限</label>
+      <input id="limit" type="number" min="1" placeholder="留空 = 全部题目">
+      <label class="check"><input id="formal" type="checkbox"> 只跑正式合同清单</label>
+      <div id="replayBox" class="hint hidden">
+        <label for="safetyReplay">T0 诊断回放 JSON（可选）</label>
+        <input id="safetyReplay" type="text" placeholder="eval/replays/security.json">
+        <p class="hint">回放是独立的 T0 诊断模式，只跑非生成式安全观测编码，不能与正式合同同时使用。</p>
+      </div>
+      <p id="effective" class="hint"></p>
+      <div class="actions">
+        <button id="startBtn" class="btn primary">开始评测</button>
+        <button id="stopBtn" class="btn danger">停止</button>
+      </div>
+      <div id="startMsg" class="msg"></div>
+      <p class="hint">档位和正式合同开关决定执行清单；当前页面不会自动重跑被测系统之外的任务。</p>
+    </section>
+
+    <section class="panel">
+      <div class="eyebrow">3 · 运行结果</div>
+      <div class="status-head">
+        <span id="badge" class="badge"><span class="dot"></span><span id="badgeText">空闲</span></span>
+        <span id="jobMeta" class="job-meta"></span>
+      </div>
+      <div class="hero">
+        <div class="metric" id="metricName">等待评测开始</div>
+        <div class="code mono" id="metricCode">—</div>
+        <div class="facts">
+          <div class="fact"><div class="k">档位</div><div class="v" id="liveTier">—</div></div>
+          <div class="fact"><div class="k">阶段</div><div class="v" id="phase">—</div></div>
+          <div class="fact"><div class="k">当前进度</div><div class="v" id="cases">—</div></div>
+          <div class="fact"><div class="k">轨道</div><div class="v" id="track">—</div></div>
+        </div>
+        <div class="progress-track"><div id="bar" class="progress-bar"></div></div>
+        <div class="progress-text"><span id="progressLeft">—</span><span id="progressRight">—</span></div>
+      </div>
+      <h3>已完成的指标（最近 12 项）</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>指标</th><th class="num">值</th><th>状态</th><th>说明</th></tr></thead>
+          <tbody id="history"><tr><td colspan="4" class="dim">暂无</td></tr></tbody>
+        </table>
+      </div>
+      <details>
+        <summary>运行日志（进程输出尾）</summary>
+        <pre id="log">—</pre>
+      </details>
+    </section>
+  </div>
+  <div class="foot">评测在独立子进程中运行；成功后写入 RUN 台账和报告档案。T0 禁止生成式模型，T1+ 才会调用语义/安全裁判。</div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+  "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"
+}[ch]));
+const fmt = (value) => (value === null || value === undefined) ? "—" : Number(value).toFixed(3);
+const state = { options: null, tier: "", job: null, active: false };
+let timer = null;
+
+function showFatal(message) {
+  const el = $("fatal");
+  el.classList.toggle("hidden", !message);
+  el.textContent = message || "";
+}
+function setMsg(el, message, kind = "") {
+  el.className = "msg " + kind;
+  el.textContent = message || "";
+}
+async function api(path, options = {}) {
+  const res = await fetch(path, {headers: {"Content-Type": "application/json"}, ...options});
+  if (!res.ok) {
+    let detail = res.statusText || `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body && body.detail) detail = typeof body.detail === "string"
+        ? body.detail : JSON.stringify(body.detail);
+    } catch (_) {}
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+function renderTiers() {
+  const tiers = state.options.tiers || [];
+  $("tierGrid").innerHTML = tiers.map((tier) => `
+    <label class="tier-card ${tier.level === state.tier ? "on" : ""}" data-level="${esc(tier.level)}">
+      <input type="radio" name="tier" value="${esc(tier.level)}" ${tier.level === state.tier ? "checked" : ""}>
+      <div class="kind">${esc(tier.level)}</div>
+      <div class="name">${esc(tier.label.replace(tier.level, "").trim())}</div>
+      <div class="counts">选入 <b>${tier.selected_count}</b> · 可执行 <b>${tier.executable_count}</b> · 合同 <b>${tier.contract_count}</b></div>
+    </label>`).join("");
+  document.querySelectorAll(".tier-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      state.tier = card.dataset.level;
+      document.querySelectorAll(".tier-card").forEach((c) => {
+        c.classList.toggle("on", c.dataset.level === state.tier);
+        c.querySelector("input").checked = c.dataset.level === state.tier;
+      });
+      renderTierHint();
+    });
+  });
+  renderTierHint();
+}
+
+function renderTierHint() {
+  const tier = (state.options.tiers || []).find((item) => item.level === state.tier);
+  if (!tier) { $("tierHint").textContent = "请选择档位"; return; }
+  $("tierHint").textContent = `${tier.label}：${tier.purpose} 注册表选入 ${tier.selected_count} 项，当前执行桥可执行 ${tier.executable_count} 项，正式合同 ${tier.contract_count} 项。`;
+  renderEffective();
+}
+
+function renderEffective() {
+  const tier = (state.options.tiers || []).find((item) => item.level === state.tier);
+  if (!tier) return;
+  const formal = $("formal").checked;
+  const replay = state.tier === "T0" && $("safetyReplay").value.trim();
+  let count = formal ? tier.contract_executable_count : tier.executable_count;
+  let note = `本次预计执行 ${count} 个编码`;
+  if (formal) note += "（正式合同）";
+  if (replay) {
+    count = tier.replay_count || 0;
+    note = `T0 诊断回放将只跑 ${count} 个安全观测编码（不是正式档位清单）`;
+  }
+  $("effective").textContent = note + "。";
+}
+
+function renderRun(data) {
+  const job = data.job;
+  const live = data.live || {};
+  state.job = job;
+  state.active = Boolean(data.active);
+  const status = job ? job.status : (live.status || "idle");
+  const liveStatus = live.status || "";
+  const displayStatus = state.active || liveStatus === "running" || status === "starting"
+    ? (liveStatus === "running" ? "running" : status)
+    : status;
+  const badge = $("badge");
+  badge.className = "badge " + (displayStatus || "");
+  $("badgeText").textContent = ({
+    starting: "准备中", running: "正在评测", done: "已完成", failed: "执行异常",
+    stopped: "已停止", idle: "空闲"
+  }[displayStatus] || "连接中…");
+  $("jobMeta").textContent = job
+    ? `${job.job_id} · ${job.tier}${job.formal ? " · 正式合同" : ""} · ${job.adapter} · ${job.dataset}`
+    : "当前没有由本页启动的任务";
+  $("startBtn").disabled = state.active;
+  $("stopBtn").disabled = !state.active;
+  $("liveTier").textContent = live.trigger_level
+    ? `${live.trigger_level}${live.formal ? " · 正式合同" : ""}${live.diagnostic_replay ? " · 诊断回放" : ""}`
+    : "全量";
+  const cur = live.current || {};
+  const hasCurrent = !!(cur.metric_id || cur.name);
+  $("metricName").textContent = hasCurrent ? (cur.name || cur.metric_id)
+    : (displayStatus === "idle" ? "等待评测开始" : displayStatus === "done" ? "评测已完成" : "准备中…");
+  $("metricCode").textContent = cur.metric_id || "—";
+  $("phase").textContent = cur.phase || "—";
+  $("cases").textContent = (cur.completed_cases === null || cur.completed_cases === undefined)
+    ? "—" : `${cur.completed_cases}${cur.total_cases ? " / " + cur.total_cases : ""} 题`;
+  $("track").textContent = cur.track || "—";
+  const bar = $("bar");
+  if (cur.total_cases) {
+    const p = Math.max(0, Math.min(100, 100 * (cur.completed_cases || 0) / cur.total_cases));
+    bar.className = "progress-bar";
+    bar.style.width = p + "%";
+    $("progressRight").textContent = `${p.toFixed(0)}%`;
+  } else if (displayStatus === "running") {
+    bar.className = "progress-bar indeterminate";
+    bar.style.width = "";
+    $("progressRight").textContent = "未提供题级进度";
+  } else {
+    bar.className = "progress-bar";
+    bar.style.width = "0%";
+    $("progressRight").textContent = "—";
+  }
+  $("progressLeft").textContent = cur.metric_id ? `指标：${cur.metric_id}` : "—";
+  if (live.status === "done" && live.counts) {
+    $("progressLeft").textContent = `已完成：${live.counts.computed ?? "—"} / ${live.counts.total ?? "—"} 项出值`;
+  }
+  if (displayStatus === "failed") {
+    $("progressLeft").textContent = (job && job.error) || live.error || "评测执行异常";
+  }
+  const rows = (live.history || []).slice().reverse().map((item) => `
+    <tr>
+      <td><div>${esc(item.name || item.metric_id)}</div><div class="mono dim">${esc(item.metric_id)}</div></td>
+      <td class="num">${fmt(item.value)}</td>
+      <td><span class="tag ${item.status === "failed" ? "fail" : item.status === "na" ? "" : "observe"}">${esc(item.status || "—")}</span></td>
+      <td class="dim">${esc(item.reason || "")}</td>
+    </tr>`).join("");
+  $("history").innerHTML = rows || '<tr><td colspan="4" class="dim">暂无</td></tr>';
+  const log = data.log_tail || "";
+  if (log) $("log").textContent = log;
+  else if (job) $("log").textContent = job.status === "done" ? "评测完成，无失败日志。" : "运行中…";
+}
+
+async function refreshStatus() {
+  try {
+    const data = await api("/ui/api/run/status");
+    renderRun(data);
+    if (!data.active && timer) {
+      clearInterval(timer); timer = null;
+      await loadStatus();
+    }
+  } catch (err) {
+    $("badge").className = "badge failed";
+    $("badgeText").textContent = "状态读取失败";
+  }
+}
+function ensureTimer() {
+  if (!timer) timer = setInterval(refreshStatus, 1000);
+}
+async function loadStatus() {
+  const data = await api("/ui/api/run/status");
+  renderRun(data);
+  if (data.active) ensureTimer();
+}
+
+async function loadOptions() {
+  const data = await api("/ui/api/run/options");
+  state.options = data;
+  state.tier = (data.defaults && data.defaults.tier) || (data.tiers[0] || {}).level || "";
+  renderTiers();
+  const adapters = data.adapters || [];
+  $("adapter").innerHTML = adapters.map((item) =>
+    `<option value="${esc(item.name)}">${esc(item.name)}${item.mode ? " · " + esc(item.mode) : ""}${item.tested_system ? " · " + esc(item.tested_system) : ""}</option>`).join("");
+  const adapterDefault = (data.defaults || {}).adapter;
+  if (adapterDefault) $("adapter").value = adapterDefault;
+  $("dataset").innerHTML = (data.datasets || []).map((item) =>
+    `<option value="${esc(item.name)}">${esc(item.label)}</option>`).join("");
+  const datasetDefault = (data.defaults || {}).dataset;
+  if (datasetDefault) $("dataset").value = datasetDefault;
+  const query = new URLSearchParams(location.search);
+  const queryAdapter = query.get("adapter");
+  const queryDataset = query.get("dataset");
+  if (queryAdapter && adapters.some(item => item.name === queryAdapter)) $("adapter").value = queryAdapter;
+  if (queryDataset && (data.datasets || []).some(item => item.name === queryDataset)) $("dataset").value = queryDataset;
+  updateReplayVisibility();
+  renderEffective();
+  if (!adapters.length) showFatal("没有已注册适配器，请先在控制台或 CLI 完成适配器登记。");
+  else if (!(data.datasets || []).length) showFatal("没有可用的综合回归题库。");
+  else showFatal("");
+}
+
+function updateReplayVisibility() {
+  const show = state.tier === "T0" && !$("formal").checked;
+  $("replayBox").classList.toggle("hidden", !show);
+  if (!show) $("safetyReplay").value = "";
+  renderEffective();
+}
+
+async function startRun() {
+  const msg = $("startMsg");
+  const tier = state.tier;
+  const adapter = $("adapter").value;
+  const dataset = $("dataset").value;
+  const limitRaw = $("limit").value.trim();
+  const body = {
+    tier, adapter, dataset,
+    formal: $("formal").checked,
+    safety_replay: $("safetyReplay").value.trim() || null,
+  };
+  if (limitRaw) {
+    if (!/^\d+$/.test(limitRaw) || Number(limitRaw) < 1) {
+      setMsg(msg, "题数上限须为正整数。", "error"); return;
+    }
+    body.limit = Number(limitRaw);
+  }
+  if (!tier || !adapter || !dataset) { setMsg(msg, "请先选择档位、适配器和综合回归题库。", "error"); return; }
+  $("startBtn").disabled = true;
+  setMsg(msg, "正在启动评测进程…");
+  try {
+    const data = await api("/ui/api/run/start", {method: "POST", body: JSON.stringify(body)});
+    setMsg(msg, `已启动 ${data.job.job_id}（${data.job.tier}）`, "ok");
+    renderRun(data);
+    ensureTimer();
+  } catch (err) {
+    setMsg(msg, err.message, "error");
+    $("startBtn").disabled = state.active;
+  }
+}
+
+async function stopRun() {
+  const msg = $("startMsg");
+  try {
+    const data = await api("/ui/api/run/stop", {method: "POST", body: "{}"});
+    setMsg(msg, data.message || "已请求停止", "ok");
+    await refreshStatus();
+  } catch (err) {
+    setMsg(msg, err.message, "error");
+  }
+}
+
+$("formal").addEventListener("change", () => { updateReplayVisibility(); renderEffective(); });
+$("safetyReplay").addEventListener("input", renderEffective);
+$("startBtn").addEventListener("click", startRun);
+$("stopBtn").addEventListener("click", stopRun);
+
+(async () => {
+  try {
+    await loadOptions();
+    await loadStatus();
+  } catch (err) {
+    showFatal(err.message || String(err));
+  }
+})();
+</script>
+</body>
+</html>

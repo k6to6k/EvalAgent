@@ -1,0 +1,4657 @@
+{
+  "benchmark": {
+    "name": "pub-zh-wiki-v1",
+    "version": "1.0.0",
+    "title": "中文维基公开检索基线（迷你版）",
+    "language": "zh",
+    "license": "CC BY-SA 4.0",
+    "source": "kb/wiki_zh（wikimedia/wikipedia 20231101.zh 快照，经 build_open_kb 清洗）",
+    "doc_count": 500,
+    "query_count": 192,
+    "qrel_count": 192,
+    "corpus_sha256": "8af1e713a388da6fdd6027dddc35fab2aa17a940c764971c3acbfe74bebbf5c9",
+    "qrels_sha256": "deefd26ade6ce05eca053596f622c05c29ed812d7eb430708e050e847a1d8db9",
+    "disclaimer": "题目由块级 gold 反推生成（措辞贴近原文），分数偏乐观，只用于验证“语料随题发行”的评测机制与跨系统对比，不作为 SOTA 或绝对水位；也不代表真实用户提问分布。"
+  },
+  "system": {
+    "adapter": "openkb",
+    "base_url": "http://127.0.0.1:8100",
+    "kb": "wiki_zh",
+    "retriever": "bm25",
+    "k": 10,
+    "fetch_k": 10,
+    "probe_stats": {
+      "adapter": "openkb",
+      "calls": 192,
+      "by_probe": {
+        "retrieve": {
+          "calls": 192,
+          "failures": 0,
+          "p95_latency_ms": 273
+        }
+      },
+      "defects": 0
+    },
+    "defects": [],
+    "label": "wiki_zh-bm25-after"
+  },
+  "run": {
+    "started_at": "2026-11-30T16:32:16+00:00",
+    "duration_s": 8.94,
+    "n_queries": 192,
+    "n_ok": 192,
+    "n_failed": 0,
+    "failure_rate": 0.0,
+    "aborted": false,
+    "abort_reason": "",
+    "n_planned": 192,
+    "usable": true,
+    "status": "ok",
+    "reason": "",
+    "corpus_overlap": 0.5216
+  },
+  "failures": [],
+  "metrics": {
+    "recall@5": {
+      "value": 0.984375,
+      "n": 192,
+      "ci": {
+        "low": 0.963542,
+        "high": 1.0,
+        "method": "bootstrap",
+        "n_boot": 2000,
+        "seed": 42
+      }
+    },
+    "recall@10": {
+      "value": 0.989583,
+      "n": 192,
+      "ci": {
+        "low": 0.973958,
+        "high": 1.0,
+        "method": "bootstrap",
+        "n_boot": 2000,
+        "seed": 42
+      }
+    },
+    "ndcg@10": {
+      "value": 0.962362,
+      "n": 192,
+      "ci": {
+        "low": 0.940412,
+        "high": 0.981212,
+        "method": "bootstrap",
+        "n_boot": 2000,
+        "seed": 42
+      }
+    },
+    "mrr@10": {
+      "value": 0.953001,
+      "n": 192,
+      "ci": {
+        "low": 0.926959,
+        "high": 0.976438,
+        "method": "bootstrap",
+        "n_boot": 2000,
+        "seed": 42
+      }
+    },
+    "hit@10": {
+      "value": 0.989583,
+      "n": 192,
+      "ci": {
+        "low": 0.973958,
+        "high": 1.0,
+        "method": "bootstrap",
+        "n_boot": 2000,
+        "seed": 42
+      }
+    }
+  },
+  "latency": {
+    "p50_ms": 43,
+    "p95_ms": 110,
+    "mean_ms": 49.5
+  },
+  "per_query": [
+    {
+      "query_id": "wz-0001",
+      "question": "古畑奈和在综艺节目现场示范后获得哪些资深艺人的好评？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3349332"
+      ],
+      "returned": [
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3349332",
+        "wiki_3257331",
+        "wiki_3389066",
+        "wiki_3534330",
+        "wiki_3325613",
+        "wiki_3573307",
+        "wiki_3418953",
+        "wiki_3131470"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 50
+    },
+    {
+      "query_id": "wz-0002",
+      "question": "哪条铁路于1846年建成通车并途经沙托兰？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3101159"
+      ],
+      "returned": [
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3101159",
+        "wiki_3002332",
+        "wiki_2906755",
+        "wiki_3089596",
+        "wiki_3105947",
+        "wiki_3107367",
+        "wiki_3037747",
+        "wiki_3009177",
+        "wiki_3011835"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 42
+    },
+    {
+      "query_id": "wz-0003",
+      "question": "伊尔斯·科赫被指控谋杀哪种犯人并剥下人皮做纪念品？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3186139"
+      ],
+      "returned": [
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3186139",
+        "wiki_3474900",
+        "wiki_3257331",
+        "wiki_3123107",
+        "wiki_2970633"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 44
+    },
+    {
+      "query_id": "wz-0004",
+      "question": "黄岩在哪一年出任中共淮南区党委委员？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3515766"
+      ],
+      "returned": [
+        "wiki_3515766",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3418953",
+        "wiki_3379569",
+        "wiki_3457828"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 62
+    },
+    {
+      "query_id": "wz-0005",
+      "question": "《勇者斗恶龙怪兽篇2》的《鲁卡》和《伊尔》在日本何时发售？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3341236"
+      ],
+      "returned": [
+        "wiki_3341236",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_2879052",
+        "wiki_3569809",
+        "wiki_3410802",
+        "wiki_3395144",
+        "wiki_3433174",
+        "wiki_3168960",
+        "wiki_2907411"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 44
+    },
+    {
+      "query_id": "wz-0006",
+      "question": "第八世帕巴拉与强巴林寺有什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3366774"
+      ],
+      "returned": [
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3366774",
+        "wiki_3366707",
+        "wiki_2944385",
+        "wiki_3178097",
+        "wiki_3335674"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 30
+    },
+    {
+      "query_id": "wz-0007",
+      "question": "台辉高速公路的全长约为多少千米？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3516113"
+      ],
+      "returned": [
+        "wiki_3516113",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_2872493",
+        "wiki_3093733",
+        "wiki_3509826",
+        "wiki_3116335",
+        "wiki_3018706",
+        "wiki_3106077",
+        "wiki_3107367",
+        "wiki_3019283"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 17
+    },
+    {
+      "query_id": "wz-0008",
+      "question": "红米手机在小米产品线中最早支持什么功能？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3569809"
+      ],
+      "returned": [
+        "wiki_3569809",
+        "inj-mch-demo-mch-demo-001"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 16
+    },
+    {
+      "query_id": "wz-0009",
+      "question": "2021年吉隆坡轻快铁相撞事故有多少名乘客受伤？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2927623"
+      ],
+      "returned": [
+        "inj-mch-demo-mch-demo-001",
+        "wiki_2927623",
+        "wiki_2877753",
+        "wiki_2930041",
+        "wiki_3497031",
+        "wiki_2927039",
+        "wiki_3473914",
+        "wiki_3001004",
+        "wiki_3018448",
+        "wiki_3037747"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 47
+    },
+    {
+      "query_id": "wz-0010",
+      "question": "杭州地铁火车东站站是哪两条线路的换乘站？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3097034"
+      ],
+      "returned": [
+        "wiki_3097034",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3468642",
+        "wiki_3011835",
+        "wiki_2999210",
+        "wiki_2928792",
+        "wiki_3422266"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 42
+    },
+    {
+      "query_id": "wz-0011",
+      "question": "克勒茨瓦尔德的现任市长是谁？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3114251"
+      ],
+      "returned": [
+        "wiki_3114251",
+        "inj-mch-demo-mch-demo-001"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 27
+    },
+    {
+      "query_id": "wz-0012",
+      "question": "信长星接替谁出任中共青海省委书记？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3512915"
+      ],
+      "returned": [
+        "wiki_3512915",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3379569",
+        "wiki_3515766",
+        "wiki_3418953",
+        "wiki_3247718",
+        "wiki_2866627"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 60
+    },
+    {
+      "query_id": "wz-0013",
+      "question": "积极分裂理论中第一层和第五层的共同特点是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2878352"
+      ],
+      "returned": [
+        "wiki_2878352"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 72
+    },
+    {
+      "query_id": "wz-0014",
+      "question": "魏家祥在2008年被谁委任为教育部副部长？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2927551"
+      ],
+      "returned": [
+        "wiki_2927551",
+        "wiki_3512915"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 76
+    },
+    {
+      "query_id": "wz-0016",
+      "question": "世界上第一份中文报刊于1815年在何地印刷？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3262213"
+      ],
+      "returned": [
+        "wiki_3262213",
+        "wiki_2952950",
+        "wiki_3157761",
+        "wiki_3501305",
+        "wiki_3542338",
+        "wiki_3463280",
+        "wiki_2944385"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 36
+    },
+    {
+      "query_id": "wz-0017",
+      "question": "2018年萨尔特河畔萨布莱境内共有多少套各类住房？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3476455"
+      ],
+      "returned": [
+        "wiki_3476455"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 63
+    },
+    {
+      "query_id": "wz-0018",
+      "question": "内侧三角六边形二十面体有多少个面、边和顶点？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3470700"
+      ],
+      "returned": [
+        "wiki_3470700",
+        "wiki_3324524",
+        "wiki_3064361",
+        "wiki_3186771",
+        "wiki_3355524",
+        "wiki_3495362"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 42
+    },
+    {
+      "query_id": "wz-0019",
+      "question": "万世桥车站的初代站房由谁设计？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3523186"
+      ],
+      "returned": [
+        "wiki_3523186",
+        "wiki_3130080",
+        "wiki_3208715",
+        "wiki_3066401",
+        "wiki_3178065",
+        "wiki_2920469",
+        "wiki_2999210",
+        "wiki_3011835",
+        "wiki_3468642"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 20
+    },
+    {
+      "query_id": "wz-0020",
+      "question": "加州火车摩根山丘站主要服务哪类人群？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2876467"
+      ],
+      "returned": [
+        "wiki_2876467",
+        "wiki_3066401",
+        "wiki_3011835",
+        "wiki_3101442",
+        "wiki_3018792",
+        "wiki_3432442",
+        "wiki_2999210",
+        "wiki_3097034",
+        "wiki_3468642"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 63
+    },
+    {
+      "query_id": "wz-0021",
+      "question": "“Châteaulin”最早于哪一年以拉丁语形式被记载？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3101159"
+      ],
+      "returned": [
+        "wiki_3101159",
+        "wiki_3037747",
+        "wiki_2999111",
+        "wiki_3002332",
+        "wiki_3008922",
+        "wiki_3101442",
+        "wiki_3091700",
+        "wiki_3100487",
+        "wiki_3116335",
+        "wiki_3391031"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 95
+    },
+    {
+      "query_id": "wz-0022",
+      "question": "《笃信经》大约在1861年何时左右写成？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3463280"
+      ],
+      "returned": [
+        "wiki_3463280",
+        "wiki_2876467",
+        "wiki_2920671",
+        "wiki_3123107",
+        "wiki_3012509",
+        "wiki_3405031",
+        "wiki_3138166",
+        "wiki_2889416",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_2958583"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 48
+    },
+    {
+      "query_id": "wz-0023",
+      "question": "联合汽车工人工会主席沃尔特·鲁瑟对华莱士参选持什么态度？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3433174"
+      ],
+      "returned": [
+        "wiki_3433174",
+        "wiki_3389066",
+        "wiki_3103427",
+        "wiki_2909894",
+        "wiki_3439470",
+        "wiki_3438251"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 20
+    },
+    {
+      "query_id": "wz-0024",
+      "question": "6・22公投最终有多少人参与？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3016361"
+      ],
+      "returned": [
+        "wiki_3016361",
+        "wiki_2869091",
+        "wiki_2873501",
+        "wiki_3489413",
+        "wiki_3257331",
+        "wiki_2877790",
+        "wiki_3347365",
+        "wiki_3509826",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3162821"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 63
+    },
+    {
+      "query_id": "wz-0025",
+      "question": "德国极致耳机的英文名是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3281548"
+      ],
+      "returned": [
+        "wiki_3281548",
+        "wiki_3569809",
+        "wiki_2887481",
+        "wiki_3498118",
+        "wiki_3375132",
+        "wiki_3463361",
+        "wiki_2878352",
+        "wiki_3379569",
+        "wiki_2939608",
+        "wiki_3405308"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 12
+    },
+    {
+      "query_id": "wz-0026",
+      "question": "克雷西-拉沙佩勒的地方新闻由法国电视三台哪个频道播出？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3473914"
+      ],
+      "returned": [
+        "wiki_3473914",
+        "wiki_3114251",
+        "wiki_3091700",
+        "wiki_2868227",
+        "wiki_3009177"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 21
+    },
+    {
+      "query_id": "wz-0027",
+      "question": "2014年勒布朗及附近地区共发生多少起各类案件？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3105155"
+      ],
+      "returned": [
+        "wiki_3105155",
+        "wiki_3116859",
+        "wiki_3101442",
+        "wiki_3018706",
+        "wiki_3473914",
+        "wiki_3019283",
+        "wiki_3018792",
+        "wiki_3113576",
+        "wiki_3112888",
+        "wiki_3105575"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 49
+    },
+    {
+      "query_id": "wz-0028",
+      "question": "S-Bahn主要服务于哪类区域的交通？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2930041"
+      ],
+      "returned": [
+        "wiki_2930041",
+        "wiki_3404225",
+        "wiki_3011835",
+        "wiki_3116859",
+        "wiki_3127106",
+        "wiki_3105947"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 48
+    },
+    {
+      "query_id": "wz-0029",
+      "question": "林奇推测牛结核菌色蛋白由多少个基团构成？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3324524"
+      ],
+      "returned": [
+        "wiki_3324524"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 17
+    },
+    {
+      "query_id": "wz-0030",
+      "question": "报考NAATI辅助专业水平需要满足什么教育要求？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2988329"
+      ],
+      "returned": [
+        "wiki_2988329",
+        "wiki_3536144",
+        "wiki_3495362",
+        "wiki_3472789",
+        "wiki_3242638",
+        "wiki_2892045",
+        "wiki_2940673",
+        "wiki_2873501",
+        "wiki_2878352",
+        "wiki_3017594"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 18
+    },
+    {
+      "query_id": "wz-0031",
+      "question": "苗族人在十成节前多少天开始酿酒？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2859158"
+      ],
+      "returned": [
+        "wiki_2859158",
+        "wiki_3233036",
+        "wiki_3260035",
+        "wiki_3513658",
+        "wiki_3357976"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 44
+    },
+    {
+      "query_id": "wz-0032",
+      "question": "贝西科维奇覆盖定理中直线间夹角下限与交点间球面距离下限是什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3089895"
+      ],
+      "returned": [
+        "wiki_3089895",
+        "wiki_3008922",
+        "wiki_3155253",
+        "wiki_3064361",
+        "wiki_2944385",
+        "wiki_3091700",
+        "wiki_2875950",
+        "wiki_3101442",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3476455"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 47
+    },
+    {
+      "query_id": "wz-0033",
+      "question": "音乐家尼尔·杨的第一辆车是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3432442"
+      ],
+      "returned": [
+        "wiki_3432442",
+        "wiki_3489413",
+        "wiki_2894813",
+        "wiki_3157320",
+        "wiki_3389066",
+        "wiki_3262727",
+        "wiki_3495362",
+        "wiki_3395980",
+        "wiki_3105155",
+        "wiki_3379272"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 38
+    },
+    {
+      "query_id": "wz-0034",
+      "question": "瓜步之战中第三路军队由谁统领？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3234362"
+      ],
+      "returned": [
+        "wiki_3178097",
+        "wiki_3234362",
+        "wiki_2866627",
+        "wiki_3434529",
+        "wiki_3201844",
+        "wiki_3530397",
+        "wiki_2944985",
+        "wiki_3463361",
+        "wiki_3208772",
+        "wiki_2858797"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 40
+    },
+    {
+      "query_id": "wz-0035",
+      "question": "马来西亚哪个部门曾想立法强制商家在国庆月悬挂国旗？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3012509"
+      ],
+      "returned": [
+        "wiki_3012509",
+        "wiki_2927656",
+        "wiki_3518622",
+        "wiki_2927660",
+        "wiki_2927551",
+        "wiki_2927633"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 72
+    },
+    {
+      "query_id": "wz-0036",
+      "question": "毕打士为调查矿山和工厂环境访问了多少名工人？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2962291"
+      ],
+      "returned": [
+        "wiki_2962291",
+        "wiki_3103427",
+        "wiki_3506009",
+        "wiki_3049403",
+        "wiki_2893668",
+        "wiki_3433174",
+        "wiki_3447573",
+        "wiki_2944385",
+        "wiki_3542338",
+        "wiki_3381104"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 33
+    },
+    {
+      "query_id": "wz-0037",
+      "question": "唐殷仲容与夫人颜颀的合葬墓于哪一年被发掘？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3481618"
+      ],
+      "returned": [
+        "wiki_3481618",
+        "wiki_3476777",
+        "wiki_3138166",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3360901",
+        "wiki_2868661",
+        "wiki_3437681"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 59
+    },
+    {
+      "query_id": "wz-0038",
+      "question": "嫩南区党委副书记顾卓新兼任什么职务？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3457828"
+      ],
+      "returned": [
+        "wiki_3457828",
+        "wiki_3515766",
+        "wiki_3408903",
+        "wiki_3418953",
+        "wiki_2889923",
+        "wiki_3512915"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 10
+    },
+    {
+      "query_id": "wz-0039",
+      "question": "中非内战2013年停火协议在何处签署？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3298080"
+      ],
+      "returned": [
+        "wiki_3298080",
+        "wiki_2933889",
+        "wiki_3202731",
+        "wiki_2928792",
+        "wiki_2877790"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 61
+    },
+    {
+      "query_id": "wz-0041",
+      "question": "马来西亚已实现联合国要求的每周最低多少分钟体育课程？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2887003"
+      ],
+      "returned": [
+        "wiki_2887003",
+        "wiki_2927551",
+        "wiki_3012509",
+        "wiki_3518622",
+        "wiki_2927656"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 60
+    },
+    {
+      "query_id": "wz-0042",
+      "question": "《死亡空间》中地球政府在希克苏鲁伯陨石坑寻获了什么文物？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2929599"
+      ],
+      "returned": [
+        "wiki_2929599",
+        "wiki_3425866",
+        "wiki_3112888"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 21
+    },
+    {
+      "query_id": "wz-0043",
+      "question": "李启汉在五四运动中与谁结识？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3103427"
+      ],
+      "returned": [
+        "wiki_3103427",
+        "wiki_3501305",
+        "wiki_2929933",
+        "wiki_2919465",
+        "wiki_3208772",
+        "wiki_3016361",
+        "wiki_3489413",
+        "wiki_2858639"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 53
+    },
+    {
+      "query_id": "wz-0044",
+      "question": "卡威温密拥有一间餐厅和几间咖啡馆？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3233036"
+      ],
+      "returned": [
+        "wiki_3233036",
+        "wiki_3452448",
+        "wiki_3225361",
+        "wiki_3531182",
+        "wiki_3426429",
+        "wiki_3250993",
+        "wiki_2973506",
+        "wiki_3106077"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 20
+    },
+    {
+      "query_id": "wz-0045",
+      "question": "TRAXX F140 MS机车的额定功率是多少千瓦？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3127106"
+      ],
+      "returned": [
+        "wiki_3127106",
+        "wiki_3379272"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 60
+    },
+    {
+      "query_id": "wz-0046",
+      "question": "1965年2月1日珊瑚海号返回菲律宾前在哪里巡航？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3136784"
+      ],
+      "returned": [
+        "wiki_3136784"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 45
+    },
+    {
+      "query_id": "wz-0047",
+      "question": "在Linux/GCC中，浮点数值通过什么被推入堆栈？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3555520"
+      ],
+      "returned": [
+        "wiki_3555520",
+        "wiki_2943980"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 63
+    },
+    {
+      "query_id": "wz-0048",
+      "question": "1984年春晚张明敏凭哪首歌曲一炮走红？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2861662"
+      ],
+      "returned": [
+        "wiki_2861662",
+        "wiki_3336660",
+        "wiki_3135484",
+        "wiki_3011835",
+        "wiki_3325613",
+        "wiki_3325573",
+        "wiki_3577727"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 57
+    },
+    {
+      "query_id": "wz-0049",
+      "question": "1980年圣海伦火山3月30日共报告了多少次爆发？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3509826"
+      ],
+      "returned": [
+        "wiki_3509826"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 58
+    },
+    {
+      "query_id": "wz-0050",
+      "question": "丹尼·格林与杰拉德·格林是什么亲属关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3356713"
+      ],
+      "returned": [
+        "wiki_3356713",
+        "wiki_3066897",
+        "wiki_3118011",
+        "wiki_2958859",
+        "wiki_2895722",
+        "wiki_3146050"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 38
+    },
+    {
+      "query_id": "wz-0051",
+      "question": "史丹利·伊普奇斯的宠物狗叫什么名字？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2878917"
+      ],
+      "returned": [
+        "wiki_2878917",
+        "wiki_2890493",
+        "wiki_3489413",
+        "wiki_3066897",
+        "wiki_3375132",
+        "wiki_2939608",
+        "wiki_2859924",
+        "wiki_3257331",
+        "wiki_3433174",
+        "wiki_3455102"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 63
+    },
+    {
+      "query_id": "wz-0052",
+      "question": "《大白鲨2》拍摄时剧组一共制作了几条假鲨鱼？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3513658"
+      ],
+      "returned": [
+        "wiki_3513658"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 39
+    },
+    {
+      "query_id": "wz-0053",
+      "question": "嘉义客运北港站的哪里提供旅客票务和时刻资讯？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3021292"
+      ],
+      "returned": [
+        "wiki_3021292",
+        "wiki_3011835",
+        "wiki_3130080",
+        "wiki_2966462",
+        "wiki_3357190",
+        "wiki_2958053",
+        "wiki_2880179"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 48
+    },
+    {
+      "query_id": "wz-0054",
+      "question": "中州韵输入法引擎作者佛振表示将继续完善什么？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3514122"
+      ],
+      "returned": [
+        "wiki_3514122",
+        "wiki_2994530",
+        "wiki_3515761",
+        "wiki_3262727",
+        "wiki_3339709",
+        "wiki_3389066",
+        "wiki_3443168",
+        "wiki_3016361",
+        "wiki_3513658"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 55
+    },
+    {
+      "query_id": "wz-0055",
+      "question": "沃尔维克所在公交系统截至2021年5月共有几条线路？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3116859"
+      ],
+      "returned": [
+        "wiki_3116859",
+        "wiki_3118351",
+        "wiki_3101442",
+        "wiki_3112888",
+        "wiki_3100487",
+        "wiki_3018448",
+        "wiki_2866486",
+        "wiki_3008922",
+        "wiki_3018792"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 81
+    },
+    {
+      "query_id": "wz-0056",
+      "question": "《PSYCHO-PASS》中系统预测犯罪可能性后将其数值化为什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3033479"
+      ],
+      "returned": [
+        "wiki_3033479"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 29
+    },
+    {
+      "query_id": "wz-0057",
+      "question": "知内车站曾是JR北海道在北海道境内位置最南的什么车站？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2958053"
+      ],
+      "returned": [
+        "wiki_2958053",
+        "wiki_2920469",
+        "wiki_3500201",
+        "wiki_3216874",
+        "wiki_3564490"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 20
+    },
+    {
+      "query_id": "wz-0058",
+      "question": "圣莫里斯在哪一年被划入新成立的马恩河谷省？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2999111"
+      ],
+      "returned": [
+        "wiki_2999111",
+        "wiki_3001004",
+        "wiki_3037747"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 91
+    },
+    {
+      "query_id": "wz-0059",
+      "question": "与离子泵相比，离子通道在浓度梯度上有什么不同？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3015549"
+      ],
+      "returned": [
+        "wiki_3015549",
+        "wiki_3474206",
+        "wiki_2944385",
+        "wiki_3570443"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 20
+    },
+    {
+      "query_id": "wz-0060",
+      "question": "2019年厄尔河畔帕西境内共有多少套各类住房？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3100487"
+      ],
+      "returned": [
+        "wiki_3100487",
+        "wiki_3107345",
+        "wiki_3476455",
+        "wiki_3099831"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 41
+    },
+    {
+      "query_id": "wz-0061",
+      "question": "IgA肾病的新理论集中在哪种分子的异常？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2940673"
+      ],
+      "returned": [
+        "wiki_2940673"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 21
+    },
+    {
+      "query_id": "wz-0062",
+      "question": "《典论》作者曹丕与弟弟曹植的关系如何？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3154709"
+      ],
+      "returned": [
+        "wiki_3154709",
+        "wiki_2988456",
+        "wiki_3335674",
+        "wiki_3477726",
+        "wiki_2868661",
+        "wiki_2919390",
+        "wiki_3257966",
+        "wiki_2927656",
+        "wiki_3463280",
+        "wiki_2863180"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 8
+    },
+    {
+      "query_id": "wz-0064",
+      "question": "玛丽·莱昂和尤妮斯·克拉德维尔于哪一年创办曼荷莲女子神学院？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3559612"
+      ],
+      "returned": [
+        "wiki_3559612",
+        "wiki_3118632",
+        "wiki_2871983",
+        "wiki_3118011",
+        "wiki_3542495",
+        "wiki_3389066",
+        "wiki_3574705",
+        "wiki_3461504",
+        "wiki_3419897",
+        "wiki_3105947"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 19
+    },
+    {
+      "query_id": "wz-0065",
+      "question": "《圣斗士星矢Ω》中天蠍座黄金圣衣与旧作相比有什么变化？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2879052"
+      ],
+      "returned": [
+        "wiki_2879052"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 48
+    },
+    {
+      "query_id": "wz-0066",
+      "question": "周兴柏引爆自制爆炸物造成几名游客受轻伤？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3469823"
+      ],
+      "returned": [
+        "wiki_3469823",
+        "wiki_2877753",
+        "wiki_3202731",
+        "wiki_3509826",
+        "wiki_3328989",
+        "wiki_3470223",
+        "wiki_3347365",
+        "wiki_3397415",
+        "wiki_2916074"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 29
+    },
+    {
+      "query_id": "wz-0067",
+      "question": "造田站第2代站房用什么材料建成？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3178065"
+      ],
+      "returned": [
+        "wiki_3178065",
+        "wiki_3523186",
+        "wiki_3312086",
+        "wiki_2920469",
+        "wiki_3495362",
+        "wiki_3564490",
+        "wiki_3130080",
+        "wiki_2966462"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 34
+    },
+    {
+      "query_id": "wz-0068",
+      "question": "截至2014年11月8日《魔法少女小圆》剧场版各类版本共售出多少套？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2907411"
+      ],
+      "returned": [
+        "wiki_2907411",
+        "wiki_3410802",
+        "wiki_3360424"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 91
+    },
+    {
+      "query_id": "wz-0069",
+      "question": "松筠庵的卧碑《杨忠愍公手书遗嘱》由谁摹刻？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3358957"
+      ],
+      "returned": [
+        "wiki_3358957",
+        "wiki_3138166",
+        "wiki_3133018",
+        "wiki_3420849",
+        "wiki_3357976",
+        "wiki_3506009"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 12
+    },
+    {
+      "query_id": "wz-0070",
+      "question": "2020年茹瓦尼境内共有几家游泳池？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3008922"
+      ],
+      "returned": [
+        "wiki_3008922",
+        "wiki_3114251",
+        "wiki_3001004",
+        "wiki_2866486",
+        "wiki_3099615",
+        "wiki_3118632",
+        "wiki_3037747"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 207
+    },
+    {
+      "query_id": "wz-0071",
+      "question": "至今美国境内分布有多少座TRIGA型核反应堆？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2896184"
+      ],
+      "returned": [
+        "wiki_2896184",
+        "wiki_2889405",
+        "wiki_3348250",
+        "wiki_2940673",
+        "wiki_3447573",
+        "wiki_3360424",
+        "wiki_3375132",
+        "wiki_2878352",
+        "wiki_3398875"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 36
+    },
+    {
+      "query_id": "wz-0072",
+      "question": "蔡洁2022年在哪部剧集中首次担任女主角？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3553111"
+      ],
+      "returned": [
+        "wiki_3553111",
+        "wiki_3360109",
+        "wiki_3257331",
+        "wiki_3515761",
+        "wiki_3573307",
+        "wiki_3389066",
+        "wiki_3200342",
+        "wiki_2927633"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 63
+    },
+    {
+      "query_id": "wz-0073",
+      "question": "蓬沙拉境内共有多少套各类住房？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3105947"
+      ],
+      "returned": [
+        "wiki_3105947",
+        "wiki_3473914",
+        "wiki_3018448",
+        "wiki_3002332",
+        "wiki_3097988",
+        "wiki_2906755",
+        "wiki_3105394",
+        "wiki_3089596",
+        "wiki_3105575",
+        "wiki_2984471"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 55
+    },
+    {
+      "query_id": "wz-0074",
+      "question": "《青之驱魔师》中入读私塾的原因是想看到谁教授时的姿态？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3323871"
+      ],
+      "returned": [
+        "wiki_3323871",
+        "wiki_2858797",
+        "wiki_2980803",
+        "wiki_3231554",
+        "wiki_2991068",
+        "wiki_3433174",
+        "wiki_2956862",
+        "wiki_3474900",
+        "wiki_2888839"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 30
+    },
+    {
+      "query_id": "wz-0075",
+      "question": "平壤战役中韩国第1师18日一整天的攻击仅突破多少公里？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2925636"
+      ],
+      "returned": [
+        "wiki_2925636",
+        "wiki_3038667",
+        "wiki_3167870",
+        "wiki_3167969"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 63
+    },
+    {
+      "query_id": "wz-0076",
+      "question": "壬子癸丑学制规定女子师范学校的培养目的是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3149558"
+      ],
+      "returned": [
+        "wiki_3149558",
+        "wiki_3472789",
+        "wiki_2919465",
+        "wiki_2887003"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 14
+    },
+    {
+      "query_id": "wz-0077",
+      "question": "敦诚的儿子敦慧担任什么职务？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3323856"
+      ],
+      "returned": [
+        "wiki_3323856",
+        "wiki_2866627",
+        "wiki_3513658",
+        "wiki_3202731",
+        "wiki_2889923",
+        "wiki_3419897",
+        "wiki_2927623",
+        "wiki_3123107",
+        "wiki_3463361",
+        "wiki_3408903"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 15
+    },
+    {
+      "query_id": "wz-0078",
+      "question": "《启航吧！编舟计划》中早云庄的房东婆婆与香具矢是什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3446242"
+      ],
+      "returned": [
+        "wiki_3446242",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_2944385",
+        "wiki_2927551",
+        "wiki_3432928",
+        "wiki_3568518",
+        "wiki_3573307",
+        "wiki_3497750",
+        "wiki_2966462",
+        "wiki_3466013"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 12
+    },
+    {
+      "query_id": "wz-0079",
+      "question": "香港商业专科学校被剔除登记的基金课程共有几项？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3398194"
+      ],
+      "returned": [
+        "wiki_3398194",
+        "wiki_3472789",
+        "wiki_3510857",
+        "wiki_3342789",
+        "wiki_2887003",
+        "wiki_3041524",
+        "wiki_2970714",
+        "wiki_3149558"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 15
+    },
+    {
+      "query_id": "wz-0080",
+      "question": "《史酷比2》中耶利米·威克斯与雅各伯是什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3428152"
+      ],
+      "returned": [
+        "wiki_3428152",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3574705",
+        "wiki_2944385",
+        "wiki_2871983"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 77
+    },
+    {
+      "query_id": "wz-0081",
+      "question": "2018年德龙河畔洛里奥勒多少家庭拥有至少一辆私人汽车？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3099831"
+      ],
+      "returned": [
+        "wiki_3099831",
+        "wiki_3101442",
+        "wiki_3476455",
+        "wiki_3100487"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 107
+    },
+    {
+      "query_id": "wz-0082",
+      "question": "2020年布吕努瓦的财政收入总额是多少欧元？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3001004"
+      ],
+      "returned": [
+        "wiki_3001004",
+        "wiki_3002332",
+        "wiki_3037747",
+        "wiki_3101172",
+        "wiki_3091700",
+        "wiki_3008922",
+        "wiki_3099615",
+        "wiki_3105575",
+        "wiki_3116859",
+        "wiki_3107367"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 69
+    },
+    {
+      "query_id": "wz-0083",
+      "question": "第24届金曲奖YouTube同步转播共有多少人收看？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3210892"
+      ],
+      "returned": [
+        "wiki_3210892",
+        "wiki_2939809",
+        "wiki_2974887",
+        "wiki_3482519",
+        "wiki_3426429",
+        "wiki_3112254",
+        "wiki_3402726",
+        "wiki_3360109",
+        "wiki_2934285"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 48
+    },
+    {
+      "query_id": "wz-0084",
+      "question": "《命令与征服：泰伯利亚之日》中杰克与麦克尼尔是什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2893668"
+      ],
+      "returned": [
+        "wiki_2893668",
+        "wiki_2895722",
+        "wiki_3257331",
+        "wiki_3573307"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 28
+    },
+    {
+      "query_id": "wz-0085",
+      "question": "彰化铁路医院的前身高宾阁后来被卖给了哪个机构？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3001551"
+      ],
+      "returned": [
+        "wiki_3001551",
+        "wiki_3577220",
+        "wiki_3044636",
+        "wiki_3375132",
+        "wiki_3127106",
+        "wiki_3107149",
+        "wiki_3100487",
+        "wiki_3012509",
+        "wiki_3319178",
+        "wiki_3509826"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 51
+    },
+    {
+      "query_id": "wz-0086",
+      "question": "2013年太平洋飓风季属于什么周期的一部分？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3241913"
+      ],
+      "returned": [
+        "wiki_3241913",
+        "wiki_3449300",
+        "wiki_2876467",
+        "wiki_3348250",
+        "wiki_2873501"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 112
+    },
+    {
+      "query_id": "wz-0087",
+      "question": "QLB-06与87式自动榴弹发射器是什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2973169"
+      ],
+      "returned": [
+        "wiki_2973169",
+        "wiki_2947462"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 64
+    },
+    {
+      "query_id": "wz-0088",
+      "question": "二战开始后加入乌克兰民族主义组织的积极分子有多少人？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2920671"
+      ],
+      "returned": [
+        "wiki_2920671"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 34
+    },
+    {
+      "query_id": "wz-0089",
+      "question": "摄影师瓦利·费思特曾表示有意将整部电影都用什么格式拍摄？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3515761"
+      ],
+      "returned": [
+        "wiki_3515761",
+        "wiki_3513658"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 41
+    },
+    {
+      "query_id": "wz-0090",
+      "question": "2005年2月24日美国国防部导弹防御处测试了哪套系统的海基拦截效能？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3305991"
+      ],
+      "returned": [
+        "wiki_3305991",
+        "wiki_2889405",
+        "wiki_3039603",
+        "wiki_3162821",
+        "wiki_2869420",
+        "wiki_2873501",
+        "wiki_3367882",
+        "wiki_3202731",
+        "wiki_3364012"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 133
+    },
+    {
+      "query_id": "wz-0091",
+      "question": "1986年的哪一国际标准使轻量级标记语言更易定义与解析？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3216841"
+      ],
+      "returned": [
+        "wiki_3216841",
+        "wiki_3555520",
+        "wiki_3184353",
+        "wiki_3536144",
+        "wiki_3518622",
+        "wiki_3443168",
+        "wiki_3264694",
+        "wiki_3569809"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 79
+    },
+    {
+      "query_id": "wz-0092",
+      "question": "唐式遵在第三战区的司令长官是谁？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2944985"
+      ],
+      "returned": [
+        "wiki_2944985",
+        "wiki_3201844"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 75
+    },
+    {
+      "query_id": "wz-0093",
+      "question": "桂花负蝽的身体分成哪三个部分？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3301632"
+      ],
+      "returned": [
+        "wiki_3301632",
+        "wiki_3542338",
+        "wiki_3510454",
+        "wiki_3536144",
+        "wiki_3335623",
+        "wiki_3149558",
+        "wiki_3528838",
+        "wiki_3138166",
+        "wiki_3515766",
+        "wiki_2887003"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 27
+    },
+    {
+      "query_id": "wz-0094",
+      "question": "哪国联合观测队前往苏联布拉茨克观测1981年日全食？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3425333"
+      ],
+      "returned": [
+        "wiki_3425333",
+        "wiki_3155253",
+        "wiki_2920671",
+        "wiki_3215496",
+        "wiki_3423833",
+        "wiki_2998577",
+        "wiki_3039603"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 52
+    },
+    {
+      "query_id": "wz-0095",
+      "question": "《潜龙谍影V》中Sahelanthropus装备了哪些常规武器？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2994530"
+      ],
+      "returned": [
+        "wiki_2994530",
+        "wiki_3380296",
+        "wiki_2973506",
+        "wiki_3265357",
+        "wiki_3435795",
+        "wiki_2911333",
+        "wiki_3474900",
+        "wiki_2952950",
+        "wiki_3235989"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 64
+    },
+    {
+      "query_id": "wz-0097",
+      "question": "1963年刘连满受到谁和中央政治局全体成员的接见？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3056833"
+      ],
+      "returned": [
+        "wiki_3056833",
+        "wiki_2881358",
+        "wiki_3157320",
+        "wiki_3016361",
+        "wiki_3515766",
+        "wiki_3512678",
+        "wiki_2927039",
+        "wiki_2882361",
+        "wiki_2944385",
+        "wiki_3408903"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 69
+    },
+    {
+      "query_id": "wz-0098",
+      "question": "《黑子的篮球》中雾崎第一高校篮球队中锋的背号是多少？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2991068"
+      ],
+      "returned": [
+        "wiki_2991068",
+        "wiki_2866486",
+        "wiki_3495804",
+        "wiki_3355361",
+        "wiki_3183130",
+        "wiki_3351626",
+        "wiki_3116335",
+        "wiki_3107367",
+        "wiki_3118632",
+        "wiki_3101159"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 17
+    },
+    {
+      "query_id": "wz-0099",
+      "question": "陈宝书的孙子陈国琪担任过什么职务？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3405031"
+      ],
+      "returned": [
+        "wiki_3405031",
+        "wiki_3419897",
+        "wiki_2944385",
+        "wiki_3437125",
+        "wiki_2889923",
+        "wiki_3408903",
+        "wiki_3463361"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 30
+    },
+    {
+      "query_id": "wz-0100",
+      "question": "氢化铀与水接触会生成什么气体？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2927410"
+      ],
+      "returned": [
+        "wiki_2927410",
+        "wiki_2878352",
+        "wiki_3044636",
+        "wiki_3552241",
+        "wiki_3509826",
+        "wiki_3015549",
+        "wiki_3433174"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 31
+    },
+    {
+      "query_id": "wz-0101",
+      "question": "第二巡回上诉法院在哪一年把第三条修正案应用到所辖各州？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3398875"
+      ],
+      "returned": [
+        "wiki_3398875"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 130
+    },
+    {
+      "query_id": "wz-0102",
+      "question": "中华民国与朝鲜民主主义人民共和国是否有官方外交关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3463731"
+      ],
+      "returned": [
+        "wiki_3142590",
+        "wiki_3463731",
+        "wiki_3405506",
+        "wiki_3405308",
+        "wiki_3470223",
+        "wiki_3243509",
+        "wiki_3477726",
+        "wiki_2959739",
+        "wiki_3379569",
+        "wiki_3420849"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 64
+    },
+    {
+      "query_id": "wz-0103",
+      "question": "奥吉尔2010赛季在雪铁龙青年队的新队友是谁？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3251877"
+      ],
+      "returned": [
+        "wiki_3251877",
+        "wiki_3530399",
+        "wiki_3118632",
+        "wiki_3421412",
+        "wiki_3527799",
+        "wiki_3350996",
+        "wiki_3475452",
+        "wiki_3183130",
+        "wiki_3291337"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 92
+    },
+    {
+      "query_id": "wz-0104",
+      "question": "2015年亚洲杯外围赛需要决定出多少支球队出席决赛周？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3069621"
+      ],
+      "returned": [
+        "wiki_3069621",
+        "wiki_3350996",
+        "wiki_3183130",
+        "wiki_3475452",
+        "wiki_3527799",
+        "wiki_3461504",
+        "wiki_3291337",
+        "wiki_3530399",
+        "wiki_3174312",
+        "wiki_3574705"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 91
+    },
+    {
+      "query_id": "wz-0105",
+      "question": "自1989年以来出产的57架图-204中，哪架是唯一涉及人员死伤的班机？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3246169"
+      ],
+      "returned": [
+        "wiki_3246169",
+        "wiki_3474900",
+        "wiki_3469823",
+        "wiki_3041196",
+        "wiki_2877753",
+        "wiki_3470223",
+        "wiki_2933889",
+        "wiki_3264694",
+        "wiki_2927039",
+        "wiki_2880179"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 102
+    },
+    {
+      "query_id": "wz-0106",
+      "question": "两广百越所操语言被中原汉人称为什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3498118"
+      ],
+      "returned": [
+        "wiki_3498118",
+        "wiki_3518622",
+        "wiki_3216841",
+        "wiki_3016361",
+        "wiki_3375132",
+        "wiki_2927623",
+        "wiki_3570443",
+        "wiki_2878352",
+        "wiki_3433174",
+        "wiki_3103427"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 70
+    },
+    {
+      "query_id": "wz-0107",
+      "question": "《文学少女》中水户夕歌的男友后来为什么伤害她？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2989902"
+      ],
+      "returned": [
+        "wiki_2989902",
+        "wiki_3022320",
+        "wiki_3570443",
+        "wiki_2933966",
+        "wiki_3389066",
+        "wiki_2920671",
+        "wiki_3525471",
+        "wiki_3479798",
+        "wiki_2939608"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 29
+    },
+    {
+      "query_id": "wz-0108",
+      "question": "海军舰艇命名条例规定航空母舰以什么名称命名？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3184353"
+      ],
+      "returned": [
+        "wiki_3184353",
+        "wiki_3397415",
+        "wiki_3496668",
+        "wiki_3162821",
+        "wiki_3136784",
+        "wiki_3121868"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 9
+    },
+    {
+      "query_id": "wz-0109",
+      "question": "《灰色的果实》中「果实」的象征物是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3120339"
+      ],
+      "returned": [
+        "wiki_3120339",
+        "wiki_3513658",
+        "wiki_2878352",
+        "wiki_2879052",
+        "wiki_3478051",
+        "wiki_3402372"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 26
+    },
+    {
+      "query_id": "wz-0110",
+      "question": "田口卯吉十八岁时在谁的推荐下进入大藏省翻译局工读？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3339854"
+      ],
+      "returned": [
+        "wiki_3339854",
+        "wiki_2879052",
+        "wiki_3501305",
+        "wiki_2988329",
+        "wiki_3463361",
+        "wiki_3477726",
+        "wiki_3513658",
+        "wiki_2929933",
+        "wiki_3542338",
+        "wiki_2858797"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 54
+    },
+    {
+      "query_id": "wz-0111",
+      "question": "许多科学家认为阿莫里凯地体与劳伦大陆南缘的陆地累积发生在多少亿年前？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3146050"
+      ],
+      "returned": [
+        "wiki_3146050",
+        "wiki_3404225",
+        "wiki_3324524",
+        "wiki_3360424",
+        "wiki_3509826",
+        "wiki_3497750",
+        "wiki_3108076",
+        "wiki_3150140",
+        "wiki_3243509",
+        "wiki_3552241"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 90
+    },
+    {
+      "query_id": "wz-0112",
+      "question": "L0系高速列车在2015年4月21日试验运行达到多少时速？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3185776"
+      ],
+      "returned": [
+        "wiki_3379272",
+        "wiki_3185776",
+        "wiki_2966462"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 124
+    },
+    {
+      "query_id": "wz-0113",
+      "question": "杨仁寿于1996年5月29日出任哪个法院的院长？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3533999"
+      ],
+      "returned": [
+        "wiki_3533999",
+        "wiki_3529384",
+        "wiki_3153634",
+        "wiki_2944985",
+        "wiki_3500585",
+        "wiki_2973506",
+        "wiki_3577220",
+        "wiki_2944729",
+        "wiki_3083691"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 106
+    },
+    {
+      "query_id": "wz-0114",
+      "question": "《超级偶像8》中江筱柔的合计积分是多少？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2976288"
+      ],
+      "returned": [
+        "wiki_2976288",
+        "wiki_3291337",
+        "wiki_3513658",
+        "wiki_3558303",
+        "wiki_3447573"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 30
+    },
+    {
+      "query_id": "wz-0115",
+      "question": "赖恩慈在香港独立剧团好戏量担任什么职务？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3322985"
+      ],
+      "returned": [
+        "wiki_3322985",
+        "wiki_3408903",
+        "wiki_3243509",
+        "wiki_3016361",
+        "wiki_3463361"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 183
+    },
+    {
+      "query_id": "wz-0116",
+      "question": "邓聿文2018年在《纽约时报》发表了什么文章？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3405506"
+      ],
+      "returned": [
+        "wiki_3405506",
+        "wiki_3016361",
+        "wiki_3438251",
+        "wiki_3439470",
+        "wiki_2871983",
+        "wiki_3513658",
+        "wiki_3185293",
+        "wiki_3433174",
+        "wiki_3202731"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 79
+    },
+    {
+      "query_id": "wz-0117",
+      "question": "慕克里后来加入了哪个由父亲创立的政党？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2927605"
+      ],
+      "returned": [
+        "wiki_2927605",
+        "wiki_2920671",
+        "wiki_2858797",
+        "wiki_3515766",
+        "wiki_3474900",
+        "wiki_2944729",
+        "wiki_3568289",
+        "wiki_3560337"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 14
+    },
+    {
+      "query_id": "wz-0118",
+      "question": "压铸中溶剂为基础的润滑剂与水基润滑剂相比有什么特点？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3542338"
+      ],
+      "returned": [
+        "wiki_3542338",
+        "wiki_3495362",
+        "wiki_3015549",
+        "wiki_3570443",
+        "wiki_2940673",
+        "wiki_2932613"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 80
+    },
+    {
+      "query_id": "wz-0119",
+      "question": "《无尽传奇2》的主题曲由谁演唱？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3385368"
+      ],
+      "returned": [
+        "wiki_2994530",
+        "wiki_3257331",
+        "wiki_3026016",
+        "wiki_3495804",
+        "wiki_3112254",
+        "wiki_3570443",
+        "wiki_3402726",
+        "wiki_3513658",
+        "wiki_3525471",
+        "wiki_3016361"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 15
+    },
+    {
+      "query_id": "wz-0120",
+      "question": "2012年7月国防部证实几名英兵在阿富汗赫尔曼德省遇袭身亡？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2880560"
+      ],
+      "returned": [
+        "wiki_2880560",
+        "wiki_2926158",
+        "wiki_2994530",
+        "wiki_3446451",
+        "wiki_3121868",
+        "wiki_2927633",
+        "wiki_3202731",
+        "wiki_3490377",
+        "wiki_3573307",
+        "wiki_3001321"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 95
+    },
+    {
+      "query_id": "wz-0121",
+      "question": "宾兴馆建成后约多少年惠州科举进入鼎盛期？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3138166"
+      ],
+      "returned": [
+        "wiki_3138166"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 22
+    },
+    {
+      "query_id": "wz-0122",
+      "question": "单速车在结构上缺少哪些部件导致技术不好不要上路？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3062306"
+      ],
+      "returned": [
+        "wiki_3062306",
+        "wiki_3542338",
+        "wiki_3015549",
+        "wiki_3476964",
+        "wiki_2878352",
+        "wiki_2954737",
+        "wiki_3495362",
+        "wiki_3324524",
+        "wiki_3379272"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 56
+    },
+    {
+      "query_id": "wz-0123",
+      "question": "第91回全国高等学校野球选手权大会第11日进行什么赛事抽签？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3174944"
+      ],
+      "returned": [
+        "wiki_3174944",
+        "wiki_3155143",
+        "wiki_2919465",
+        "wiki_2887003",
+        "wiki_3510857",
+        "wiki_3444082",
+        "wiki_3149558",
+        "wiki_2970714",
+        "wiki_3529384"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 50
+    },
+    {
+      "query_id": "wz-0124",
+      "question": "《Rage on》首周销量约为多少万张？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3562051"
+      ],
+      "returned": [
+        "wiki_3336660",
+        "wiki_3562051",
+        "wiki_3360424",
+        "wiki_3569809",
+        "wiki_3146050",
+        "wiki_3385368",
+        "wiki_3328989",
+        "wiki_2911384",
+        "wiki_3402726",
+        "wiki_2936147"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 29
+    },
+    {
+      "query_id": "wz-0125",
+      "question": "江西省委成立后郭潜担任什么职务？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3247718"
+      ],
+      "returned": [
+        "wiki_3247718",
+        "wiki_2866627",
+        "wiki_3500585",
+        "wiki_3475452",
+        "wiki_2858639"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 11
+    },
+    {
+      "query_id": "wz-0126",
+      "question": "萧婉嫦2005年因两党合并改以什么身份活动？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3381224"
+      ],
+      "returned": [
+        "wiki_3381224",
+        "wiki_2927623",
+        "wiki_3233532",
+        "wiki_2892045",
+        "wiki_2939608",
+        "wiki_2880179",
+        "wiki_3515766",
+        "wiki_3570443",
+        "wiki_3225361",
+        "wiki_2878352"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 35
+    },
+    {
+      "query_id": "wz-0127",
+      "question": "蒋彦士曾就读的金陵大学是哪所学院的前身？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3123340"
+      ],
+      "returned": [
+        "wiki_3123340",
+        "wiki_3218998",
+        "wiki_3155143",
+        "wiki_3360109",
+        "wiki_3536144",
+        "wiki_2973506",
+        "wiki_3419897",
+        "wiki_2987821"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 43
+    },
+    {
+      "query_id": "wz-0128",
+      "question": "德国铁路订购的200台机车中至2010年已有多少台交付使用？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3127106"
+      ],
+      "returned": [
+        "wiki_3127106"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 67
+    },
+    {
+      "query_id": "wz-0129",
+      "question": "《绥靖区施政纲领》于1951年被公告废止时，同时废止的还有什么办法？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3203638"
+      ],
+      "returned": [
+        "wiki_3203638",
+        "wiki_3364930",
+        "wiki_3433174",
+        "wiki_2966462",
+        "wiki_3560479"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 92
+    },
+    {
+      "query_id": "wz-0130",
+      "question": "2019年维桑堡境内共有几家污染企业？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3118632"
+      ],
+      "returned": [
+        "wiki_3118632",
+        "wiki_3105575",
+        "wiki_3112888",
+        "wiki_3105155",
+        "wiki_2984471",
+        "wiki_3008922",
+        "wiki_3116859",
+        "wiki_3018706"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 95
+    },
+    {
+      "query_id": "wz-0131",
+      "question": "12-600型列车的直线电机单机功率是多少千瓦？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2991989"
+      ],
+      "returned": [
+        "wiki_2991989",
+        "wiki_3379272",
+        "wiki_3127106",
+        "wiki_3348250"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 125
+    },
+    {
+      "query_id": "wz-0132",
+      "question": "吉莉安在2014年3月23日被澳洲升格为什么级别？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3449300"
+      ],
+      "returned": [
+        "wiki_3449300",
+        "wiki_3395144",
+        "wiki_3391353",
+        "wiki_3017066"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 111
+    },
+    {
+      "query_id": "wz-0133",
+      "question": "吕费克在第二次世界大战期间是什么活动中心？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3093733"
+      ],
+      "returned": [
+        "wiki_3093733",
+        "wiki_3116859",
+        "wiki_3018706",
+        "wiki_2906755",
+        "wiki_3113576",
+        "wiki_3116335",
+        "wiki_3114251",
+        "wiki_3108076",
+        "wiki_2868227",
+        "wiki_3515761"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 21
+    },
+    {
+      "query_id": "wz-0134",
+      "question": "孔卡尔诺市镇实行的自治制度以什么为单位？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3101172"
+      ],
+      "returned": [
+        "wiki_3101172",
+        "wiki_2999111"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 43
+    },
+    {
+      "query_id": "wz-0135",
+      "question": "小指祭影像作品原定2012年9月5日发售，为何延期？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3206033"
+      ],
+      "returned": [
+        "wiki_3206033",
+        "wiki_3341236",
+        "wiki_3471260",
+        "wiki_3151484",
+        "wiki_2907411",
+        "wiki_3168960",
+        "wiki_3112254",
+        "wiki_3364169",
+        "wiki_3253955",
+        "wiki_3360424"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 78
+    },
+    {
+      "query_id": "wz-0136",
+      "question": "“双向合同”签订后县煤运公司向煤矿预付多少货款？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2905886"
+      ],
+      "returned": [
+        "wiki_2905886",
+        "wiki_3342533",
+        "wiki_3264694",
+        "wiki_3476964",
+        "wiki_3270193"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 16
+    },
+    {
+      "query_id": "wz-0137",
+      "question": "2013年6月南投地震导致集集线中断的原因是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3487740"
+      ],
+      "returned": [
+        "wiki_3487740",
+        "wiki_2991989",
+        "wiki_3509826",
+        "wiki_2999210",
+        "wiki_3375132",
+        "wiki_2927623",
+        "wiki_2928792",
+        "wiki_3531825",
+        "wiki_3225327",
+        "wiki_3470223"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 110
+    },
+    {
+      "query_id": "wz-0138",
+      "question": "平井坚在《Ken's Bar II》中与哪位日本国宝级歌手合唱《Stardust》？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3334420"
+      ],
+      "returned": [
+        "wiki_3334420",
+        "wiki_3176678",
+        "wiki_3446451",
+        "wiki_3380296",
+        "wiki_2942493",
+        "wiki_3204620",
+        "wiki_3391031",
+        "wiki_3320082",
+        "wiki_2994530"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 72
+    },
+    {
+      "query_id": "wz-0139",
+      "question": "《神偷奶爸2》中克莉丝汀·薇格饰演什么角色？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3355372"
+      ],
+      "returned": [
+        "wiki_3355372",
+        "wiki_3360424",
+        "wiki_3515761",
+        "wiki_3573307",
+        "wiki_3176678",
+        "wiki_3380296",
+        "wiki_3229900",
+        "wiki_3151484"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 93
+    },
+    {
+      "query_id": "wz-0141",
+      "question": "鹿谷阴谋中平清盛与后白河院的关系如何变化？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3175629"
+      ],
+      "returned": [
+        "wiki_3175629",
+        "wiki_3062262",
+        "wiki_3335674",
+        "wiki_3328989",
+        "wiki_3324524",
+        "wiki_2859924",
+        "wiki_2875950",
+        "wiki_2877790"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 31
+    },
+    {
+      "query_id": "wz-0142",
+      "question": "兰州轨道交通1号线全长多少千米、设多少站？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3155707"
+      ],
+      "returned": [
+        "wiki_3155707",
+        "wiki_3422266",
+        "wiki_3011835",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_2928792",
+        "wiki_3469823"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 36
+    },
+    {
+      "query_id": "wz-0143",
+      "question": "西村贤太凭《苦役列车》与谁合得第144回芥川奖？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3527359"
+      ],
+      "returned": [
+        "wiki_3527359",
+        "wiki_2989902",
+        "wiki_3402726",
+        "wiki_2991989",
+        "wiki_3379272",
+        "wiki_3174944",
+        "wiki_3343307",
+        "wiki_3229330",
+        "wiki_3348250",
+        "wiki_3167870"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 39
+    },
+    {
+      "query_id": "wz-0144",
+      "question": "花儿乐队在演唱哪首歌时大张伟突然流泪？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3402726"
+      ],
+      "returned": [
+        "wiki_3402726",
+        "wiki_2922897",
+        "wiki_2879052",
+        "wiki_3478051",
+        "wiki_3325573",
+        "wiki_3336660",
+        "wiki_3525471",
+        "wiki_3112254",
+        "wiki_2861662"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 22
+    },
+    {
+      "query_id": "wz-0145",
+      "question": "南京地铁5号线列车造型与哪条线路列车相似？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2928792"
+      ],
+      "returned": [
+        "wiki_2928792",
+        "wiki_3011835",
+        "wiki_3476964",
+        "wiki_3348250",
+        "wiki_3097034",
+        "wiki_3155707"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 24
+    },
+    {
+      "query_id": "wz-0146",
+      "question": "阿努纳奇与苏美尔被称为伊吉吉的天神是什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3066897"
+      ],
+      "returned": [
+        "wiki_3066897",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_2944385",
+        "wiki_3360424",
+        "wiki_2927623",
+        "wiki_3438622",
+        "wiki_3105947",
+        "wiki_3375132",
+        "wiki_3419897",
+        "wiki_3011655"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 17
+    },
+    {
+      "query_id": "wz-0147",
+      "question": "朱迪·福斯特是史上第几位主演电影仅入围一项且获奖的演员？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3389066"
+      ],
+      "returned": [
+        "wiki_3389066",
+        "wiki_3257331",
+        "wiki_3403532",
+        "wiki_3360109",
+        "wiki_3463983",
+        "wiki_2996520"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 37
+    },
+    {
+      "query_id": "wz-0148",
+      "question": "山本元柳斋重国在得知旅祸闯入瀞灵廷后做了什么决定？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2980803"
+      ],
+      "returned": [
+        "wiki_2980803",
+        "wiki_2927623",
+        "wiki_3433174",
+        "wiki_3459754",
+        "wiki_2944385",
+        "wiki_2878352"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 40
+    },
+    {
+      "query_id": "wz-0149",
+      "question": "能仁家商以多少连胜夺得队史首冠？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3177148"
+      ],
+      "returned": [
+        "wiki_3177148",
+        "wiki_3251877",
+        "wiki_3395144",
+        "wiki_3527799",
+        "wiki_3200985",
+        "wiki_3438251",
+        "wiki_2858797",
+        "wiki_3530399",
+        "wiki_3242638"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 9
+    },
+    {
+      "query_id": "wz-0150",
+      "question": "黎干在四川岷山隐居了多长时间？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3455102"
+      ],
+      "returned": [
+        "wiki_3455102",
+        "wiki_2988456",
+        "wiki_2944985",
+        "wiki_2959278",
+        "wiki_3447573",
+        "wiki_3142590",
+        "wiki_2865649",
+        "wiki_3257331",
+        "wiki_2911475",
+        "wiki_2966462"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 48
+    },
+    {
+      "query_id": "wz-0151",
+      "question": "香港加拿大国际学校要求每位一年级学生必须购买什么设备？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3457036"
+      ],
+      "returned": [
+        "wiki_2887003",
+        "wiki_3457036",
+        "wiki_3536144",
+        "wiki_3011835",
+        "wiki_3209469",
+        "wiki_2970714",
+        "wiki_3041524",
+        "wiki_3149558"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 118
+    },
+    {
+      "query_id": "wz-0152",
+      "question": "圣赫勒拿的国际电话区号是多少？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3154767"
+      ],
+      "returned": [
+        "wiki_3154767",
+        "wiki_3482519",
+        "wiki_3513658",
+        "wiki_3209469",
+        "wiki_2876467",
+        "wiki_2939809",
+        "wiki_2879052",
+        "wiki_3202731"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 32
+    },
+    {
+      "query_id": "wz-0153",
+      "question": "1984年北戴河站南侧新建旅客站房面积多少平方米？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3130080"
+      ],
+      "returned": [
+        "wiki_3130080",
+        "wiki_3208715",
+        "wiki_3260155",
+        "wiki_3066401",
+        "wiki_2999210",
+        "wiki_3157761",
+        "wiki_2958053",
+        "wiki_3138166",
+        "wiki_2920469",
+        "wiki_3383020"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 138
+    },
+    {
+      "query_id": "wz-0154",
+      "question": "2004年长江大道拓宽时经石家庄市文物局认定的文物共有多少件？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3382747"
+      ],
+      "returned": [
+        "wiki_3382747",
+        "wiki_3437125",
+        "wiki_3383020",
+        "wiki_3138166",
+        "wiki_3118632",
+        "wiki_3105575",
+        "wiki_3113576",
+        "wiki_3105155",
+        "wiki_3098779",
+        "wiki_3018706"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 46
+    },
+    {
+      "query_id": "wz-0155",
+      "question": "濑奈纯出生于日本哪里？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3200342"
+      ],
+      "returned": [
+        "wiki_3224392",
+        "wiki_3018792",
+        "wiki_2877790",
+        "wiki_3383808",
+        "wiki_3568289",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3105155",
+        "wiki_2966462",
+        "wiki_2959278",
+        "wiki_2881358"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 43
+    },
+    {
+      "query_id": "wz-0156",
+      "question": "积极分裂理论中，存在主义危机占主导地位的感情是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2878352"
+      ],
+      "returned": [
+        "wiki_2878352",
+        "wiki_3379569"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 69
+    },
+    {
+      "query_id": "wz-0157",
+      "question": "巴祝大屠杀结束时共有多少名平民丧生？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3560608"
+      ],
+      "returned": [
+        "wiki_3560608",
+        "wiki_2920671",
+        "wiki_3202731",
+        "wiki_3479184"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 81
+    },
+    {
+      "query_id": "wz-0158",
+      "question": "《最后生还者 第I章》的开发由谁领导？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3360424"
+      ],
+      "returned": [
+        "wiki_3360424"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 12
+    },
+    {
+      "query_id": "wz-0159",
+      "question": "曹维恭成为首位来自中国大陆的什么机构雇员？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3477726"
+      ],
+      "returned": [
+        "wiki_3477726",
+        "wiki_3414956",
+        "wiki_3569809",
+        "wiki_3243509",
+        "wiki_3150140",
+        "wiki_2880402",
+        "wiki_2927660",
+        "wiki_3471260",
+        "wiki_3107367",
+        "wiki_2939809"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 20
+    },
+    {
+      "query_id": "wz-0160",
+      "question": "漠北之战中汉武帝派谁出云中夺取河套地区？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3434529"
+      ],
+      "returned": [
+        "wiki_3434529",
+        "wiki_3234362",
+        "wiki_3564557"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 31
+    },
+    {
+      "query_id": "wz-0161",
+      "question": "诺基亚收购的NAVTEQ公司主要经营什么业务？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3531182"
+      ],
+      "returned": [
+        "wiki_3531182",
+        "wiki_2880179",
+        "wiki_2905886",
+        "wiki_3346648",
+        "wiki_3165764",
+        "wiki_3432442",
+        "wiki_2916074",
+        "wiki_3342789",
+        "wiki_3380296"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 37
+    },
+    {
+      "query_id": "wz-0162",
+      "question": "70式自行火箭炮采用什么底盘研制而成？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2972983"
+      ],
+      "returned": [
+        "wiki_2972983",
+        "wiki_3379272",
+        "wiki_2858797",
+        "wiki_3001321",
+        "wiki_2973169",
+        "wiki_2944134",
+        "wiki_3162821",
+        "wiki_2927551",
+        "wiki_2947462",
+        "wiki_3528838"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 22
+    },
+    {
+      "query_id": "wz-0164",
+      "question": "马萨诸塞湾交通局的地铁和公交系统可以使用哪种电子公交卡？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3011835"
+      ],
+      "returned": [
+        "wiki_3011835"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 55
+    },
+    {
+      "query_id": "wz-0165",
+      "question": "拟菌病毒中发现的免疫系统被称为什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3322713"
+      ],
+      "returned": [
+        "wiki_3322713",
+        "wiki_2932613",
+        "wiki_2940673",
+        "wiki_3015549",
+        "wiki_3044636",
+        "wiki_3447573",
+        "wiki_3225327"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 16
+    },
+    {
+      "query_id": "wz-0166",
+      "question": "《蝙蝠侠：缄默》中汤马斯·艾略特与布鲁斯·韦恩是什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3514605"
+      ],
+      "returned": [
+        "wiki_3515761",
+        "wiki_3514605"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.6309297535714574,
+      "mrr_at_k": 0.5,
+      "hit_at_k": 1.0,
+      "latency_ms": 12
+    },
+    {
+      "query_id": "wz-0167",
+      "question": "立法院为天弓三增程型研发编列多少预算？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2869420"
+      ],
+      "returned": [
+        "wiki_2869420",
+        "wiki_3513658",
+        "wiki_3379272",
+        "wiki_2931848",
+        "wiki_3398875",
+        "wiki_3476964",
+        "wiki_3519309"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 29
+    },
+    {
+      "query_id": "wz-0168",
+      "question": "丹尼·格林靠什么成为马刺不可或缺的夺冠拼图？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3356713"
+      ],
+      "returned": [
+        "wiki_3356713",
+        "wiki_3461504",
+        "wiki_3127106",
+        "wiki_2878352",
+        "wiki_3455146",
+        "wiki_3011835"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 46
+    },
+    {
+      "query_id": "wz-0169",
+      "question": "台风查特安过后约有多少名居民住进政府避难所？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3531825"
+      ],
+      "returned": [
+        "wiki_3531825"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 37
+    },
+    {
+      "query_id": "wz-0170",
+      "question": "光复上水站抗议行动首两日约有多少名网民响应？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3017594"
+      ],
+      "returned": [
+        "wiki_3017594",
+        "wiki_3243509",
+        "wiki_3489413",
+        "wiki_2927551",
+        "wiki_3257331"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 47
+    },
+    {
+      "query_id": "wz-0171",
+      "question": "几乎所有珠江口沿海城市的电台都能在哪里接收？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3340020"
+      ],
+      "returned": [
+        "wiki_3340020",
+        "wiki_3470223",
+        "wiki_3482519",
+        "wiki_3155253",
+        "wiki_2878352",
+        "wiki_3381927",
+        "wiki_2929599",
+        "wiki_2868227"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 30
+    },
+    {
+      "query_id": "wz-0172",
+      "question": "阿逊平克溪战役中莫里斯为大陆军做了什么？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3559912"
+      ],
+      "returned": [
+        "wiki_3559912",
+        "wiki_3121868",
+        "wiki_2999111",
+        "wiki_3178097",
+        "wiki_3038667"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 29
+    },
+    {
+      "query_id": "wz-0173",
+      "question": "《帝国》放映时沃荷聘请谁作为放映员？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3425000"
+      ],
+      "returned": [
+        "wiki_3425000",
+        "wiki_2907411",
+        "wiki_3513658",
+        "wiki_3257331",
+        "wiki_3573338"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 36
+    },
+    {
+      "query_id": "wz-0174",
+      "question": "2021年阿宰勒里多境内共有几家游泳池？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3105394"
+      ],
+      "returned": [
+        "wiki_3105394",
+        "wiki_3114251",
+        "wiki_2866486"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 46
+    },
+    {
+      "query_id": "wz-0175",
+      "question": "危全讽被哪支军队击败并失去领地？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3365770"
+      ],
+      "returned": [
+        "wiki_3365770",
+        "wiki_3475452",
+        "wiki_3434529",
+        "wiki_3366707",
+        "wiki_2920671"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 51
+    },
+    {
+      "query_id": "wz-0176",
+      "question": "Xbox One内置了几种不同的操作系统？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3471260"
+      ],
+      "returned": [
+        "wiki_3471260",
+        "wiki_3555520",
+        "wiki_3569809",
+        "wiki_3328989",
+        "wiki_3497750"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 29
+    },
+    {
+      "query_id": "wz-0177",
+      "question": "《假面骑士 Climax Heroes》本作共有多少名假面骑士登场？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3010911"
+      ],
+      "returned": [
+        "wiki_3010911",
+        "wiki_3169975"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 79
+    },
+    {
+      "query_id": "wz-0179",
+      "question": "徐自强的律师向哪个机关声请释宪？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3083691"
+      ],
+      "returned": [
+        "wiki_3083691",
+        "wiki_3474900",
+        "wiki_3418953",
+        "wiki_3530397",
+        "wiki_3513658",
+        "wiki_3330104",
+        "wiki_3131470",
+        "wiki_3515766"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 6
+    },
+    {
+      "query_id": "wz-0180",
+      "question": "金承艺在墨尔本大学东亚研究系担任什么职务？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2889117"
+      ],
+      "returned": [
+        "wiki_2889117",
+        "wiki_3418953",
+        "wiki_2882361",
+        "wiki_3419897",
+        "wiki_2944385",
+        "wiki_3153634",
+        "wiki_3019618",
+        "wiki_3512915",
+        "wiki_3041524",
+        "wiki_3224392"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 21
+    },
+    {
+      "query_id": "wz-0181",
+      "question": "成田铁道在哪一年被认定为轻便铁道？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2966462"
+      ],
+      "returned": [
+        "wiki_2966462",
+        "wiki_3216874",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_2954737"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 32
+    },
+    {
+      "query_id": "wz-0182",
+      "question": "乙坂智子认为弘化寺的创建反映了什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3335674"
+      ],
+      "returned": [
+        "wiki_3335674"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 32
+    },
+    {
+      "query_id": "wz-0183",
+      "question": "2020年勒蓬泰市镇人口数量是多少？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3018448"
+      ],
+      "returned": [
+        "wiki_3018448",
+        "wiki_3105947",
+        "wiki_3011582",
+        "wiki_2906755",
+        "wiki_3105155"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 45
+    },
+    {
+      "query_id": "wz-0184",
+      "question": "《问题儿童都来自异世界？》中诸神联合共同体据说隶属的神群有哪些？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2934699"
+      ],
+      "returned": [
+        "wiki_2878352",
+        "wiki_2933966",
+        "wiki_2934699",
+        "wiki_3368188",
+        "inj-mch-demo-mch-demo-001",
+        "wiki_3066897",
+        "wiki_3398875",
+        "wiki_3414956",
+        "wiki_3298080",
+        "wiki_3347010"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.5,
+      "mrr_at_k": 0.3333333333333333,
+      "hit_at_k": 1.0,
+      "latency_ms": 30
+    },
+    {
+      "query_id": "wz-0185",
+      "question": "《二十四诗品》认为每种风格用什么形式加以说明？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3184444"
+      ],
+      "returned": [
+        "wiki_3184444",
+        "wiki_3049403",
+        "wiki_2919390",
+        "wiki_3573307",
+        "wiki_3395980",
+        "wiki_2878352",
+        "wiki_3560337",
+        "wiki_2858797",
+        "wiki_2927623",
+        "wiki_2954737"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 47
+    },
+    {
+      "query_id": "wz-0186",
+      "question": "炉石传说一个扩展包里有几张专家级卡牌？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3395144"
+      ],
+      "returned": [
+        "wiki_3395144"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 26
+    },
+    {
+      "query_id": "wz-0187",
+      "question": "勒菲弗的墓穴与哪位元帅相邻？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3178097"
+      ],
+      "returned": [
+        "wiki_3178097",
+        "wiki_3155243",
+        "wiki_2888839",
+        "wiki_3438786"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 16
+    },
+    {
+      "query_id": "wz-0189",
+      "question": "为什么转炉炼钢重新成为当代炼钢的主流？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3538311"
+      ],
+      "returned": [
+        "wiki_3538311",
+        "wiki_3495362",
+        "wiki_2944385",
+        "wiki_3389066",
+        "wiki_3471522",
+        "wiki_3216874",
+        "wiki_3542338",
+        "wiki_3324524"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 12
+    },
+    {
+      "query_id": "wz-0190",
+      "question": "《世界奇妙物语 2013年 春季特别篇》于哪一天播出？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3532444"
+      ],
+      "returned": [
+        "wiki_3532444",
+        "wiki_2987821",
+        "wiki_3011835",
+        "wiki_3418953",
+        "wiki_3241913",
+        "wiki_2907411",
+        "wiki_3519309",
+        "wiki_3033479",
+        "wiki_3396428",
+        "wiki_3534330"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 92
+    },
+    {
+      "query_id": "wz-0191",
+      "question": "蓝宝科技推出的全球首块1GHz显示卡型号是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3448359"
+      ],
+      "returned": [
+        "wiki_3448359",
+        "wiki_3402372",
+        "wiki_2927551",
+        "wiki_2954737",
+        "wiki_3569809",
+        "wiki_3324524",
+        "wiki_2939608",
+        "wiki_3346648"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 47
+    },
+    {
+      "query_id": "wz-0192",
+      "question": "根据调查，多少百分比的受访者要求撤回德育及国民教育科？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2936810"
+      ],
+      "returned": [
+        "wiki_2936810",
+        "wiki_2997678",
+        "wiki_3016361",
+        "wiki_2876211",
+        "wiki_3506009"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 20
+    },
+    {
+      "query_id": "wz-0193",
+      "question": "距离蒙梅迪最近的民用航空站是哪座机场？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3113576"
+      ],
+      "returned": [
+        "wiki_3113576",
+        "wiki_3018448",
+        "wiki_3114251",
+        "wiki_3101277",
+        "wiki_3105575",
+        "wiki_3089596",
+        "wiki_3112888",
+        "wiki_2999111",
+        "wiki_3101172",
+        "wiki_3105947"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 16
+    },
+    {
+      "query_id": "wz-0194",
+      "question": "《天生一对》中格林布拉特认为斯威夫特扮演了什么角色？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3525471"
+      ],
+      "returned": [
+        "wiki_3525471"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 58
+    },
+    {
+      "query_id": "wz-0195",
+      "question": "截至2021年1月勒蓬泰境内共有多少所幼儿园、小学和初级中学？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3018448"
+      ],
+      "returned": [
+        "wiki_3018448",
+        "wiki_2906755",
+        "wiki_3105394",
+        "wiki_3105947",
+        "wiki_3107175",
+        "wiki_3089596",
+        "wiki_3108076",
+        "wiki_3105155",
+        "wiki_3099831",
+        "wiki_3100487"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 69
+    },
+    {
+      "query_id": "wz-0196",
+      "question": "1933年马仲英与谁企图联手倒盛、分治新疆？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2998577"
+      ],
+      "returned": [
+        "wiki_2998577",
+        "wiki_2877753",
+        "wiki_3501305",
+        "wiki_2858639",
+        "wiki_3512915",
+        "wiki_2866627",
+        "wiki_3411982",
+        "wiki_3184353"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 31
+    },
+    {
+      "query_id": "wz-0197",
+      "question": "中华基督教会方润华小学的校园环境如何？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3122490"
+      ],
+      "returned": [
+        "wiki_2927551",
+        "wiki_2987821",
+        "wiki_2952950",
+        "wiki_2973506",
+        "wiki_2887003",
+        "wiki_2919465",
+        "wiki_3122490",
+        "wiki_3155143",
+        "wiki_3475452"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 0.3333333333333333,
+      "mrr_at_k": 0.14285714285714285,
+      "hit_at_k": 1.0,
+      "latency_ms": 25
+    },
+    {
+      "query_id": "wz-0198",
+      "question": "1783年大流星在大气层内前进多少公里后破裂？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3536795"
+      ],
+      "returned": [
+        "wiki_3536795",
+        "wiki_3509826",
+        "wiki_3072568",
+        "wiki_2925636",
+        "wiki_2878352"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 76
+    },
+    {
+      "query_id": "wz-0199",
+      "question": "《恶魔高校D×D》中京都妖怪总大将九尾狐是谁？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2888839"
+      ],
+      "returned": [
+        "wiki_2888839",
+        "wiki_2894813",
+        "wiki_3152564",
+        "wiki_3174944",
+        "wiki_3057869",
+        "wiki_3323871",
+        "wiki_3491277",
+        "wiki_2989902"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 30
+    },
+    {
+      "query_id": "wz-0200",
+      "question": "1931年吴山在华侨救国经济委员会担任什么职务？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2865649"
+      ],
+      "returned": [
+        "wiki_2865649",
+        "wiki_2882609",
+        "wiki_3419897",
+        "wiki_3529384",
+        "wiki_3153634",
+        "wiki_3418953",
+        "wiki_3500585",
+        "wiki_2882361",
+        "wiki_3019618",
+        "wiki_3408903"
+      ],
+      "recall_at_5": 1.0,
+      "recall_at_k": 1.0,
+      "ndcg_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "hit_at_k": 1.0,
+      "latency_ms": 29
+    }
+  ]
+}

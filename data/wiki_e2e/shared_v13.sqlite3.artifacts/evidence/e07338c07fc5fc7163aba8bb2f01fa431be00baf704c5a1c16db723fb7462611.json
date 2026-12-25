@@ -1,0 +1,1 @@
+{"attempts":1,"case_id":"mh-0001","dataset_id":"QA-D3","error_codes":[2003],"evidence_id":"1b51ee9d79874e5784e183b0131c00f5","k":10,"metadata":{"called_at":"2026-12-21T14:36:30.043395+00:00","elapsed_ms":10004,"probe_version":null,"response":null},"payload_digest":null,"probe":"retrieve"}

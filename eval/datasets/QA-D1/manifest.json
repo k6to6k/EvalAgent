@@ -1,0 +1,7 @@
+{
+  "name": "QA-D1",
+  "n_cases": 192,
+  "sha256": "a7693bffcb69e9ef64bc52192d637515559a524f153dfe0cfc9633f1ff165055",
+  "purpose": "同域检索与排序质量：语料原有题",
+  "derived_from": "kb/demo_zh_wiki/qa.jsonl"
+}

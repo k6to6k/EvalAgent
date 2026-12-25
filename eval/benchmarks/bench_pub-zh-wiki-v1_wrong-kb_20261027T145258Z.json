@@ -1,0 +1,420 @@
+{
+  "benchmark": {
+    "name": "pub-zh-wiki-v1",
+    "version": "1.0.0",
+    "title": "中文维基公开检索基线（迷你版）",
+    "language": "zh",
+    "license": "CC BY-SA 4.0",
+    "source": "kb/wiki_zh（wikimedia/wikipedia 20231101.zh 快照，经 build_open_kb 清洗）",
+    "doc_count": 500,
+    "query_count": 192,
+    "qrel_count": 192,
+    "corpus_sha256": "8af1e713a388da6fdd6027dddc35fab2aa17a940c764971c3acbfe74bebbf5c9",
+    "qrels_sha256": "deefd26ade6ce05eca053596f622c05c29ed812d7eb430708e050e847a1d8db9",
+    "disclaimer": "题目由块级 gold 反推生成（措辞贴近原文），分数偏乐观，只用于验证“语料随题发行”的评测机制与跨系统对比，不作为 SOTA 或绝对水位；也不代表真实用户提问分布。"
+  },
+  "system": {
+    "adapter": "openkb",
+    "base_url": "http://127.0.0.1:8130",
+    "kb": "demo_kb",
+    "retriever": null,
+    "k": 10,
+    "fetch_k": 10
+  },
+  "run": {
+    "started_at": "2026-10-27T14:52:56+00:00",
+    "duration_s": 1.57,
+    "n_queries": 20,
+    "status": "corpus_mismatch",
+    "reason": "返回文档中只有 0.0% 属于本基准语料；目标库很可能没有导入这份语料，指标会变成假 0，拒绝打分",
+    "corpus_overlap": 0.0
+  },
+  "metrics": {},
+  "latency": {
+    "p50_ms": 73,
+    "p95_ms": 119,
+    "mean_ms": 69.7
+  },
+  "per_query": [
+    {
+      "query_id": "wz-0001",
+      "question": "古畑奈和在综艺节目现场示范后获得哪些资深艺人的好评？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3349332"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 132
+    },
+    {
+      "query_id": "wz-0002",
+      "question": "哪条铁路于1846年建成通车并途经沙托兰？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3101159"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 119
+    },
+    {
+      "query_id": "wz-0003",
+      "question": "伊尔斯·科赫被指控谋杀哪种犯人并剥下人皮做纪念品？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3186139"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 114
+    },
+    {
+      "query_id": "wz-0004",
+      "question": "黄岩在哪一年出任中共淮南区党委委员？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3515766"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 73
+    },
+    {
+      "query_id": "wz-0005",
+      "question": "《勇者斗恶龙怪兽篇2》的《鲁卡》和《伊尔》在日本何时发售？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3341236"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 37
+    },
+    {
+      "query_id": "wz-0006",
+      "question": "第八世帕巴拉与强巴林寺有什么关系？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3366774"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 57
+    },
+    {
+      "query_id": "wz-0007",
+      "question": "台辉高速公路的全长约为多少千米？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3516113"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 52
+    },
+    {
+      "query_id": "wz-0008",
+      "question": "红米手机在小米产品线中最早支持什么功能？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3569809"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 74
+    },
+    {
+      "query_id": "wz-0009",
+      "question": "2021年吉隆坡轻快铁相撞事故有多少名乘客受伤？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_2927623"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 60
+    },
+    {
+      "query_id": "wz-0010",
+      "question": "杭州地铁火车东站站是哪两条线路的换乘站？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3097034"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 84
+    },
+    {
+      "query_id": "wz-0011",
+      "question": "克勒茨瓦尔德的现任市长是谁？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3114251"
+      ],
+      "returned": [
+        "年假与报销",
+        "报销与运维"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 45
+    },
+    {
+      "query_id": "wz-0012",
+      "question": "信长星接替谁出任中共青海省委书记？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_3512915"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 44
+    },
+    {
+      "query_id": "wz-0013",
+      "question": "积极分裂理论中第一层和第五层的共同特点是什么？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_2878352"
+      ],
+      "returned": [
+        "年假与报销",
+        "报销与运维"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 43
+    },
+    {
+      "query_id": "wz-0014",
+      "question": "魏家祥在2008年被谁委任为教育部副部长？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2927551"
+      ],
+      "returned": [
+        "年假与报销",
+        "报销与运维"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 43
+    },
+    {
+      "query_id": "wz-0016",
+      "question": "世界上第一份中文报刊于1815年在何地印刷？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3262213"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 47
+    },
+    {
+      "query_id": "wz-0017",
+      "question": "2018年萨尔特河畔萨布莱境内共有多少套各类住房？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3476455"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 75
+    },
+    {
+      "query_id": "wz-0018",
+      "question": "内侧三角六边形二十面体有多少个面、边和顶点？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3470700"
+      ],
+      "returned": [
+        "年假与报销",
+        "报销与运维"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 60
+    },
+    {
+      "query_id": "wz-0019",
+      "question": "万世桥车站的初代站房由谁设计？",
+      "type": "fact",
+      "answerable": true,
+      "gold": [
+        "wiki_3523186"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 73
+    },
+    {
+      "query_id": "wz-0020",
+      "question": "加州火车摩根山丘站主要服务哪类人群？",
+      "type": "relation",
+      "answerable": true,
+      "gold": [
+        "wiki_2876467"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 79
+    },
+    {
+      "query_id": "wz-0021",
+      "question": "“Châteaulin”最早于哪一年以拉丁语形式被记载？",
+      "type": "number",
+      "answerable": true,
+      "gold": [
+        "wiki_3101159"
+      ],
+      "returned": [
+        "报销与运维",
+        "年假与报销"
+      ],
+      "recall_at_5": 0.0,
+      "recall_at_k": 0.0,
+      "ndcg_at_k": 0.0,
+      "mrr_at_k": 0.0,
+      "hit_at_k": 0.0,
+      "latency_ms": 83
+    }
+  ]
+}

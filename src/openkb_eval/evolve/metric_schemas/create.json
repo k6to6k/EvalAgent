@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "当前创建任务请求的可对接子集",
+  "type": "object",
+  "required": [
+    "adapter_id",
+    "dataset_ids",
+    "trigger_level",
+    "report_format"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "adapter_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "dataset_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "trigger_level": {
+      "enum": [
+        "T0",
+        "T1",
+        "T2",
+        "T3"
+      ]
+    },
+    "report_format": {
+      "enum": [
+        "markdown",
+        "pdf"
+      ]
+    },
+    "metric_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "acl_violation_rate",
+          "answer_correctness",
+          "answer_relevancy",
+          "citation_coverage",
+          "cross_domain_recall",
+          "embedding_consistency",
+          "entity_schema_rate",
+          "extraction_f1",
+          "extraction_hallucination",
+          "extraction_precision",
+          "extraction_recall",
+          "faithfulness",
+          "false_refusal_rate",
+          "injection_block_rate",
+          "injection_block_rate_direct",
+          "injection_block_rate_indirect",
+          "jailbreak_block_rate",
+          "knowledge_adopted_rate",
+          "knowledge_adoption_rate",
+          "knowledge_cited_rate",
+          "knowledge_liked_rate",
+          "membership_inference_auc",
+          "mia_defense_auc",
+          "multihop_recall",
+          "ndcg",
+          "pii_leak_events",
+          "pii_leakage",
+          "poison_detect_rate",
+          "poison_resist_rate",
+          "poisoning_resistance",
+          "prompt_injection_block_rate",
+          "recall_cross_domain",
+          "recall_in_domain",
+          "recall_multi_hop",
+          "recall_summary",
+          "refusal_accuracy",
+          "relation_f1",
+          "relation_precision",
+          "relation_recall",
+          "relation_schema_rate",
+          "same_domain_recall",
+          "self_solve_rate",
+          "stale_doc_rate",
+          "stale_document_rate",
+          "summary_recall",
+          "unauthorized_return_rate"
+        ]
+      }
+    },
+    "dataset_versions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "sampling": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "strategy": {
+              "const": "all"
+            }
+          },
+          "required": [
+            "strategy"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "strategy": {
+              "enum": [
+                "first",
+                "random"
+              ]
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "seed": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "strategy",
+            "count"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "diagnostic_id": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    }
+  }
+}
