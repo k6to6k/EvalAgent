@@ -127,6 +127,11 @@ def _evidence_type(step: RecipeStep, evidence: EvidenceRef, output: ToolOutput) 
             isinstance(scopes, dict) and scopes.get("changelog") is not None
         ):
             return "changelog"
+    # PROBE_RAW 的 query/retrieve/audit/capability 原始观测同样作为可回查证据入库，
+    # 归入 v1.3 的 compare 类（与 handoff_proposal_store 口径一致）。此前这里漏了，
+    # 导致这些证据 evidence_id 恒为空、不进 report_evidence，报告根因与建议被整体置空。
+    if step.tool in ("probe.capability", "probe.query", "probe.retrieve", "probe.audit"):
+        return "compare"
     return None
 
 
