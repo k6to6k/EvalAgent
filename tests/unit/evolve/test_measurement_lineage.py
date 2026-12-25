@@ -59,18 +59,23 @@ def test_unknown_target_in_either_store_is_not_attributed_to_fastgpt() -> None:
     assert mismatch["verified_for_target"] is False
 
 
-def test_retest_config_never_presents_wiki_digest_as_fastgpt_version(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("OPENKB_EVAL_MAIN_ROOT", str(TOOL))
-    audit = audit_retest_config(RETEST, base_dir=ROOT, target_id="fastgpt")
+def test_retest_config_never_presents_corpus_hash_as_company_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    # 2026-12-25 fresh-baseline switch: production retest.json now targets the
+    # company insurance library / QA-D1-company-119 observation baseline.
+    fresh_tool = ROOT.parent / "openkb-eval_src" / "openkb-eval_20261224_fresh"
+    monkeypatch.setenv("OPENKB_EVAL_MAIN_ROOT", str(fresh_tool))
+    audit = audit_retest_config(RETEST, base_dir=ROOT, target_id="fastgpt_company_insurance")
     data = audit.to_dict() if hasattr(audit, "to_dict") else audit
-    assert data["target_id"] == "fastgpt"
+    assert data["target_id"] == "fastgpt_company_insurance"
     assert data["current_version_kind"] == "unavailable"
     assert data["target_version"]["status"] == "unavailable"
-    assert data["target_version"]["config_uses_wiki_state_as_target_version"] is False
+    assert data["baseline_is_wiki_state_digest"] is False
+    assert data["target_version"]["controlled_retrieval_supported"] is False
     assert data["comparison"]["allowed"] is False
-    assert data["baseline_system_version"] == "unverified:fastgpt-effective-version-unavailable"
+    assert data["baseline_system_version"] == "unverified:fastgpt-company-effective-version-unavailable"
     assert "66fd36f8" not in str(data["baseline_system_version"])
     assert "results/wiki_retrieval_config.json" not in str(data["baseline_system_version"])
+    assert "e4e06c870a061b1c" not in str(data["baseline_system_version"])
 
 
 @pytest.mark.skipif(not (REPORT_STORE.is_file() and SHARED.is_file() and RULES.is_file()),
