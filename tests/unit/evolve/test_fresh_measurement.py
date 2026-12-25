@@ -13,14 +13,14 @@ from openkb_eval.evolve.management.common import ApiError, RequestMeta
 from openkb_eval.evolve.report_store_retest import build_fresh_measurement_provider
 
 ROOT = Path(__file__).resolve().parents[3]
-TOOL = ROOT.parent / "openkb-eval_src" / "openkb-eval-main" / "openkb-eval-main"
+TOOL = ROOT.parent / "openkb-eval_src" / "openkb-eval_20261224_fresh"
 CONFIG = ROOT / "config" / "retest.json"
 
 
 @pytest.fixture()
 def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FreshMeasurementService:
-    if not (TOOL / "eval" / "report_store.db").is_file():
-        pytest.skip("real tool report_store not provisioned (external read-only data)")
+    if not (TOOL / "eval" / "report_store_company_119.db").is_file():
+        pytest.skip("fresh company report_store not provisioned (external read-only data)")
     monkeypatch.setenv("OPENKB_EVAL_MAIN_ROOT", str(TOOL))
     monkeypatch.setenv("OPENKB_EVALAGENT_PROBE_TOKEN", "unit-token")
     provider = build_fresh_measurement_provider(CONFIG, measurements_dir=tmp_path / "measurements")
@@ -36,11 +36,11 @@ def test_build_and_readiness_locks_metric_k_dataset_and_unverified_version(servi
     assert ready["wired"] is True and ready["runner_ok"] is True
     assert ready["metric_ids"] == ["recall_in_domain"]
     assert ready["k"] == 5
-    assert ready["target_id"] == "fastgpt" and ready["adapter_id"] == "fg_whitebox"
+    assert ready["target_id"] == "fastgpt_company_insurance" and ready["adapter_id"] == "fg_whitebox_company"
     assert ready["track"] == "PUBLIC"
-    assert ready["dataset_id"] == "QA-D1" and ready["dataset_version"] == "ed723a175597a21a"
+    assert ready["dataset_id"] == "QA-D1" and ready["dataset_version"] == "7096430d542668be"
     assert ready["formal"] is True and ready["system_version_bound"] is False
-    assert ready["system_version"] == "unverified:fastgpt-effective-version-unavailable"
+    assert ready["system_version"] == "unverified:fastgpt-company-effective-version-unavailable"
     assert ready["task_id_prefix"] == "MEASURE"
     assert service.provider.require_system_version is False  # observation only
 
@@ -56,10 +56,10 @@ def test_request_is_deterministic_for_same_key_and_never_binds_real_version(serv
     assert req1.scope == req2.scope and req1.system_version == req2.system_version
     assert req1.binding.request_id != req3.binding.request_id
     assert req1.system_version == service.provider.baseline_system_version
-    assert req1.source_task_id == "RUN-20261220-0002"
-    assert req1.source_batch_id == "e5bc16dffc724ff7930a2324bbb1a8c6"
-    assert req1.scope.target_id == "fastgpt"
-    assert req1.scope.datasets[0].dataset_version == "ed723a175597a21a"
+    assert req1.source_task_id == "RUN-20261224-0001"
+    assert req1.source_batch_id == "11dadfa2a1324bb387b3d7be9dad9dea"
+    assert req1.scope.target_id == "fastgpt_company_insurance"
+    assert req1.scope.datasets[0].dataset_version == "7096430d542668be"
     assert service.provider._task_id(rid1) == "MEASURE-" + __import__("hashlib").sha256(rid1.encode()).hexdigest()[:20]
 
 

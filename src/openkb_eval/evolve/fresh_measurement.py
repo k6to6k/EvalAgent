@@ -239,7 +239,11 @@ def build_eval_handoff(
         "baseline": {
             "source_task_id": source_task_id,
             "source_batch_id": source_batch_id,
-            "acceptance": "评测侧 2026-12-23 认可 RUN-20261220-0002/e5bc 为 QA-D1 正式前测基线；measurement_only=true",
+            "acceptance": (
+                "当前观察基线 source="
+                f"{source_task_id or '?'} / {source_batch_id or '?'}；仅 measurement_only、gain=false；"
+                "评测侧正式达标/收益另确认"
+            ),
             "measurement_only": True,
             "gain_confirmation_eligible": False,
             "same_window_baseline_advice": SAME_WINDOW_BASELINE_ADVICE,
@@ -334,7 +338,7 @@ class FreshMeasurementService:
             "metric_ids": list(self.metric_ids),
             "k": self.k,
             "formal": True,
-            "system_version": "unverified:fastgpt-effective-version-unavailable",
+            "system_version": self.provider.baseline_system_version,
             "system_version_bound": False,
             "measurements_dir": str(self.provider.retests_dir),
             "task_id_prefix": self.provider.task_id_prefix,
