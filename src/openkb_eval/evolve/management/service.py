@@ -3307,8 +3307,8 @@ class ManagementService:
         if measurement is None:
             raise ApiError(
                 3003,
-                "fresh_measurement 未装配：需要可用的真实 Runner 配置、8110 探针、"
-                "已认可的 D1 前测基线与独立测量目录；拒绝用历史批次或复制报告库冒充",
+                "fresh_measurement 未装配：需要可用的真实 Runner 配置、目标探针/新测量 Provider、"
+                "已认可的前测基线与独立测量目录；拒绝用历史批次或复制报告库冒充",
             )
         return measurement
 

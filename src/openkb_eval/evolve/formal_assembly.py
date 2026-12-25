@@ -554,15 +554,25 @@ def _metric_capability(settings: AgentSettings) -> dict[str, Any]:
         items = data.get("items")
         if not isinstance(items, list):
             return _cap(name, False, "Eval Provider 指标读取返回格式无效", kind="provider", url=cases_url)
+        provider_fresh = bool(provider.get("fresh_measurement") is True)
         return _cap(
             name, True,
-            "Eval Provider 健康且指标端点可达（仅历史/已存结果，不构成新复测）",
+            (
+                "Eval Provider 健康且声明支持 fresh_measurement（需串行调用；观察态样本不足 200 不得出灯）"
+                if provider_fresh else
+                "Eval Provider 健康且指标端点可达（仅历史/已存结果，不构成新复测）"
+            ),
             kind="provider", provider="openkb-eval-generic", url=cases_url,
             target_id=provider.get("target_id"), adapter_id=provider.get("adapter_id"),
             dataset_version=provider.get("dataset_version"),
             tasks_list_supported=False, cases_count=len(items),
-            fresh_measurement=False,
-            note="通用 Provider 按 profile/任务等级/题卷版本读取已存结果，不重算；不能据此签署新复测",
+            fresh_measurement=provider_fresh,
+            note=(
+                "通用 Provider 声明支持 fresh_measurement（如公司库 8901），"
+                "单次结果仍须按样本量/qualification 判断，不自动代表正式达标"
+                if provider_fresh else
+                "通用 Provider 按 profile/任务等级/题卷版本读取已存结果，不重算；不能据此签署新复测"
+            ),
         )
     url = base + "/tasks/list?limit=1"
     status, data, error = _http_json(url, headers={"Authorization": f"Bearer {token}"})
@@ -944,29 +954,49 @@ def inspect_formal_capabilities(
             wired = bool(measurement_wiring.get("wired"))
             runner_ok = bool(measurement_wiring.get("runner_ok"))
             baseline_ok = bool(baseline_report and baseline_report.get("qualified"))
-            fresh = bool(probe_cap.get("available") and wired and runner_ok and baseline_ok)
+            provider_fresh = bool(
+                metric_cap.get("available") and metric_cap.get("kind") == "provider"
+                and metric_cap.get("fresh_measurement") is True
+            )
+            runner_fresh = bool(probe_cap.get("available") and wired and runner_ok and baseline_ok)
+            fresh = bool(runner_fresh or provider_fresh)
+            probe_url_label = (settings.services.probe.base_url or "").strip() or "目标探针"
             reasons = []
             if not probe_cap.get("available"):
-                reasons.append("8110 探针不可达")
+                reasons.append(f"探针不可达（{probe_url_label}）")
             if not wired:
                 reasons.append("未装配真实新测量 provider：" + str(measurement_wiring.get("error") or "unknown"))
             if not runner_ok:
                 reasons.append("Runner 缺少身份 flags / fg_whitebox / --metric-ids 能力")
             if not baseline_ok:
-                reasons.append("前测基线尚未通过资格（e5bc 测量认可未生效）")
+                reasons.append("前测基线尚未通过资格检查")
+            if runner_fresh:
+                fresh_msg = f"已装配真实 Runner 新测量：{probe_url_label} 探针 + 认可基线 + 独立落库/回读"
+                fresh_source = "formal_entry_runner"
+                fresh_kind = "report_store_runner"
+            elif provider_fresh:
+                fresh_msg = (
+                    "已联通支持 fresh_measurement 的 Eval Provider"
+                    "（如公司库 8901；样本不足 200 时仍仅作 observation，不构成正式达标）"
+                )
+                fresh_source = "eval_provider_fresh"
+                fresh_kind = "provider"
+            else:
+                fresh_msg = "新测量暂不可用：" + "；".join(reasons)
+                fresh_source = "formal_entry_runner"
+                fresh_kind = "report_store_runner"
             capabilities.append(_cap(
                 "fresh_measurement", fresh,
-                "已装配真实 Runner 新测量：8110 探针 + 认可 D1 基线 + 独立落库/回读"
-                if fresh else "新测量暂不可用：" + "；".join(reasons),
-                source="formal_entry_runner",
-                provider_kind="report_store_runner",
+                fresh_msg,
+                source=fresh_source,
+                provider_kind=fresh_kind,
                 runner_ok=runner_ok,
                 baseline_accepted=bool(
                     baseline_report and (baseline_report.get("acceptance") or {}).get("matched")
                 ),
                 measurement_wiring=dict(measurement_wiring),
                 metric_provider_kind=metric_cap.get("kind"),
-                note="与 8900 只读历史 Provider 分开；不改变指标口径/K/门槛",
+                note="与只读历史 Provider（如 8900）分开；不改变指标口径/K/门槛",
             ))
         else:
             fresh = bool(metric_cap.get("available") and metric_cap.get("fresh_measurement", True))

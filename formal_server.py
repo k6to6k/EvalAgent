@@ -1484,6 +1484,12 @@ def main() -> None:
                 caps.supports_identity_flags and caps.supports_fg_whitebox
                 and caps.supports_metric_filter
             )
+            system_version = str(
+                getattr(measurement_provider, "baseline_system_version", "") or ""
+            ).strip() or "unverified:effective-version-unavailable"
+            system_version_bound = bool(
+                system_version and not system_version.lower().startswith("unverified:")
+            )
             measurement_wiring = {
                 "wired": True,
                 "runner_ok": runner_ok,
@@ -1494,8 +1500,8 @@ def main() -> None:
                 "k": 5,
                 "measurements_dir": str(measurement_provider.retests_dir),
                 "task_id_prefix": measurement_provider.task_id_prefix,
-                "system_version": "unverified:fastgpt-effective-version-unavailable",
-                "system_version_bound": False,
+                "system_version": system_version,
+                "system_version_bound": system_version_bound,
                 "error": None if runner_ok else "Runner 缺少身份 flags / fg_whitebox / --metric-ids",
             }
         except Exception as exc:  # noqa: BLE001
