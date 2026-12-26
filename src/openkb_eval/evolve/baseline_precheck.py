@@ -211,7 +211,7 @@ def qualify_configured_baseline(
         }
         return _write(report, audit_path)
     kind = str(cfg.get("kind") or "http").strip()
-    if kind == "report_store_runner":
+    if kind in {"report_store_runner", "eval_provider_http"}:
         qa_path = Path(str(cfg.get("qa_path") or ""))
         dataset_version = str(cfg.get("dataset_version") or "").strip()
         if not dataset_version and qa_path.is_file():

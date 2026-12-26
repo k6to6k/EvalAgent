@@ -137,7 +137,11 @@ def request_meta(headers: Mapping[str, str]) -> RequestMeta:
             raise ApiError(1002, "X-Role 只能是 viewer / operator / admin")
         supplied = True
     request_id = str(lowered.get("x-request-id") or "").strip() or None
-    idem = str(lowered.get("x-idempotency-key") or "").strip() or None
+    idem = str(
+        lowered.get("x-idempotency-key")
+        or lowered.get("idempotency-key")
+        or ""
+    ).strip() or None
     workspace = str(lowered.get("x-workspace-id") or "").strip() or None
     return RequestMeta(
         role=role,

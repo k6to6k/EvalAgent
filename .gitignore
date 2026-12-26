@@ -40,6 +40,11 @@ results/formal_accounts.json
 # 验证隔离副本（N3 趋势验证临时产物，可再生成），不上传
 results/trend_verify/
 
+# 公司库方案 A 本地装配共享 DB 与 8901 运行期测量/治理副本（脚本可重建，不提交二进制 DB）
+eval/agent_input/shared_v13_company.sqlite3
+results/formal_company.sqlite
+results/measurements_company_8901/
+
 # 遗留参考实现（工作区已删除，archive/legacy 留档）
 feat__metrics-probes/
 openkb/

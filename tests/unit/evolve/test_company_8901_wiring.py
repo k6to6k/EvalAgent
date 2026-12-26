@@ -111,3 +111,25 @@ def test_formal_server_and_service_remove_hardcoded_8110_and_version_sentinel():
     svc_text = (ROOT / "src" / "openkb_eval" / "evolve" / "management" / "service.py").read_text(encoding="utf-8")
     assert "目标探针/新测量 Provider" in svc_text
     assert callable(getattr(ManagementService, "_require_measurement_service", None))
+
+
+def test_formal_server_environment_exposes_errors_and_company_dataset_source():
+    fs_text = (ROOT / "formal_server.py").read_text(encoding="utf-8")
+    assert '"probe_error": None' in fs_text
+    assert '"dataset_error": None' in fs_text
+    assert "_COMPANY_DATASET_SOURCE" in fs_text
+    assert "麦芽公司保险知识库" in fs_text
+
+
+def test_retest_company_8901_config_declares_http_provider_and_shared_db():
+    cfg_path = ROOT / "config" / "retest.company_8901.json"
+    import json
+
+    cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    assert cfg["kind"] == "eval_provider_http"
+    assert ":8901" in cfg["provider_base_url"]
+    assert cfg["target_id"] == "fastgpt_company_insurance"
+    assert cfg["adapter_id"] == "fg_whitebox_company"
+    assert cfg["corpus_fingerprint"] == "e4e06c870a061b1c"
+    assert cfg["shared_db_path"] == "eval/agent_input/shared_v13_company.sqlite3"
+    assert cfg["scoped_retest_authorization"]["approved"] is False

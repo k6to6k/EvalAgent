@@ -71,7 +71,8 @@ _CLAIMABLE_STATUSES = frozenset({"pending", "unknown", "failed", "running"})
 _ENV_REF_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}|%([A-Za-z_][A-Za-z0-9_]*)%")
 _CONFIG_PATH_FIELDS = (
     "baseline_store", "dependency_root", "adapter_config", "qa_path",
-    "retests_dir", "runner_script", "python_executable",
+    "retests_dir", "measurements_dir", "shared_db_path",
+    "runner_script", "python_executable",
 )
 _VERSION_PATH_FIELDS = ("path", "database_path", "directory")
 _RUNNER_IDENTITY_MODES = frozenset({"auto", "flags", "backfill"})
@@ -326,8 +327,8 @@ class ReportStoreRetestProvider:
         else:
             self.runner_script = _arg(runner_script, "runner_script")
         self.transport = str(transport or "httpjson").strip().lower()
-        if self.transport not in {"httpjson", "probe", "fg_whitebox"}:
-            raise ValueError("复测传输须为 httpjson / probe / fg_whitebox")
+        if self.transport not in {"httpjson", "probe", "fg_whitebox", "eval_provider_http"}:
+            raise ValueError("复测传输须为 httpjson / probe / fg_whitebox / eval_provider_http")
         self.adapter_config = (
             _arg(adapter_config, "adapter_config")
             if adapter_config is not None and str(adapter_config).strip() else None
@@ -432,9 +433,10 @@ class ReportStoreRetestProvider:
         self.prefix = str(prefix).strip() or "s4_candidates"
         required_paths = [
             ("基线 report store", self.baseline_store),
-            ("真实 metrics runner", self.runner_script),
             ("QA 题集", self.qa_path),
         ]
+        if self.transport != "eval_provider_http":
+            required_paths.append(("真实 metrics runner", self.runner_script))
         if self.transport == "httpjson":
             required_paths.append(("adapter 配置", self.adapter_config))
         for label, path in required_paths:
@@ -2140,6 +2142,49 @@ def build_fresh_measurement_provider(
     )
     if not retests_dir.is_absolute():
         retests_dir = (base / retests_dir).resolve()
+    if str(cfg.get("kind") or "").strip().lower() == "eval_provider_http":
+        from openkb_eval.evolve.eval_provider_http_measurement import (
+            EvalProviderHttpMeasurementProvider,
+        )
+
+        return EvalProviderHttpMeasurementProvider(
+            provider_base_url=str(cfg.get("provider_base_url") or cfg.get("base_url") or ""),
+            baseline_store=cfg["baseline_store"],
+            baseline_task_id=cfg["baseline_task_id"],
+            baseline_batch_id=cfg["baseline_batch_id"],
+            baseline_system_version=sentinel,
+            current_version=_current,
+            qa_path=qa_path,
+            dataset_id=cfg["dataset_id"],
+            dataset_version=dataset_version,
+            target_id=cfg["target_id"],
+            adapter_id=cfg["adapter_id"],
+            track=cfg["track"],
+            metric_ids=chosen,
+            retests_dir=retests_dir,
+            corpus_fingerprint=str(cfg.get("corpus_fingerprint") or ""),
+            shared_db_path=cfg.get("shared_db_path"),
+            dependency_root=cfg.get("dependency_root"),
+            auto_sync_shared_db=bool(cfg.get("auto_sync_shared_db", True)),
+            proxy_url=cfg.get("proxy_url"),
+            proxy_env=str(cfg.get("proxy_env") or "OPENKB_EVAL_TAILSCALE_PROXY"),
+            token_env=cfg.get("token_env"),
+            optional_token_env=cfg.get("optional_token_env"),
+            level=str(cfg.get("level", "T0")),
+            formal=True,
+            timeout_s=float(cfg.get("timeout_s", 180.0)),
+            poll_start_s=float(cfg.get("poll_start_s", 2.0)),
+            poll_max_s=float(cfg.get("poll_max_s", 8.0)),
+            prefix=str(cfg.get("prefix") or cfg.get("target_id") or "fastgpt_company_insurance"),
+            task_id_prefix="MEASURE",
+            lease_seconds=(
+                cfg["lease_s"] if "lease_s" in cfg
+                else cfg["lease_seconds"] if "lease_seconds" in cfg else None
+            ),
+            wait_seconds=float(cfg.get("wait_s", cfg.get("wait_seconds", 30.0))),
+            poll_interval_s=float(cfg.get("poll_interval_s", 0.05)),
+            base_dir=base,
+        )
     return ReportStoreRetestProvider(
         baseline_store=cfg["baseline_store"],
         baseline_task_id=cfg["baseline_task_id"],

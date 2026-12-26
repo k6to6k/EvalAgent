@@ -120,6 +120,7 @@ def build_eval_handoff(
     system_version_sentinel: str,
     source_task_id: str | None,
     source_batch_id: str | None,
+    expected_trigger_level: str = "T2",
 ) -> dict[str, Any]:
     """Build the handoff block requested by the evaluation-side reply (L68-L90).
 
@@ -195,8 +196,8 @@ def build_eval_handoff(
         missing.append("metric_ids")
     if formal is not True:
         missing.append("formal")
-    if trigger_level != "T2":
-        missing.append("trigger_level(T2)")
+    if trigger_level != expected_trigger_level:
+        missing.append(f"trigger_level({expected_trigger_level})")
     if not cases.get("rows") or not cases.get("sha256"):
         missing.append("per_case_results")
     if not versions or not versions.get("probe_version"):
@@ -309,6 +310,15 @@ class FreshMeasurementService:
         return VerificationRequest.model_validate_json(str(row["request_json"]))
 
     def _runner_capabilities(self) -> dict[str, Any]:
+        if getattr(self.provider, "provider_kind", "report_store_runner") == "eval_provider_http":
+            return {
+                "provider_kind": "eval_provider_http",
+                "provider_base_url": getattr(self.provider, "provider_base_url", self.provider.base_url),
+                "serial_only": True,
+                "supports_metric_filter": True,
+                "supports_identity_flags": True,
+                "supports_fg_whitebox": True,
+            }
         caps = probe_runner_capabilities(self.provider.runner_script)
         return {
             **caps.as_dict(),
@@ -320,15 +330,24 @@ class FreshMeasurementService:
     def readiness(self) -> dict[str, Any]:
         """Static wiring facts; network reachability is checked by capabilities."""
         caps = self._runner_capabilities()
+        provider_kind = str(getattr(self.provider, "provider_kind", "report_store_runner"))
         runner_ok = bool(
-            caps.get("supports_identity_flags") and caps.get("supports_fg_whitebox")
-            and caps.get("supports_metric_filter")
+            provider_kind == "eval_provider_http"
+            or (
+                caps.get("supports_identity_flags")
+                and caps.get("supports_fg_whitebox")
+                and caps.get("supports_metric_filter")
+            )
         )
         return {
             "wired": True,
+            "provider_kind": provider_kind,
             "runner_ok": runner_ok,
             "runner": caps,
-            "runner_script": str(self.provider.runner_script),
+            "runner_script": (
+                None if provider_kind == "eval_provider_http"
+                else str(self.provider.runner_script)
+            ),
             "base_url": self.provider.base_url,
             "target_id": self.provider.target_id,
             "adapter_id": self.provider.adapter_id,
@@ -341,6 +360,11 @@ class FreshMeasurementService:
             "system_version": self.provider.baseline_system_version,
             "system_version_bound": False,
             "measurements_dir": str(self.provider.retests_dir),
+            "shared_db_path": (
+                str(getattr(self.provider, "shared_db_path"))
+                if getattr(self.provider, "shared_db_path", None) is not None
+                else None
+            ),
             "task_id_prefix": self.provider.task_id_prefix,
         }
 
@@ -1018,7 +1042,16 @@ class FreshMeasurementService:
             system_version_sentinel=self.provider.baseline_system_version,
             source_task_id=request.source_task_id,
             source_batch_id=request.source_batch_id,
+            expected_trigger_level=str(getattr(self.provider, "level", "T2") or "T2"),
         )
+        observation_only = bool(
+            target is not None
+            and (
+                (target.sample_size is not None and int(target.sample_size) < 200)
+                or "不足200" in str(target.reason or "")
+            )
+        )
+        shared_db_sync = getattr(self.provider, "_last_shared_sync", None)
         closeout_eligible = bool(
             str(row["batch_status"]) == "completed"
             and only_target
@@ -1057,6 +1090,9 @@ class FreshMeasurementService:
             },
             "closeout_eligible": closeout_eligible,
             "measurement_scope_complete": closeout_eligible,
+            "observation_only": observation_only,
+            "lamp_eligible": False if observation_only else None,
+            "shared_db_sync": shared_db_sync,
             "eligibility": eligibility,
             "gain_or_change_eligible": False,
             "management_sync": sync,

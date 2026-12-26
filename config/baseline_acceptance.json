@@ -29,11 +29,13 @@
   },
   "source": {
     "fresh_package": "openkb-eval_20261224_fresh",
+    "eval_package_current": "openkb-eval_20261225_extraction_v2b",
     "report_store": "eval/report_store_company_119.db",
     "run_id": "RUN-20261224-0001",
     "batch_id": "11dadfa2a1324bb387b3d7be9dad9dea",
     "provider_task_id": "PROV-fb7aef51dfa945d589419827e266df7c",
     "diagnostic_id": "fresh-smoke-20261224",
+    "live_8901_verified_batch_id": "035adb8a1999453683aad8db6197223a",
     "dataset": "QA-D1-company-119",
     "docs_basis": "557 collections / 3536 chunks / 6540 vectors（评测侧同步）；fresh run corpus n_docs=3033 为 docKey 级、n_collections=557",
     "status": "observation",

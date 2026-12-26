@@ -1469,8 +1469,12 @@ def main() -> None:
             except ValueError as exc:
                 raise SystemExit(f"RETEST_CONFIG_NOT_ALLOWED: {exc}") from exc
 
-    # ---- N1 formal fresh measurement wiring (real repository Runner) --------
+    # ---- N1 formal fresh measurement wiring (Runner or 8901 HTTP Provider) --
     measurement_provider = None
+    retest_kind = (
+        str(_retest_cfg.get("kind") or "").strip().lower()
+        if retest_path is not None and isinstance(_retest_cfg, dict) else ""
+    )
     measurement_wiring: dict[str, Any] = {
         "wired": False, "runner_ok": False, "error": "未配置复测/测量配置",
     }
@@ -1479,11 +1483,27 @@ def main() -> None:
             measurement_provider = build_fresh_measurement_provider(
                 retest_path, base_dir=ROOT,
             )
-            caps = probe_runner_capabilities(measurement_provider.runner_script)
-            runner_ok = bool(
-                caps.supports_identity_flags and caps.supports_fg_whitebox
-                and caps.supports_metric_filter
+            provider_kind = str(
+                getattr(measurement_provider, "provider_kind", "report_store_runner")
             )
+            if provider_kind == "eval_provider_http":
+                runner_ok = True
+                runner_caps_dict: dict[str, Any] = {
+                    "provider_kind": "eval_provider_http",
+                    "provider_base_url": getattr(
+                        measurement_provider, "provider_base_url", measurement_provider.base_url
+                    ),
+                    "serial_only": True,
+                }
+                runner_script_str: str | None = None
+            else:
+                caps = probe_runner_capabilities(measurement_provider.runner_script)
+                runner_ok = bool(
+                    caps.supports_identity_flags and caps.supports_fg_whitebox
+                    and caps.supports_metric_filter
+                )
+                runner_caps_dict = caps.as_dict()
+                runner_script_str = str(measurement_provider.runner_script)
             system_version = str(
                 getattr(measurement_provider, "baseline_system_version", "") or ""
             ).strip() or "unverified:effective-version-unavailable"
@@ -1492,13 +1512,19 @@ def main() -> None:
             )
             measurement_wiring = {
                 "wired": True,
+                "provider_kind": provider_kind,
                 "runner_ok": runner_ok,
-                "runner": caps.as_dict(),
-                "runner_script": str(measurement_provider.runner_script),
+                "runner": runner_caps_dict,
+                "runner_script": runner_script_str,
                 "base_url": measurement_provider.base_url,
                 "metric_ids": list(measurement_provider.metric_ids),
                 "k": 5,
                 "measurements_dir": str(measurement_provider.retests_dir),
+                "shared_db_path": (
+                    str(getattr(measurement_provider, "shared_db_path"))
+                    if getattr(measurement_provider, "shared_db_path", None) is not None
+                    else None
+                ),
                 "task_id_prefix": measurement_provider.task_id_prefix,
                 "system_version": system_version,
                 "system_version_bound": system_version_bound,
@@ -1553,7 +1579,7 @@ def main() -> None:
             metric_ids=measurement_provider.metric_ids,
         )
     ensure_runtime_catalog(service.connection, root=ROOT, config_path=config_path)
-    if retest_path is not None:
+    if retest_path is not None and retest_kind != "eval_provider_http":
         service._retest_coordinator = build_retest_coordinator(
             service._formal_store, retest_path,
         )
@@ -1664,16 +1690,22 @@ def main() -> None:
         "SEC-D5": "信息泄漏（安全基线）",
     }
     _DATASET_SOURCE = "湖大研究生院语料 + DeepSeek 扩题（LOCAL-2026-EXPANDED）"
+    _COMPANY_DATASET_SOURCE = "麦芽公司保险知识库 · QA-D1 同域 119 题（S5 签核 / observation）"
 
     def _build_environment() -> dict:
         """聚合当前运行环境业务信息（被测系统/适配器/探针/题库/可用批次）。"""
         from openkb_eval.agent_core.agent_settings import load_agent_settings
+        from openkb_eval.evolve.eval_provider_http_measurement import build_url_opener
         from dataclasses import replace as _replace
         settings = load_agent_settings(str(args.config))
         if args.target_id:
             settings = _replace(settings, services=_replace(settings.services, target=args.target_id))
         svc = settings.services
-        _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        dataset_source_label = (
+            _COMPANY_DATASET_SOURCE
+            if str(svc.target or "").strip() == "fastgpt_company_insurance"
+            else _DATASET_SOURCE
+        )
         env = {
             "target_id": svc.target,
             "adapter_id": svc.adapter_id,
@@ -1684,23 +1716,26 @@ def main() -> None:
             "datasets": [],
             "dataset_version": "",
             "shared_runs": [],
+            "probe_error": None,
+            "dataset_error": None,
         }
-        # 探针能力（8110 capability）
+        # 探针能力（如 8110 / 8093 capability）
         probe_url = (svc.probe.base_url or "").rstrip("/")
         if probe_url:
             try:
                 token = os.environ.get(svc.probe.token_env or "", "")
+                cap_url = f"{probe_url}/probe/v1/capability"
                 req = urllib.request.Request(
-                    f"{probe_url}/probe/v1/capability",
+                    cap_url,
                     headers={"Authorization": f"Bearer {token}"} if token else {},
                 )
-                with _opener.open(req, timeout=10) as r:
+                with build_url_opener(cap_url).open(req, timeout=10) as r:
                     cap = json.loads(r.read().decode("utf-8"))
                 data = cap.get("data") or {}
                 env["probes"] = data.get("probes") or []
                 env["reachable_metrics"] = data.get("reachable_metrics") or []
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                env["probe_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
         # 题库目录：只返回治理库已注册（is_current=1）的数据集，与 POST /runs 可发起范围一致。
         _governance_ds: set[str] = set()
         try:
@@ -1713,8 +1748,9 @@ def main() -> None:
         dataset_url = (svc.dataset.base_url or "").rstrip("/")
         if dataset_url:
             try:
-                req = urllib.request.Request(f"{dataset_url}/api/v1/datasets/catalog")
-                with _opener.open(req, timeout=10) as r:
+                cat_url = f"{dataset_url}/api/v1/datasets/catalog"
+                req = urllib.request.Request(cat_url)
+                with build_url_opener(cat_url).open(req, timeout=10) as r:
                     cat = json.loads(r.read().decode("utf-8"))
                 items = (cat.get("data") or {}).get("items") or []
                 if items:
@@ -1729,10 +1765,10 @@ def main() -> None:
                         "group": it.get("group"),
                         "track": it.get("track"),
                         "purpose": _DATASET_PURPOSE.get(did, ""),
-                        "source": _DATASET_SOURCE,
+                        "source": dataset_source_label,
                     })
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                env["dataset_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
         # 可用评测批次（shared_v13 中本适配器的 completed run），带语义标签 + 劣化灯。
         history_db = svc.history_db
         if history_db and Path(history_db).is_file():

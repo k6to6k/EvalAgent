@@ -304,9 +304,11 @@ def _http_json(
     headers: Mapping[str, str] | None = None,
     timeout: float = 3.0,
 ) -> tuple[int, Any, str | None]:
+    from openkb_eval.evolve.eval_provider_http_measurement import build_url_opener
+
     request = urllib.request.Request(url, headers={"Accept": "application/json", **(headers or {})})
-    # 能力探测必须直连评测侧地址（Tailscale 内网），禁用系统代理，否则代理会拦截超时。
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # 本地回环直连禁代理；Tailnet (100.64.0.0/10) 按 OPENKB_EVAL_TAILSCALE_PROXY 定向路由。
+    opener = build_url_opener(url)
     try:
         with opener.open(request, timeout=timeout) as response:
             status = getattr(response, "status", None) or response.getcode()
@@ -953,24 +955,38 @@ def inspect_formal_capabilities(
         if measurement_wiring is not None:
             wired = bool(measurement_wiring.get("wired"))
             runner_ok = bool(measurement_wiring.get("runner_ok"))
+            wired_kind = str(measurement_wiring.get("provider_kind") or "report_store_runner")
             baseline_ok = bool(baseline_report and baseline_report.get("qualified"))
             provider_fresh = bool(
                 metric_cap.get("available") and metric_cap.get("kind") == "provider"
                 and metric_cap.get("fresh_measurement") is True
             )
-            runner_fresh = bool(probe_cap.get("available") and wired and runner_ok and baseline_ok)
-            fresh = bool(runner_fresh or provider_fresh)
+            http_provider_fresh = bool(
+                wired and wired_kind == "eval_provider_http" and provider_fresh and baseline_ok
+            )
+            runner_fresh = bool(
+                wired_kind != "eval_provider_http"
+                and probe_cap.get("available") and wired and runner_ok and baseline_ok
+            )
+            fresh = bool(http_provider_fresh or runner_fresh or provider_fresh)
             probe_url_label = (settings.services.probe.base_url or "").strip() or "目标探针"
             reasons = []
-            if not probe_cap.get("available"):
+            if wired_kind != "eval_provider_http" and not probe_cap.get("available"):
                 reasons.append(f"探针不可达（{probe_url_label}）")
             if not wired:
                 reasons.append("未装配真实新测量 provider：" + str(measurement_wiring.get("error") or "unknown"))
-            if not runner_ok:
+            if wired_kind != "eval_provider_http" and not runner_ok:
                 reasons.append("Runner 缺少身份 flags / fg_whitebox / --metric-ids 能力")
             if not baseline_ok:
                 reasons.append("前测基线尚未通过资格检查")
-            if runner_fresh:
+            if http_provider_fresh:
+                fresh_msg = (
+                    "已装配 8901 HTTP 新测量执行器（串行租约锁 + 认可基线 + 落库/共享库回写；"
+                    "样本不足 200 仍仅作 observation，不出灯）"
+                )
+                fresh_source = "eval_provider_http"
+                fresh_kind = "eval_provider_http"
+            elif runner_fresh:
                 fresh_msg = f"已装配真实 Runner 新测量：{probe_url_label} 探针 + 认可基线 + 独立落库/回读"
                 fresh_source = "formal_entry_runner"
                 fresh_kind = "report_store_runner"
@@ -983,8 +999,8 @@ def inspect_formal_capabilities(
                 fresh_kind = "provider"
             else:
                 fresh_msg = "新测量暂不可用：" + "；".join(reasons)
-                fresh_source = "formal_entry_runner"
-                fresh_kind = "report_store_runner"
+                fresh_source = wired_kind if wired_kind == "eval_provider_http" else "formal_entry_runner"
+                fresh_kind = wired_kind
             capabilities.append(_cap(
                 "fresh_measurement", fresh,
                 fresh_msg,

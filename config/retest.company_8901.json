@@ -1,0 +1,48 @@
+{
+  "kind": "eval_provider_http",
+  "provider_base_url": "http://100.91.92.68:8901",
+  "proxy_env": "OPENKB_EVAL_TAILSCALE_PROXY",
+  "token_env": "",
+  "optional_token_env": "OPENKB_EVALAGENT_METRIC_TOKEN",
+  "target_id": "fastgpt_company_insurance",
+  "adapter_id": "fg_whitebox_company",
+  "track": "PUBLIC",
+  "level": "T0",
+  "dataset_id": "QA-D1",
+  "dataset_version": "7096430d542668be",
+  "dataset_fingerprint": "7096430d542668bebfaad3e50685d4c2e2c216d924095e2196957ae1c2ff6706",
+  "corpus_fingerprint": "e4e06c870a061b1c",
+  "sampling_ref": "all",
+  "dependency_root": "${OPENKB_EVAL_MAIN_ROOT}",
+  "baseline_store": "${OPENKB_EVAL_MAIN_ROOT}/eval/report_store_company_119.db",
+  "baseline_task_id": "RUN-20261224-0001",
+  "baseline_batch_id": "11dadfa2a1324bb387b3d7be9dad9dea",
+  "baseline_system_version": "unverified:fastgpt-company-effective-version-unavailable",
+  "current_version": {
+    "kind": "unavailable",
+    "target_id": "fastgpt_company_insurance",
+    "reason": "评测组 2026-12-25 确认 12/27 前不提供 FastGPT 检索配置受控读写/回滚/生效版本接口；仅支持 8901 串行只读 observation 观察测量（119 < 200 不出灯、不确认收益）。"
+  },
+  "qa_path": "${OPENKB_EVAL_MAIN_ROOT}/eval/datasets/QA-D1-company-119/qa.jsonl",
+  "baseline_acceptance_file": "baseline_acceptance.json",
+  "metric_ids": [
+    "recall_in_domain"
+  ],
+  "measurement_metric_ids": [
+    "recall_in_domain"
+  ],
+  "measurements_dir": "results/measurements_company_8901",
+  "shared_db_path": "eval/agent_input/shared_v13_company.sqlite3",
+  "auto_sync_reports": true,
+  "auto_sync_shared_db": true,
+  "timeout_s": 180,
+  "poll_start_s": 2.0,
+  "poll_max_s": 8.0,
+  "prefix": "fastgpt_company_insurance",
+  "scoped_retest_mode": "whole_batch",
+  "scoped_retest_authorization": {
+    "approved": false,
+    "approved_by": null,
+    "authorization_status": "仅用于 8901 只读 observation 新测量；公司库无受控变更/回滚协议，生产受控复测保持未授权（approved=false）。"
+  }
+}
