@@ -264,8 +264,9 @@ def _block(prompt: str, title: str) -> str:
 def test_unparseable_output_is_rejected_after_corrections() -> None:
     client = RecordingFakeLLMClient([{"not": "an EvalRecipe"}] * 3)
     outcome, ctx = _run(client, max_attempts=2)
-    assert outcome.status == "PLAN_FAILED"
-    assert outcome.terminal_state is AgentRunTerminalState.PLAN_FAILED
+    # A1/11-P01：连续非法结构输出后降级为确定性默认取证（而非直接 PLAN_FAILED）
+    assert outcome.status == "PLAN_OK"
+    assert outcome.extra["default_plan"] is True
     assert len(client.requests) == 3  # 首次 + 2 次修正
     assert ctx.budget.llm_calls == 3
     assert ctx.budget.plan_validations == 2  # 修正计数器独立于 LLM 计数
@@ -282,25 +283,29 @@ def test_unparseable_output_is_rejected_after_corrections() -> None:
 )
 def test_illegal_plans_are_rejected(tool: str, params: dict, keyword: str) -> None:
     client = RecordingFakeLLMClient([_recipe(tool=tool, params=params)] * 3)
-    outcome, _ = _run(client, max_attempts=2)
-    assert outcome.status == "PLAN_FAILED"
-    assert outcome.terminal_state is AgentRunTerminalState.PLAN_FAILED
-    assert keyword in outcome.message
+    outcome, ctx = _run(client, max_attempts=2)
+    # A1/11-P01：非法计划被拒绝后降级为默认只读取证，不含非法工具
+    assert outcome.status == "PLAN_OK"
+    assert outcome.extra["default_plan"] is True
+    assert all(s.tool == "probe.audit" for s in ctx.recipe.steps)
+    assert keyword not in " ".join(s.tool for s in ctx.recipe.steps)
 
 
 def test_incident_mismatch_is_rejected() -> None:
     bad = _recipe()
     bad["incident_ref"] = "INC-OTHER"
     outcome, _ = _run(RecordingFakeLLMClient([bad] * 3), max_attempts=2)
-    assert outcome.status == "PLAN_FAILED"
-    assert "INC-OTHER" in outcome.message
+    # A1/11-P01：incident 不匹配被拒后降级为默认取证（默认计划的 incident_ref 正确）
+    assert outcome.status == "PLAN_OK"
+    assert outcome.extra["default_plan"] is True
 
 
 def test_missing_required_step_field_is_rejected() -> None:
     bad = _recipe()
     del bad["steps"][0]["purpose"]
     outcome, _ = _run(RecordingFakeLLMClient([bad] * 3), max_attempts=2)
-    assert outcome.status == "PLAN_FAILED"
+    assert outcome.status == "PLAN_OK"
+    assert outcome.extra["default_plan"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -344,9 +349,11 @@ def test_feedback_does_not_relax_hard_rejections() -> None:
     """模型不能靠删除步骤或扩大权限规避校验：仍有注入步骤时，修正后依然失败。"""
     inject_plan = _recipe(tool="probe.inject", params={"docs": []})
     client = RecordingFakeLLMClient([inject_plan, _recipe(tool="probe.inject", params={"docs": []})])
-    outcome, _ = _run(client, max_attempts=1)
-    assert outcome.status == "PLAN_FAILED"
-    assert "注入" in outcome.message
+    outcome, ctx = _run(client, max_attempts=1)
+    # A1/11-P01：注入仍被硬拒绝，但降级为默认只读取证（不含 inject）
+    assert outcome.status == "PLAN_OK"
+    assert outcome.extra["default_plan"] is True
+    assert all(s.tool != "probe.inject" for s in ctx.recipe.steps)
 
 
 def test_max_attempts_is_correction_count_not_diagnosis_rounds() -> None:
@@ -365,14 +372,14 @@ def test_max_attempts_is_correction_count_not_diagnosis_rounds() -> None:
 
 
 def test_budget_exhausted_before_correction_does_not_claim_plan_ok() -> None:
-    """未通过校验的候选不是成功计划；预算拦下修正时没有交接产物。"""
+    """未通过校验的候选不是成功计划；LLM 预算拦下修正后降级为默认只读取证。"""
     bad = _recipe(tool="probe.teleport")
     client = RecordingFakeLLMClient([bad, _recipe(recipe_id="RCP-NEVER")])
     budget = BudgetLedger(llm_call_limit=1)
     outcome, ctx = _run(client, max_attempts=2, budget=budget)
-    assert outcome.status == "BUDGET_EXCEEDED"
-    assert ctx.recipe is None
-    assert outcome.terminal_state is AgentRunTerminalState.BUDGET_EXCEEDED
+    assert outcome.status == "PLAN_OK"
+    assert outcome.extra["default_plan"] is True
+    assert ctx.recipe is not None  # 默认计划是交接产物
     assert len(client.requests) == 1  # 被拦下的那次没有发请求
     assert budget.llm_calls == 1
 
@@ -382,8 +389,8 @@ def test_budget_exhausted_at_first_request_reports_budget_state() -> None:
     budget.consume_llm_call()
     client = RecordingFakeLLMClient([_recipe()])
     outcome, _ = _run(client, budget=budget)
-    assert outcome.status == "BUDGET_EXCEEDED"
-    assert outcome.terminal_state is AgentRunTerminalState.BUDGET_EXCEEDED
+    assert outcome.status == "PLAN_OK"
+    assert outcome.extra["default_plan"] is True
     assert client.requests == []
 
 
@@ -464,5 +471,7 @@ def test_last_allowed_model_response_can_be_validated() -> None:
 def test_metric_step_uses_canonical_id_and_matching_dataset_ref(params: dict) -> None:
     client = RecordingFakeLLMClient([_recipe(tool="metric.run", params=params)])
     outcome, ctx = _run(client, max_attempts=0)
-    assert outcome.status == "PLAN_FAILED"
-    assert ctx.recipe is None
+    # A1/11-P01：非规范指标计划被拒后降级为默认只读取证（不含 metric.run）
+    assert outcome.status == "PLAN_OK"
+    assert outcome.extra["default_plan"] is True
+    assert all(s.tool != "metric.run" for s in ctx.recipe.steps)

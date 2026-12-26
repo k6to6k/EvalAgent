@@ -32,6 +32,7 @@ from openkb_eval.evolve.context import RunContext
 from openkb_eval.evolve.llm.base import LLMClient, LLMMessage, LLMRequest
 from openkb_eval.evolve.llm.mock_client import TASK_PLAN_RECIPE
 from openkb_eval.evolve.stages.base import StageOutcome
+from openkb_eval.evolve.stages.default_plan import build_default_recipe
 from openkb_eval.evolve.stages.planning_prompt import (
     FORBIDDEN_TOOL_PREFIXES,
     PLANNING_REVISION_PROMPT,
@@ -122,6 +123,11 @@ class PlanningStage:
                 response = self.client.complete(request, ctx.budget)
             except LLMBudgetExceeded as exc:
                 ctx.add_note("planning", str(exc), error_code=exc.error_code)
+                # A1/11-P01：模型调用预算耗尽时，默认计划不调 LLM，仍可尝试确定性只读取证。
+                fallback = self._try_default_plan(ctx, validator, calls_before, errors,
+                                                  "LLM 预算耗尽", attempt)
+                if fallback is not None:
+                    return fallback
                 return StageOutcome(
                     stage=self.name,
                     status="BUDGET_EXCEEDED",
@@ -174,6 +180,11 @@ class PlanningStage:
 
             # §3.6.2：计划修正重试独立计数，不等于证据驱动再规划
             if not ctx.budget.consume_plan_validation():
+                # A1/11-P01：修订预算提前耗尽 → 先尝试确定性默认取证。
+                fallback = self._try_default_plan(ctx, validator, calls_before, errors,
+                                                  "计划修订预算耗尽", attempt)
+                if fallback is not None:
+                    return fallback
                 ctx.add_note(
                     "planning",
                     "计划校验重试次数已用尽",
@@ -190,6 +201,11 @@ class PlanningStage:
                 )
 
         ctx.add_note("planning", "计划多次尝试仍未通过校验", errors=errors)
+        # A1/11-P01：连续校验失败 → 尝试确定性默认取证（不调 LLM）。
+        fallback = self._try_default_plan(ctx, validator, calls_before, errors,
+                                          "LLM 规划连续校验失败", max_tries)
+        if fallback is not None:
+            return fallback
         return StageOutcome(
             stage=self.name,
             status=AgentRunTerminalState.PLAN_FAILED.value,
@@ -200,6 +216,61 @@ class PlanningStage:
         )
 
     # -- 内部 -------------------------------------------------------------
+
+    def _try_default_plan(
+        self,
+        ctx: RunContext,
+        validator: PlanValidator,
+        calls_before: int,
+        errors: list[str],
+        reason: str,
+        attempts: int = 0,
+    ) -> StageOutcome | None:
+        """A1/11-P01：确定性默认取证计划；通过原校验器才返回，否则 None。
+
+        不调用 LLM；校验用 ``response_received=True`` 跳过「LLM 预算已耗尽」预检查
+        （默认计划只调只读 probe，不消耗 LLM 预算）。其余校验项（工具/参数/证据契约/
+        注入/能力）照常执行，不设任何豁免。
+        """
+        incident = ctx.incident
+        assert incident is not None
+        built = build_default_recipe(
+            incident, registry=self.registry,
+            recipe_id=f"DEFAULT-{incident.incident_id}",
+        )
+        if built.recipe is None:
+            ctx.add_note(
+                "planning", f"默认取证计划不可用：{built.reason}",
+                error_code="DEFAULT_PLAN_UNAVAILABLE", errors=errors,
+            )
+            return None
+        validated = validator.validate(built.recipe, ctx.budget, response_received=True)
+        if not validated.ok:
+            ctx.add_note(
+                "planning", f"默认取证计划未通过校验：{'; '.join(validated.errors)}",
+                error_code="DEFAULT_PLAN_INVALID", errors=errors,
+            )
+            return None
+        if self.recipe_observer is not None:
+            self.recipe_observer(ctx, built.recipe.model_copy(deep=True), ())
+        ctx.recipe = built.recipe
+        ctx.add_note(
+            "planning", f"已采用确定性默认取证计划：{built.reason}",
+            error_code="DEFAULT_PLAN_USED", default_plan=True,
+        )
+        return StageOutcome(
+            stage=self.name,
+            status="PLAN_OK",
+            message=f"默认取证计划 {built.recipe.recipe_id} 通过校验（{reason}）",
+            llm_calls=ctx.budget.llm_calls - calls_before,
+            extra={
+                "recipe_ref": built.recipe.recipe_id,
+                "default_plan": True,
+                "fallback_reason": reason,
+                "original_errors": errors,
+                "attempts": attempts,
+            },
+        )
 
     def _check_entry(self, ctx: RunContext) -> StageOutcome | None:
         """按感知七值决定能否开始规划；返回 ``None`` 表示入口通过。

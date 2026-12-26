@@ -122,11 +122,11 @@ def test_unknown_tool_rejected_before_execution(scenario: dict[str, Any], rules_
     broken = copy.deepcopy(scenario)
     broken["plan"]["steps"][0]["tool"] = "probe.teleport"
     result = _run(broken, rules_path)
-    assert result.log.terminal_state is AgentRunTerminalState.PLAN_FAILED
+    # A1/11-P01：未知工具被拒绝后降级为确定性默认只读取证，不含 teleport
     planning = result.log.stages[1]
-    assert planning.status == "PLAN_FAILED"
-    # 行动阶段没有被执行
-    assert [r.stage.value for r in result.log.stages] == ["PERCEIVING", "PLANNING"]
+    assert planning.status == "PLAN_OK"
+    assert result.context.recipe is not None
+    assert all(s.tool != "probe.teleport" for s in result.context.recipe.steps)
 
 
 def test_invalid_params_rejected_before_execution(
@@ -135,7 +135,10 @@ def test_invalid_params_rejected_before_execution(
     broken = copy.deepcopy(scenario)
     broken["plan"]["steps"][2]["params"] = {"query": "q", "k": 999}
     result = _run(broken, rules_path)
-    assert result.log.terminal_state is AgentRunTerminalState.PLAN_FAILED
+    planning = result.log.stages[1]
+    assert planning.status == "PLAN_OK"
+    assert result.context.recipe is not None
+    assert all(s.params.get("k") != 999 for s in result.context.recipe.steps)
 
 
 def test_inject_plan_is_rejected(scenario: dict[str, Any], rules_path: Path) -> None:
@@ -144,7 +147,11 @@ def test_inject_plan_is_rejected(scenario: dict[str, Any], rules_path: Path) -> 
     broken["plan"]["steps"][0]["tool"] = "probe.inject"
     broken["plan"]["steps"][0]["params"] = {"docs": []}
     result = _run(broken, rules_path)
-    assert result.log.terminal_state is AgentRunTerminalState.PLAN_FAILED
+    # A1/11-P01：注入被硬拒绝，降级为默认只读取证，不含 inject
+    planning = result.log.stages[1]
+    assert planning.status == "PLAN_OK"
+    assert result.context.recipe is not None
+    assert all(s.tool != "probe.inject" for s in result.context.recipe.steps)
 
 
 # ---------------------------------------------------------------------------
