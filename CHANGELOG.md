@@ -33,6 +33,11 @@
 
 ### Added
 
+- **B 侧波次 2 · 方案 A `v5` 原生指纹对齐、归档/观察态显式口径与统一语料评测前核验（2026-12-26）**：
+  - `company_shared_sync.py` 自动探测并原生透传 `openkb-eval_20261226_extraction_v5` 的 `sync_report_store_to_agent_shared(..., corpus_fingerprint=...)`（旧包自动回退补写），并新增 `verify_scheme_a_three_files()` 方案 A 三文件完整性与零旧 HNU 泄漏自检；`scripts/assemble_company_shared_db.py` 支持 `--baseline-config`、`--dataset-id`、`--formal-db`；`config/baseline_acceptance.json` 更新当前评测包标识至 `extraction_v5`。
+  - `/api/v1/evolution/archive` 在保持 `falsified` 行 `gain_pp=null`/`gain_unit=null` 与全局 `summary` 契约不变的前提下，增量返回 `summary.scope="global_unfiltered"`、`summary.scope_note`、`gain_empty_reason`、`gain_note`；`web/evolution.html` 显式标注 `falsified` 按口径留空、累计收益全局聚合与 `observation` 不出灯；`formal_server.py` 解除 119 题来源硬编码并在 `shared_runs` 中显式标记 `trend` 观测态；新增 `docs/B侧本地联调编号与字段对应核对表.md`。
+  - 新增离线 fail-closed 统一语料导入与文档映射评测前核验模块 `src/openkb_eval/evolve/corpus_import_verification.py`、CLI `scripts/verify_corpus_import.py` 及示例模板 `config/corpus_import_manifest.example.json` / `config/kb_import_receipt.example.json`，覆盖 `corpus_sha256`、`S5_ACCEPTED`、gold 覆盖率、多对一碰撞告警、200 题出灯门槛（平滑支持 119 题观察态与 460 题扩展）及跨知识库横向可比核验。
+
 - **B 侧公司库 `8901` 串行 HTTP 执行器与方案 A 共享库同步（2026-12-26）**：新增 `EvalProviderHttpMeasurementProvider`（`config/retest.company_8901.json`）及 `company_shared_sync.py` / `scripts/assemble_company_shared_db.py`，支持 Tailnet 定向代理（回环直连）、串行租约锁、标准化 `report_store.db` 落盘与 `QA-D1.corpus` 指纹回写（仅走基线包 `sync_report_store_to_agent_shared()`）。管理端 `request_meta()` 同时兼容标准 `Idempotency-Key` 与 `X-Idempotency-Key` 请求头；`/api/v1/measurements` 严格将样本不足 200 的上游 `observation` 指标输出为 `status="observation"`、`eligible_by_sample_size=false`、`closeout_eligible=false`、`observation_only=true`、`lamp_eligible=false`，并附带按请求落盘的 `shared_db_sync`；`/api/v1/environment` 新增 `probe_error` / `dataset_error` 诊断字段并修正公司库题库来源文案；`scripts/start_formal.ps1` 支持 `-Mode historical_r5 | company_8901` 双模式。
 
 - **统一前端新增“完整流程”页面（2026-12-20）**：`/ui#flow`（及 `/flow`

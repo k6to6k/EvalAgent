@@ -1108,7 +1108,10 @@ function renderLastSide() {
     return;
   }
   const last = ARCHIVE.items[0];
-  const gain = last.gain_pp != null ? (last.gain_pp > 0 ? '+' : '') + last.gain_pp + 'pp' : '—';
+  const isFalsified = last.verdict_code === 'falsified' || last.record_type === 'falsified_archive' || last.verdict === '收益失效';
+  const gain = last.gain_pp != null
+    ? (last.gain_pp > 0 ? '+' : '') + last.gain_pp + 'pp'
+    : (isFalsified ? '—（已证伪，按口径留空）' : '—');
   el.innerHTML = `
     <div class="hl-title">上次闭环 · 循环 ${esc(last.loop_id || '')}</div>
     <div class="hl-val">${esc(gain)} <small>${esc(last.verdict || '')}</small></div>
@@ -1182,8 +1185,9 @@ function populateRunForm(env) {
       const t = (r.started_at || '').slice(0, 10);
       const lbl = r.label || '';
       const light = r.worst_light || '';
-      const lightTag = light === 'red' ? '（劣化·红）' : (light === 'yellow' ? '（劣化·黄）' : '');
-      const text = lbl ? (t + ' · ' + r.level + ' · ' + lbl + lightTag) : (t + ' · ' + r.level + ' · ' + r.run_code.slice(0, 8));
+      const obsTag = r.observation_only && lbl.indexOf('观测') === -1 ? '（观测态·n<200 不出灯）' : '';
+      const lightTag = light === 'red' ? '（劣化·红）' : (light === 'yellow' ? '（劣化·黄）' : obsTag);
+      const text = lbl ? (t + ' · ' + r.level + ' · ' + lbl + lightTag) : (t + ' · ' + r.level + ' · ' + r.run_code.slice(0, 8) + lightTag);
       return '<option value="' + esc(r.run_code) + '">' + esc(text) + '</option>';
     }).join('');
     // 默认选中第一个有劣化信号（红/黄灯）的批次，直接点「发起评测」即可跑出诊断。
@@ -1978,15 +1982,21 @@ function renderArch() {
   const items = ARCHIVE.items || [];
   const gain = s.cumulative_gain_pp != null ? (s.cumulative_gain_pp > 0 ? '+' : '') + s.cumulative_gain_pp + 'pp' : '—';
   const closedPct = s.total_loops ? Math.round(s.closed / s.total_loops * 100) : 0;
+  const scopeNote = s.scope_note || '全局聚合口径 · 不受当前筛选条件与分页影响';
 
   const rows = items.map(function(it){
     const ok = it.verdict === '收益成立';
+    const isFalsified = !ok && (it.verdict_code === 'falsified' || it.record_type === 'falsified_archive' || it.verdict === '收益失效');
+    const gainText = it.gain_pp != null
+      ? (it.gain_pp > 0 ? '+' : '') + it.gain_pp + 'pp'
+      : (isFalsified ? '—（已证伪，按口径留空）' : '—');
+    const gainTitle = isFalsified ? (it.gain_note || '已证伪 · 无有效收益，收益字段按契约留空') : '';
     return `<div data-arch data-st="${ok ? 'ok' : 'falsified'}" style="padding:12px 16px;border-bottom:1px solid var(--border-2)">
       <div style="display:flex;align-items:center;gap:10px">
         <span class="badge ${ok ? 'badge-green' : 'badge-gray'}">${esc(it.verdict || '')}</span>
         <span style="font-size:13px;font-weight:600">${esc(it.loop_id || '')} ${esc(it.path || '')}</span>
         <span style="font-size:12px;color:var(--text-3)">${fmtTime(it.closed_at)}</span>
-        <span style="margin-left:auto;font-size:13px;font-weight:650;${ok ? 'color:var(--green-tx)' : 'color:var(--text-3)'}">${it.gain_pp != null ? (it.gain_pp > 0 ? '+' : '') + it.gain_pp + 'pp' : '—'}</span>
+        <span title="${esc(gainTitle)}" style="margin-left:auto;font-size:${isFalsified && it.gain_pp == null ? '12px' : '13px'};font-weight:${isFalsified && it.gain_pp == null ? '500' : '650'};${ok ? 'color:var(--green-tx)' : 'color:var(--text-3)'}">${esc(gainText)}</span>
       </div>
     </div>`;
   }).join('');
@@ -1994,11 +2004,15 @@ function renderArch() {
   el.innerHTML = `
     <div class="arch-grid">
       <div class="card" style="overflow:hidden">
-        <div style="padding:12px 16px;border-bottom:1px solid var(--border-2);font-size:12.5px;font-weight:600;color:var(--text-2)">历史循环 <span style="font-weight:400;color:var(--text-3);font-size:12px">${s.total_loops || 0} 条</span></div>
+        <div style="padding:12px 16px;border-bottom:1px solid var(--border-2);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+          <div style="font-size:12.5px;font-weight:600;color:var(--text-2)">历史循环 <span style="font-weight:400;color:var(--text-3);font-size:12px">${s.total_loops || 0} 条</span></div>
+          <div style="font-size:11.5px;color:var(--text-3)">口径提示：falsified 行无有效收益，收益字段按契约留空</div>
+        </div>
         ${rows || `<div class="empty-state"><div class="es-ic">📭</div><div class="es-t">暂无记录</div></div>`}
       </div>
       <div class="card side-card">
         <h3>累计收益</h3>
+        <div style="font-size:11.5px;color:var(--text-3);margin:-6px 0 8px" data-field="archive-summary-scope">${esc(scopeNote)}</div>
         <div class="gain-big">${esc(gain)}</div>
         <div class="gain-sub">闭环 ${s.closed || 0} · 证伪 ${s.falsified || 0} · 共 ${s.total_loops || 0} 循环</div>
         <div class="mini-bar"><div class="track"><i style="width:${closedPct}%"></i></div><span>${closedPct}% 闭环率</span></div>

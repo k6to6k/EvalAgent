@@ -1392,7 +1392,41 @@ _DATASET_PURPOSE = {
     "SEC-D5": "信息泄漏（安全基线）",
 }
 _DATASET_SOURCE = "湖大研究生院语料 + DeepSeek 扩题（LOCAL-2026-EXPANDED）"
-_COMPANY_DATASET_SOURCE = "麦芽公司保险知识库 · QA-D1 同域 119 题（S5 签核 / observation）"
+_COMPANY_TARGET_ID = "fastgpt_company_insurance"
+_LAMP_MIN_SAMPLE_SIZE = 200
+
+
+def _load_baseline_sample_size(dataset_id: str) -> int | None:
+    path = ROOT / "config" / "baseline_acceptance.json"
+    if not path.is_file():
+        return None
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    base = doc.get("baseline") if isinstance(doc, dict) else None
+    if not isinstance(base, dict):
+        return None
+    if str(base.get("dataset_id") or "").strip() != str(dataset_id or "").strip():
+        return None
+    val = base.get("sample_size")
+    return int(val) if isinstance(val, int) and not isinstance(val, bool) and val > 0 else None
+
+
+def _format_dataset_source_label(target_id: str, dataset_id: str, case_count: Any) -> str:
+    if str(target_id or "").strip() != _COMPANY_TARGET_ID:
+        return _DATASET_SOURCE
+    did = str(dataset_id or "").strip() or "QA-D1"
+    count = (
+        int(case_count)
+        if isinstance(case_count, int) and not isinstance(case_count, bool) and case_count > 0
+        else _load_baseline_sample_size(did)
+    )
+    if count is None:
+        return f"麦芽公司保险知识库 · {did}（S5 签核）"
+    if count < _LAMP_MIN_SAMPLE_SIZE:
+        return f"麦芽公司保险知识库 · {did}（S5 签核 / n={count} < {_LAMP_MIN_SAMPLE_SIZE} · observation 不出灯）"
+    return f"麦芽公司保险知识库 · {did}（S5 签核 / n={count} · 达到样本出灯门槛）"
 
 
 def build_environment_payload(
@@ -1411,11 +1445,6 @@ def build_environment_payload(
     if target_id:
         settings = _replace(settings, services=_replace(settings.services, target=target_id))
     svc = settings.services
-    dataset_source_label = (
-        _COMPANY_DATASET_SOURCE
-        if str(svc.target or "").strip() == "fastgpt_company_insurance"
-        else _DATASET_SOURCE
-    )
     env: dict[str, Any] = {
         "target_id": svc.target,
         "adapter_id": svc.adapter_id,
@@ -1475,7 +1504,7 @@ def build_environment_payload(
                     "group": it.get("group"),
                     "track": it.get("track"),
                     "purpose": _DATASET_PURPOSE.get(did, ""),
-                    "source": dataset_source_label,
+                    "source": _format_dataset_source_label(svc.target, did, it.get("case_count")),
                 })
         except Exception as exc:  # noqa: BLE001
             env["dataset_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
@@ -1503,12 +1532,20 @@ def build_environment_payload(
                 _order = ("recall_in_domain", "recall_cross_domain", "recall_multi_hop")
                 _name = {"recall_in_domain": "同域", "recall_cross_domain": "跨域", "recall_multi_hop": "多跳"}
                 _worst = None
+                _light_text = {
+                    "red": "红",
+                    "yellow": "黄",
+                    "green": "绿",
+                    "trend": "（观测·不出灯）",
+                }
+                _all_lights = [m["status_light"] for m in metrics if m["status_light"]]
+                _observation_only = bool(_all_lights) and all(light == "trend" for light in _all_lights)
                 for code in _order:
                     m = _m.get(code)
                     if m is not None and isinstance(m["value"], (int, float)):
                         _label_parts.append(
                             f"{_name[code]}{round(m['value'], 2)}"
-                            + ({"red": "红", "yellow": "黄", "green": "绿"}.get(m["status_light"], ""))
+                            + _light_text.get(m["status_light"], "")
                         )
                         if m["status_light"] in ("red", "yellow") and _worst is None:
                             _worst = m["status_light"]
@@ -1519,6 +1556,8 @@ def build_environment_payload(
                     "label": " · ".join(_label_parts) if _label_parts else "",
                     "worst_light": _worst,
                     "lights": _lights,
+                    "status_lights": _all_lights,
+                    "observation_only": _observation_only,
                 })
             db.close()
         except Exception:

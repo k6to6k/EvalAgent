@@ -29,7 +29,8 @@
   },
   "source": {
     "fresh_package": "openkb-eval_20261224_fresh",
-    "eval_package_current": "openkb-eval_20261225_extraction_v2b",
+    "eval_package_current": "openkb-eval_20261226_extraction_v5",
+    "persistence_alignment": "2026-12-26 数据集侧书面支持终期沿用 SQLite 方案 A（S4/S5 保留 PG 只读出题源头，不要求评测结果迁入 PG 18 张表）；正式部署与持久化验收待数据库组、报告组共同确认",
     "report_store": "eval/report_store_company_119.db",
     "run_id": "RUN-20261224-0001",
     "batch_id": "11dadfa2a1324bb387b3d7be9dad9dea",

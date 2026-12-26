@@ -1,0 +1,20 @@
+{
+  "schema": "dataset-pack-manifest/v1",
+  "note": "示例占位模板（默认运行返回 NOT_CONFIGURED / exit 2）；由数据集组在甲方授权统一语料（如 QA-D1 460 题全量标准语料包）后按实际指纹填写。",
+  "dataset_id": "QA-D1",
+  "dataset_version": "<REPLACE_DATASET_VERSION>",
+  "qa_sha256": "<REPLACE_64_HEX_QA_JSONL_SHA256>",
+  "corpus_version": "<REPLACE_CORPUS_VERSION>",
+  "corpus_sha256": "<REPLACE_64_HEX_CORPUS_PACK_SHA256>",
+  "s5_signoff": {
+    "status": "<REPLACE_S5_ACCEPTED>",
+    "release_ids": [
+      "<REPLACE_S5_RELEASE_ID>"
+    ],
+    "signed_at": "<REPLACE_ISO8601_TIMESTAMP>"
+  },
+  "qa_path": "<REPLACE_PATH_TO_QA_JSONL>",
+  "gold_documents": [
+    "<REPLACE_GOLD_DOC_ID_1>"
+  ]
+}

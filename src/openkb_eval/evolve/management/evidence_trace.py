@@ -1310,6 +1310,8 @@ def query_evolution_archive(service: Any, args: Mapping[str, Any]) -> dict[str, 
             "verdict_event_ref": getattr(archive_obj.verdict, "event_ref", None) if archive_obj is not None else None,
             "path": row["improvement_path"], "improvement_path": row["improvement_path"],
             "gain_pp": row["gain_value"], "gain_unit": row["gain_unit"],
+            "gain_empty_reason": "falsified_no_valid_gain" if falsified else None,
+            "gain_note": "已证伪 · 无有效收益，收益字段按契约留空" if falsified else None,
             "observation_start": row["observation_start"], "observation_end": row["observation_end"],
             "closed_at": row["closed_at"], "rollback_at": row["rollback_at"],
             "proposal_id": row["proposal_id"],
@@ -1504,6 +1506,8 @@ def query_evolution_archive(service: Any, args: Mapping[str, Any]) -> dict[str, 
 
     return {
         "summary": {
+            "scope": "global_unfiltered",
+            "scope_note": "全局聚合统计，不受当前筛选条件与分页影响",
             "total_loops": total_loops,
             "closed": int(aggregate["closed"] or 0),
             "falsified": int(aggregate["falsified"] or 0),

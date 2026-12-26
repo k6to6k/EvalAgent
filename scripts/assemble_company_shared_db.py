@@ -25,10 +25,29 @@ from openkb_eval.evolve.company_shared_sync import (  # noqa: E402
     check_shared_batch_comparability,
     init_empty_v13_shared_db,
     sync_report_store_with_corpus_fingerprint,
+    verify_scheme_a_three_files,
 )
 
 DEFAULT_BASELINE_BATCH = "11dadfa2a1324bb387b3d7be9dad9dea"
 DEFAULT_CORPUS_FP = "e4e06c870a061b1c"
+DEFAULT_DATASET_ID = "QA-D1"
+
+
+def _load_baseline_defaults(config_path: Path | None) -> tuple[str, str, str]:
+    if config_path is None or not config_path.is_file():
+        return DEFAULT_BASELINE_BATCH, DEFAULT_CORPUS_FP, DEFAULT_DATASET_ID
+    try:
+        doc = json.loads(config_path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return DEFAULT_BASELINE_BATCH, DEFAULT_CORPUS_FP, DEFAULT_DATASET_ID
+    base = doc.get("baseline") if isinstance(doc, dict) else None
+    if not isinstance(base, dict):
+        return DEFAULT_BASELINE_BATCH, DEFAULT_CORPUS_FP, DEFAULT_DATASET_ID
+    return (
+        str(base.get("batch_id") or DEFAULT_BASELINE_BATCH).strip(),
+        str(base.get("corpus_version") or DEFAULT_CORPUS_FP).strip(),
+        str(base.get("dataset_id") or DEFAULT_DATASET_ID).strip(),
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -51,15 +70,30 @@ def main(argv: list[str] | None = None) -> int:
         help="源 report_store_company_119.db 路径（默认取 dependency-root/eval/report_store_company_119.db）",
     )
     parser.add_argument(
+        "--baseline-config",
+        default="",
+        help="可选基线配置 JSON（如 config/baseline_acceptance.json），自动读取默认 batch_id/corpus_version/dataset_id",
+    )
+    parser.add_argument(
+        "--dataset-id",
+        default="",
+        help="目标题集标识（默认读 --baseline-config 或 QA-D1）",
+    )
+    parser.add_argument(
         "--batch-id",
         action="append",
         dest="batch_ids",
-        help="限定同步的 batch_id（可重复；默认 11dadfa2a1324bb387b3d7be9dad9dea）",
+        help="限定同步的 batch_id（可重复；默认读 --baseline-config 或 11dadfa2a1324bb387b3d7be9dad9dea）",
     )
     parser.add_argument(
         "--corpus-fingerprint",
-        default=DEFAULT_CORPUS_FP,
-        help="评测侧确认的 8093 语料 versionHash（默认 e4e06c870a061b1c）",
+        default="",
+        help="经核验的语料 versionHash（默认读 --baseline-config 或 e4e06c870a061b1c）",
+    )
+    parser.add_argument(
+        "--formal-db",
+        default="",
+        help="可选 formal.sqlite 路径；传入后一并执行方案 A 三文件完整性与零旧 HNU 泄漏自检",
     )
     parser.add_argument(
         "--overwrite",
@@ -93,29 +127,45 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
+    baseline_cfg = Path(args.baseline_config).resolve() if args.baseline_config else (ROOT / "config" / "baseline_acceptance.json")
+    default_batch, default_fp, default_ds = _load_baseline_defaults(baseline_cfg)
+    corpus_fp = str(args.corpus_fingerprint or "").strip() or default_fp
+    dataset_id = str(args.dataset_id or "").strip() or default_ds
+
     out_path = Path(args.out).resolve()
-    batch_ids = args.batch_ids or [DEFAULT_BASELINE_BATCH]
+    batch_ids = args.batch_ids or [default_batch]
     if args.overwrite or not out_path.is_file():
         init_empty_v13_shared_db(out_path, overwrite=args.overwrite)
 
     first = sync_report_store_with_corpus_fingerprint(
         report_store,
         out_path,
-        corpus_fingerprint=args.corpus_fingerprint,
+        corpus_fingerprint=corpus_fp,
+        dataset_id=dataset_id,
         dependency_root=dep_root,
         batch_ids=batch_ids,
     )
     second = sync_report_store_with_corpus_fingerprint(
         report_store,
         out_path,
-        corpus_fingerprint=args.corpus_fingerprint,
+        corpus_fingerprint=corpus_fp,
+        dataset_id=dataset_id,
         dependency_root=dep_root,
         batch_ids=batch_ids,
     )
+    formal_db = Path(args.formal_db).resolve() if args.formal_db else None
+    scheme_a_check = verify_scheme_a_three_files(
+        report_store,
+        out_path,
+        formal_db_path=formal_db,
+    )
     result: dict[str, object] = {
-        "ok": bool(first["ok"] and second["ok"]),
+        "ok": bool(first["ok"] and second["ok"] and scheme_a_check["ok"]),
         "shared_db": str(out_path),
+        "dataset_id": dataset_id,
+        "corpus_fingerprint": corpus_fp,
         "batch_ids": batch_ids,
+        "native_corpus_fingerprint": bool(first["sync"].get("native_corpus_fingerprint")),
         "first_sync": first,
         "idempotency_check": {
             "runs_added": second["sync"].get("runs"),
@@ -126,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
                 and second["corpus_backfill"].get("updated_rows", 0) == 0
             ),
         },
+        "scheme_a_verification": scheme_a_check,
     }
     if args.verify_comparability:
         comp = check_shared_batch_comparability(

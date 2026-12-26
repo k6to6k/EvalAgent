@@ -1,0 +1,14 @@
+{
+  "schema": "kb-import-receipt/v1",
+  "note": "示例占位模板（默认运行返回 NOT_CONFIGURED / exit 2）；由各被测知识库对接方（SKS / FastGPT / 甲方指定开源库）完成独立测试库语料导入与索引构建后回传，供评测前核验。",
+  "target_id": "<REPLACE_TARGET_ID_EG_SKS_OR_DIFY>",
+  "kb_type": "<REPLACE_KB_TYPE_EG_SKS_FASTGPT_DIFY>",
+  "corpus_version": "<REPLACE_CORPUS_VERSION>",
+  "corpus_sha256": "<REPLACE_64_HEX_CORPUS_PACK_SHA256>",
+  "kb_version_hash": "<REPLACE_KB_AUDIT_VERSION_HASH>",
+  "imported_doc_count": 0,
+  "failed_doc_count": 0,
+  "doc_id_mapping": {
+    "<REPLACE_GOLD_DOC_ID_1>": "<REPLACE_TARGET_KB_DOC_ID_1>"
+  }
+}

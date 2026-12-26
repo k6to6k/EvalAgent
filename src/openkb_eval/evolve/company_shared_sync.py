@@ -13,6 +13,7 @@ Values, sample counts, dataset fingerprints and observation status_light
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import json
 import os
 import sqlite3
@@ -219,15 +220,23 @@ def sync_report_store_with_corpus_fingerprint(
     batch_list = [str(b).strip() for b in (batch_ids or ()) if str(b).strip()] or None
     mod = _load_agent_shared_input_module(dep_raw or None)
     sync_root = Path(dep_raw).resolve() if dep_raw else Path(__file__).resolve().parents[3]
+    sig_params = inspect.signature(mod.sync_report_store_to_agent_shared).parameters
+    supports_native_fp = "corpus_fingerprint" in sig_params
+    sync_kwargs: dict[str, Any] = {
+        "root": sync_root,
+        "batch_ids": batch_list,
+    }
+    if supports_native_fp and corpus_fingerprint:
+        sync_kwargs["corpus_fingerprint"] = str(corpus_fingerprint).strip()
     sync_summary = dict(
         mod.sync_report_store_to_agent_shared(
             store,
             shared,
-            root=sync_root,
-            batch_ids=batch_list,
+            **sync_kwargs,
         )
     )
     sync_summary.setdefault("mode", "agent_shared_input")
+    sync_summary["native_corpus_fingerprint"] = bool(supports_native_fp and corpus_fingerprint)
 
     backfill = (
         backfill_missing_corpus_fingerprint(
@@ -326,10 +335,117 @@ def check_shared_batch_comparability(
     }
 
 
+def verify_scheme_a_three_files(
+    report_store_path: str | Path,
+    shared_db_path: str | Path,
+    formal_db_path: str | Path | None = None,
+    *,
+    forbidden_legacy_markers: Iterable[str] = ("LOCAL-2026", "ed723a", "hnu_grad"),
+) -> dict[str, Any]:
+    """Verify Scheme A SQLite persistence health, integrity, and zero legacy HNU leakage."""
+    issues: list[str] = []
+    markers = [str(m).strip().lower() for m in forbidden_legacy_markers if str(m).strip()]
+
+    store = Path(report_store_path).resolve()
+    store_info: dict[str, Any] = {"path": str(store), "exists": store.is_file()}
+    if not store.is_file():
+        issues.append(f"report_store 不存在: {store}")
+    else:
+        with closing(sqlite3.connect(str(store), timeout=30)) as conn:
+            store_info["integrity_check"] = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+            }
+            store_info["table_count"] = len(tables)
+            for required_tbl in ("eval_batches", "eval_batch_runs", "eval_evidence"):
+                if required_tbl in tables:
+                    store_info[f"{required_tbl}_count"] = int(
+                        conn.execute(f'SELECT COUNT(*) FROM "{required_tbl}"').fetchone()[0]
+                    )
+                else:
+                    issues.append(f"report_store 缺少核心表: {required_tbl}")
+            if store_info["integrity_check"] != "ok":
+                issues.append(f"report_store 完整性异常: {store_info['integrity_check']}")
+
+    shared = Path(shared_db_path).resolve()
+    shared_info: dict[str, Any] = {"path": str(shared), "exists": shared.is_file()}
+    legacy_hits: list[str] = []
+    if not shared.is_file():
+        issues.append(f"shared_v13 不存在: {shared}")
+    else:
+        insp = inspect_shared_db(shared)
+        shared_info.update(insp)
+        if insp["integrity_check"] != "ok":
+            issues.append(f"shared_v13 完整性异常: {insp['integrity_check']}")
+        if insp["fk_errors"] != 0:
+            issues.append(f"shared_v13 外键校验错误: {insp['fk_errors']}")
+        if insp["table_count"] != 28:
+            issues.append(f"shared_v13 用户表数非 28: {insp['table_count']}")
+        with closing(sqlite3.connect(str(shared), timeout=30)) as conn:
+            for tbl, cols in (
+                ("dataset", ("dataset_code", "version")),
+                ("run", ("run_code", "adapter_code_snapshot")),
+                ("system", ("system_code",)),
+            ):
+                try:
+                    rows = conn.execute(f'SELECT {", ".join(cols)} FROM "{tbl}"').fetchall()
+                except sqlite3.Error:
+                    continue
+                for row in rows:
+                    joined = " ".join(str(cell or "") for cell in row).lower()
+                    for marker in markers:
+                        if marker in joined:
+                            legacy_hits.append(f"{tbl}:{marker}")
+        shared_info["legacy_leakage_hits"] = sorted(set(legacy_hits))
+        if legacy_hits:
+            issues.append(f"shared_v13 检测到旧合成/HNU 残留标识: {', '.join(sorted(set(legacy_hits)))}")
+
+    formal_info: dict[str, Any] | None = None
+    if formal_db_path is not None:
+        formal = Path(formal_db_path).resolve()
+        formal_info = {"path": str(formal), "exists": formal.is_file()}
+        if not formal.is_file():
+            issues.append(f"formal_db 不存在: {formal}")
+        else:
+            with closing(sqlite3.connect(str(formal), timeout=30)) as conn:
+                formal_info["integrity_check"] = str(conn.execute("PRAGMA integrity_check").fetchone()[0])
+                formal_info["fk_errors"] = len(conn.execute("PRAGMA foreign_key_check").fetchall())
+                formal_tables = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                    ).fetchall()
+                }
+                formal_info["table_count"] = len(formal_tables)
+                required_formal = ("evolution_loop", "change_request", "evolution_archive", "event")
+                missing_formal = [t for t in required_formal if t not in formal_tables]
+                formal_info["missing_core_tables"] = missing_formal
+                if formal_info["integrity_check"] != "ok":
+                    issues.append(f"formal_db 完整性异常: {formal_info['integrity_check']}")
+                if formal_info["fk_errors"] != 0:
+                    issues.append(f"formal_db 外键校验错误: {formal_info['fk_errors']}")
+                if missing_formal:
+                    issues.append(f"formal_db 缺少核心治理表: {', '.join(missing_formal)}")
+
+    return {
+        "ok": len(issues) == 0,
+        "scheme": "A_sqlite_three_files",
+        "pg_eval_migration_required": False,
+        "report_store": store_info,
+        "shared_db": shared_info,
+        "formal_db": formal_info,
+        "issues": issues,
+    }
+
+
 __all__ = [
     "backfill_missing_corpus_fingerprint",
     "check_shared_batch_comparability",
     "init_empty_v13_shared_db",
     "inspect_shared_db",
     "sync_report_store_with_corpus_fingerprint",
+    "verify_scheme_a_three_files",
 ]

@@ -15,6 +15,7 @@ from openkb_eval.evolve.company_shared_sync import (
     init_empty_v13_shared_db,
     inspect_shared_db,
     sync_report_store_with_corpus_fingerprint,
+    verify_scheme_a_three_files,
 )
 
 BASELINE_BATCH = "11dadfa2a1324bb387b3d7be9dad9dea"
@@ -51,7 +52,10 @@ def test_sync_company_119_idempotent_and_passes_perception_comparability(tmp_pat
     assert first["ok"] is True
     assert first["inspection"]["table_count"] == 28
     assert first["inspection"]["fk_errors"] == 0
-    assert first["corpus_backfill"]["updated_rows"] >= 1
+    if first["sync"].get("native_corpus_fingerprint"):
+        assert first["corpus_backfill"]["updated_rows"] == 0
+    else:
+        assert first["corpus_backfill"]["updated_rows"] >= 1
 
     # Second sync must be strictly idempotent
     second = sync_report_store_with_corpus_fingerprint(
@@ -175,3 +179,83 @@ def test_assemble_company_shared_db_cli_and_two_batch_comparability(tmp_path, ca
     assert comp_two["comparison_issue"] is None
     assert comp_two["baseline_fingerprints"]["QA-D1"]["corpus"] == CORPUS_FP
     assert comp_two["current_fingerprints"]["QA-D1"]["corpus"] == CORPUS_FP
+
+
+def test_verify_scheme_a_three_files_passes_and_catches_legacy_hnu_leakage(tmp_path):
+    store = tmp_path / "report_store.db"
+    with closing(sqlite3.connect(str(store))) as conn:
+        conn.execute("CREATE TABLE eval_batches (batch_id TEXT PRIMARY KEY, task_id TEXT, payload TEXT)")
+        conn.execute("CREATE TABLE eval_batch_runs (batch_id TEXT, run_id TEXT)")
+        conn.execute("CREATE TABLE eval_evidence (evidence_id TEXT PRIMARY KEY, payload TEXT)")
+        conn.commit()
+
+    shared = tmp_path / "shared_v13_company.sqlite3"
+    init_empty_v13_shared_db(shared)
+
+    formal = tmp_path / "formal.sqlite"
+    with closing(sqlite3.connect(str(formal))) as conn:
+        for tbl in ("evolution_loop", "change_request", "evolution_archive", "event"):
+            conn.execute(f"CREATE TABLE {tbl} (id INTEGER PRIMARY KEY)")
+        conn.commit()
+
+    ok_res = verify_scheme_a_three_files(store, shared, formal_db_path=formal)
+    assert ok_res["ok"] is True
+    assert ok_res["pg_eval_migration_required"] is False
+    assert ok_res["shared_db"]["legacy_leakage_hits"] == []
+    assert ok_res["formal_db"]["missing_core_tables"] == []
+
+    # Injecting a forbidden legacy HNU dataset marker must fail-closed
+    with closing(sqlite3.connect(str(shared))) as conn:
+        conn.execute(
+            "INSERT INTO dataset(dataset_code, version, name, dimension, track, group_name, "
+            "created_at, updated_at) "
+            "VALUES ('LOCAL-2026-EXPANDED', 'ed723a', 'old', 'quality', 'PUBLIC', 'retrieval_qa', "
+            "'2026-12-26T00:00:00Z', '2026-12-26T00:00:00Z')"
+        )
+        conn.commit()
+    bad_res = verify_scheme_a_three_files(store, shared, formal_db_path=formal)
+    assert bad_res["ok"] is False
+    assert any("local-2026" in h for h in bad_res["shared_db"]["legacy_leakage_hits"])
+
+
+def test_sync_supports_native_v5_and_legacy_signature_fallback(tmp_path, monkeypatch):
+    import types
+
+    import openkb_eval.evolve.company_shared_sync as sync_mod
+
+    store = tmp_path / "store.db"
+    store.write_bytes(b"placeholder")
+    shared = tmp_path / "shared.sqlite3"
+    init_empty_v13_shared_db(shared)
+
+    captured: list[dict] = []
+
+    def fake_v5_sync(report_store, shared_db, *, root=None, batch_ids=None, corpus_fingerprint=None):
+        captured.append({"mode": "v5", "corpus_fingerprint": corpus_fingerprint})
+        return {"runs": 1, "skipped": 0, "evidence": 1}
+
+    monkeypatch.setattr(
+        sync_mod,
+        "_load_agent_shared_input_module",
+        lambda _root=None: types.SimpleNamespace(sync_report_store_to_agent_shared=fake_v5_sync),
+    )
+    res_v5 = sync_report_store_with_corpus_fingerprint(
+        store, shared, corpus_fingerprint=CORPUS_FP, batch_ids=[BASELINE_BATCH],
+    )
+    assert res_v5["sync"]["native_corpus_fingerprint"] is True
+    assert captured[-1]["corpus_fingerprint"] == CORPUS_FP
+
+    def fake_legacy_sync(report_store, shared_db, *, root=None, batch_ids=None):
+        captured.append({"mode": "legacy"})
+        return {"runs": 1, "skipped": 0, "evidence": 1}
+
+    monkeypatch.setattr(
+        sync_mod,
+        "_load_agent_shared_input_module",
+        lambda _root=None: types.SimpleNamespace(sync_report_store_to_agent_shared=fake_legacy_sync),
+    )
+    res_legacy = sync_report_store_with_corpus_fingerprint(
+        store, shared, corpus_fingerprint=CORPUS_FP, batch_ids=[BASELINE_BATCH],
+    )
+    assert res_legacy["sync"]["native_corpus_fingerprint"] is False
+    assert captured[-1]["mode"] == "legacy"
