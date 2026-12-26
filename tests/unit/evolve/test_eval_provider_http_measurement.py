@@ -494,3 +494,82 @@ def test_serial_provider_gate_prevents_concurrent_execution(tmp_path):
     t2.join(timeout=5.0)
     assert errors == []
     assert peak == 1
+
+
+def test_target_metrics_never_rewrites_failed_or_na_to_observation(tmp_path):
+    from types import SimpleNamespace
+
+    from openkb_eval.agent_core.models import MetricResultStatus
+
+    fx = _make_baseline_fixture(tmp_path)
+    provider = EvalProviderHttpMeasurementProvider(
+        provider_base_url="http://127.0.0.1:18901",
+        baseline_store=fx["baseline_store"],
+        baseline_task_id=fx["baseline_run_id"],
+        baseline_batch_id=fx["baseline_batch_id"],
+        baseline_system_version="unverified:fastgpt-company-effective-version-unavailable",
+        current_version=lambda: "unverified:fastgpt-company-effective-version-unavailable",
+        qa_path=fx["qa_path"],
+        dataset_id="QA-D1",
+        dataset_version=fx["dataset_version"],
+        target_id="fastgpt_company_insurance",
+        adapter_id="fg_whitebox_company",
+        track="PUBLIC",
+        metric_ids=("recall_in_domain",),
+        retests_dir=tmp_path / "metrics_guard",
+    )
+    mgmt = ManagementService(tmp_path / "formal_guard.sqlite")
+    try:
+        svc = FreshMeasurementService(provider, mgmt, metric_ids=("recall_in_domain",))
+        fake_batch = SimpleNamespace(
+            metrics=[
+                SimpleNamespace(
+                    metric_id="recall_in_domain",
+                    metric_version="v1",
+                    unit="ratio",
+                    status=MetricResultStatus.FAILED,
+                    value=None,
+                    sample_size=119,
+                    dataset_id="QA-D1",
+                    result_ref=None,
+                    reason="upstream error",
+                    source_status="failed",
+                    eligible_by_sample_size=False,
+                ),
+                SimpleNamespace(
+                    metric_id="acl_leak_rate",
+                    metric_version="v1",
+                    unit="ratio",
+                    status=MetricResultStatus.N_A,
+                    value=None,
+                    sample_size=100,
+                    dataset_id="SEC-D4",
+                    result_ref=None,
+                    reason="acl none",
+                    source_status="na",
+                    eligible_by_sample_size=False,
+                ),
+                SimpleNamespace(
+                    metric_id="ndcg_at_10",
+                    metric_version="v1",
+                    unit="ratio",
+                    status=MetricResultStatus.MEASURABLE,
+                    value=0.44,
+                    sample_size=119,
+                    dataset_id="QA-D1",
+                    result_ref="report-store://b/m",
+                    reason=None,
+                    source_status=None,
+                    eligible_by_sample_size=None,
+                ),
+            ]
+        )
+        rows = svc._target_metrics(fake_batch)
+        assert rows[0]["status"] == "FAILED"
+        assert rows[0]["reportable"] is False
+        assert rows[1]["status"] == "N_A"
+        assert rows[1]["reportable"] is False
+        assert rows[2]["status"] == "observation"
+        assert rows[2]["eligible_by_sample_size"] is False
+    finally:
+        mgmt.close()

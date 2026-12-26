@@ -339,6 +339,7 @@ class FreshMeasurementService:
                 and caps.get("supports_metric_filter")
             )
         )
+        shared_db_val = getattr(self.provider, "shared_db_path", None)
         return {
             "wired": True,
             "provider_kind": provider_kind,
@@ -360,11 +361,7 @@ class FreshMeasurementService:
             "system_version": self.provider.baseline_system_version,
             "system_version_bound": False,
             "measurements_dir": str(self.provider.retests_dir),
-            "shared_db_path": (
-                str(getattr(self.provider, "shared_db_path"))
-                if getattr(self.provider, "shared_db_path", None) is not None
-                else None
-            ),
+            "shared_db_path": str(shared_db_val) if shared_db_val is not None else None,
             "task_id_prefix": self.provider.task_id_prefix,
         }
 
@@ -510,8 +507,12 @@ class FreshMeasurementService:
         for item in batch.metrics:
             value = item.value
             is_observation = (
-                getattr(item, "source_status", None) == "observation"
-                or getattr(item, "eligible_by_sample_size", None) is False
+                item.status not in {MetricResultStatus.FAILED, MetricResultStatus.N_A}
+                and (
+                    getattr(item, "source_status", None) == "observation"
+                    or getattr(item, "eligible_by_sample_size", None) is False
+                    or (item.sample_size is not None and int(item.sample_size) < 200)
+                )
             )
             status_str = (
                 "observation"

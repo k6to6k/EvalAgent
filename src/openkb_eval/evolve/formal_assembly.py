@@ -977,6 +977,8 @@ def inspect_formal_capabilities(
                 reasons.append("未装配真实新测量 provider：" + str(measurement_wiring.get("error") or "unknown"))
             if wired_kind != "eval_provider_http" and not runner_ok:
                 reasons.append("Runner 缺少身份 flags / fg_whitebox / --metric-ids 能力")
+            if wired_kind == "eval_provider_http" and not provider_fresh:
+                reasons.append("8901 新测量 Provider 不可达或未声明 fresh_measurement=true")
             if not baseline_ok:
                 reasons.append("前测基线尚未通过资格检查")
             if http_provider_fresh:

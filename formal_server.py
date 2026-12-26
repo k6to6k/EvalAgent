@@ -1661,6 +1661,7 @@ def main() -> None:
             system_version_bound = bool(
                 system_version and not system_version.lower().startswith("unverified:")
             )
+            shared_db_val = getattr(measurement_provider, "shared_db_path", None)
             measurement_wiring = {
                 "wired": True,
                 "provider_kind": provider_kind,
@@ -1671,11 +1672,7 @@ def main() -> None:
                 "metric_ids": list(measurement_provider.metric_ids),
                 "k": 5,
                 "measurements_dir": str(measurement_provider.retests_dir),
-                "shared_db_path": (
-                    str(getattr(measurement_provider, "shared_db_path"))
-                    if getattr(measurement_provider, "shared_db_path", None) is not None
-                    else None
-                ),
+                "shared_db_path": str(shared_db_val) if shared_db_val is not None else None,
                 "task_id_prefix": measurement_provider.task_id_prefix,
                 "system_version": system_version,
                 "system_version_bound": system_version_bound,

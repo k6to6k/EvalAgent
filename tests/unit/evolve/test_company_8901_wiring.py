@@ -183,7 +183,7 @@ def test_inspect_formal_capabilities_eval_provider_http_fail_closed(tmp_path):
     dummy_rules = tmp_path / "rules.yaml"
     dummy_rules.write_text("rules: []\n", encoding="utf-8")
 
-    def _run(wiring: dict, baseline_report: dict | None) -> dict:
+    def _run(wiring: dict, baseline_report: dict | None, *, provider_fresh: bool = True) -> dict:
         with (
             patch.object(formal_assembly, "_probe_capability", return_value={"capability": "probe", "available": True, "reason": "ok"}),
             patch.object(formal_assembly, "_dataset_capability", return_value={"capability": "dataset", "available": True, "reason": "ok"}),
@@ -194,7 +194,7 @@ def test_inspect_formal_capabilities_eval_provider_http_fail_closed(tmp_path):
                     "capability": "metric",
                     "available": True,
                     "kind": "provider",
-                    "fresh_measurement": True,
+                    "fresh_measurement": provider_fresh,
                     "reason": "ok",
                 },
             ),
@@ -237,6 +237,15 @@ def test_inspect_formal_capabilities_eval_provider_http_fail_closed(tmp_path):
         {"qualified": False, "acceptance": {"matched": False}},
     )
     assert bad_base_cap["available"] is False
+
+    # Fail-closed with explicit non-empty reason when provider_fresh=False
+    stale_cap = _run(
+        {"wired": True, "provider_kind": "eval_provider_http", "runner_ok": True, "error": None},
+        {"qualified": True, "acceptance": {"matched": True}},
+        provider_fresh=False,
+    )
+    assert stale_cap["available"] is False
+    assert "fresh_measurement=true" in stale_cap["reason"]
 
 
 def test_retest_company_8901_config_declares_http_provider_and_shared_db():
