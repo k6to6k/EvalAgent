@@ -33,6 +33,9 @@
 
 ### Added
 
+- **B 侧波次 3 · AB 联合验证脚本与 `11-P01`/`G3`/`11-P03`/`11-P04` 回归单测（对齐 `origin/main@fce6af5`，2026-12-26）**：
+  - 在 `origin/main@fce6af5`（已合入 A 侧 `3aa9d2c` 公司库 `.env` 独占切模型与 `_llm_capability` 模型列表核对、`8d78f59`/`fce6af5` 正式入口 `G3` `target_state`/`evaluation_k` 透传）之上，补充 AB 联合验证脚本 `scripts/verify_ab_11p03_multi_round.py`、`scripts/verify_ab_11p04_dual_model.py` 与联合回归单测 `tests/unit/evolve/test_ab_handoff_p01_g3_p04_alignment.py`。
+
 - **B 侧波次 2 · 方案 A `v5` 原生指纹对齐、归档/观察态显式口径与统一语料评测前核验（2026-12-26）**：
   - `company_shared_sync.py` 自动探测并原生透传 `openkb-eval_20261226_extraction_v5` 的 `sync_report_store_to_agent_shared(..., corpus_fingerprint=...)`（旧包自动回退补写），并新增 `verify_scheme_a_three_files()` 方案 A 三文件完整性与零旧 HNU 泄漏自检；`scripts/assemble_company_shared_db.py` 支持 `--baseline-config`、`--dataset-id`、`--formal-db`；`config/baseline_acceptance.json` 更新当前评测包标识至 `extraction_v5`。
   - `/api/v1/evolution/archive` 在保持 `falsified` 行 `gain_pp=null`/`gain_unit=null` 与全局 `summary` 契约不变的前提下，增量返回 `summary.scope="global_unfiltered"`、`summary.scope_note`、`gain_empty_reason`、`gain_note`；`web/evolution.html` 显式标注 `falsified` 按口径留空、累计收益全局聚合与 `observation` 不出灯；`formal_server.py` 解除 119 题来源硬编码并在 `shared_runs` 中显式标记 `trend` 观测态；新增 `docs/B侧本地联调编号与字段对应核对表.md`。
