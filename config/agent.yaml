@@ -1,9 +1,9 @@
 version: 1
 llm:
-  base_url: http://127.0.0.1:8090/v1
-  model: deepseek-v4.1-flash
+  # 连接项（base_url / model）不在此写死：由 .env 的 OPENKB_EVALAGENT_LLM_BASE_URL / MODEL 注入
+  # （12-21 先例：换端点只改 .env + 重启；文件写了会覆盖 .env）
   api_key_env: OPENKB_EVALAGENT_LLM_API_KEY
-  timeout_s: 60
+  timeout_s: 300
   max_retries: 0
   max_output_tokens: 0
   output_token_field: max_tokens

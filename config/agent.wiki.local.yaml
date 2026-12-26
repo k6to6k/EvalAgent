@@ -1,12 +1,11 @@
-# 本地装配栈专用（非生产）：LLM 经本机 8090 转发到真实 DeepSeek；
+# 本地装配栈专用（非生产）：连接项由 .env 注入（换模型只改 .env + 重启）；
 # 8120 真实 openkb_llama、8782 指标、8790 目录、8123 裁判校准消费端、8127 正式入口。
 # 不包含任何密钥；令牌仅经环境变量注入。
 version: 1
 llm:
-  base_url: http://127.0.0.1:8090/v1
-  model: deepseek-v4.1-flash
+  # base_url / model 由 .env 注入（OPENKB_EVALAGENT_LLM_BASE_URL / MODEL）
   api_key_env: OPENKB_EVALAGENT_LLM_API_KEY
-  timeout_s: 60
+  timeout_s: 300
   max_retries: 0
   max_output_tokens: 0
   output_token_field: max_tokens
