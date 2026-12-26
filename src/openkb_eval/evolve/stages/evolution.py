@@ -51,12 +51,15 @@ class EvolutionStage:
         store: ProposalStore | None = None,
         *,
         authorized_targets: Collection[tuple[str, ProposalType, str]] | None = None,
+        target_state: Mapping[str, Any] | None = None,
     ) -> None:
         self.store = store if store is not None else InMemoryProposalStore()
         # 由调用方从可信配置提供 (被测系统, 提案类型, 目标组件)。
         self.authorized_targets = (
             frozenset(authorized_targets) if authorized_targets is not None else None
         )
+        # G3 阶段间闭环：归因与进化共享同一份真实配置状态（before 校验一致）。
+        self.target_state = dict(target_state) if target_state is not None else None
 
     def run(self, ctx: RunContext) -> StageOutcome:
         ctx.queued_proposals = []
@@ -103,7 +106,7 @@ class EvolutionStage:
                 message="缺少有效的运行、轮次、事件或行动结果",
             )
 
-        validator = AttributionValidator(report)
+        validator = AttributionValidator(report, target_state=self.target_state)
         evidence_counts = Counter(item.evidence_id for item in report.evidence)
         evidence = {
             item.evidence_id: item for item in report.evidence

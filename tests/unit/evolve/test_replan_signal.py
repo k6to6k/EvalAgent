@@ -71,6 +71,16 @@ def _scenario(kind: str) -> dict[str, Any]:
     return scenario
 
 
+def _scenario_target_state(scenario: dict[str, Any]) -> dict[str, Any] | None:
+    """Mock 场景的真实检索配置状态：从 change_proposals 的 retrieval_config before 提取。"""
+    for p in (scenario.get("attribution") or {}).get("change_proposals") or []:
+        if p.get("proposal_type") == "retrieval_config":
+            before = (p.get("change_content") or {}).get("before") or {}
+            if before:
+                return dict(before)
+    return None
+
+
 def _run(scenario: dict[str, Any], *, run_id: str) -> Any:
     runner, _ = build_runner(
         scenario, rules_path=DEFAULT_RULES, run_id=run_id, llm_call_limit=10
@@ -93,6 +103,7 @@ def _attribution_outcome(scenario: dict[str, Any], rules_path: Path, run_id: str
     client = MockLLMClient(_render_mock_outputs(run_id, scenario))
     registry, _ = build_mock_registry(scenario)
     ruleset = FileRuleRepository(rules_path).load_active()
+    target_state = _scenario_target_state(scenario)
     stages = [
         PerceptionStage(
             ruleset,
@@ -110,8 +121,8 @@ def _attribution_outcome(scenario: dict[str, Any], rules_path: Path, run_id: str
             ),
         ),
         ActionStage(registry),
-        AttributionStage(client, AttributionInput()),
-        EvolutionStage(),
+        AttributionStage(client, AttributionInput(target_state=target_state)),
+        EvolutionStage(target_state=target_state),
     ]
     runner = EvalAgentRunner(
         stages,
@@ -383,13 +394,13 @@ def test_round2_sufficiency_converges_and_enters_evolution() -> None:
                         incident_ref=(ctx.incident.incident_id if ctx.incident else "INC-T"),
                         attribution_ref="ATTR-R2",
                         proposal_type=ProposalType.RETRIEVAL_CONFIG,
-                        target_component="检索参数",
-                        change_content=ChangeContent(before={"top_k": 5}, after={"top_k": 10}),
+                        target_component="SYS-MOCK-001.retrieval",
+                        change_content=ChangeContent(before={"retrieve_top_k": 5}, after={"retrieve_top_k": 10}),
                         rationale="命中下降，扩大召回范围",
                         evidence_chain=["EV-01"],
                         expected_gain="召回回到基线",
                         verification_recipe="同版本连续两周期复测",
-                        rollback_plan="回退 top_k=5",
+                        rollback_plan="回退 retrieve_top_k=5",
                         risk_level=RiskLevel.MEDIUM,
                         approval_mode=ApprovalMode.MANUAL,
                         status=ProposalStatus.PENDING,
@@ -446,7 +457,7 @@ def test_round2_sufficiency_converges_and_enters_evolution() -> None:
             _BecauseChecksPlan(),
             _NoopActing(),
             attribution,
-            EvolutionStage(),
+            EvolutionStage(target_state={"retrieve_top_k": 5}),
         ],
         llm_call_limit=20,
         rules_version="test",

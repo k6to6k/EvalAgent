@@ -394,6 +394,43 @@ def test_default_plan_unverified_version_excluded() -> None:
     )
 
 
+def test_default_plan_combined_version_label_parsed() -> None:
+    """组合版本标签 QA-D2@v1+QA-D1@v2 → 分别绑定；正确版本绑定，冲突不绑定。"""
+    from openkb_eval.evolve.dataset_catalog import (
+        AccessBoundary, DatasetCatalogItem, DatasetCatalogSnapshot, SamplingConstraints,
+    )
+
+    def _item(dataset_id: str, version: str) -> DatasetCatalogItem:
+        return DatasetCatalogItem(
+            dataset_id=dataset_id, dataset_version=version, name=f"{dataset_id} 题集",
+            track="PUBLIC", group="retrieval_qa", version_locked=True,
+            case_schema_ref="case-v1", case_schema_provisioned=True,
+            case_schema_fields=("question",),
+            sampling_constraints=SamplingConstraints(
+                max_sample_size=220, strategies=("full",), require_role="quality",
+            ),
+            access_boundary=AccessBoundary(
+                gold_visible_to=(), raw_sample_channel="execution-chain-only",
+            ),
+            case_count=220,
+        )
+
+    # 指标 recall_cross_domain 适用 QA-D2，ndcg 适用 QA-D1+QA-D2（构造组合标签验证解析）
+    inc = _incident("recall_cross_domain", "QA-D2@v1+QA-D1@v2")
+    ctx = _ctx(inc)
+    ctx.dataset_catalog_snapshot = DatasetCatalogSnapshot(
+        request_id="REQ-CAT-2", fetched_at=utcnow(),
+        items=(_item("QA-D2", "v1"), _item("QA-D1", "v2")),
+    )
+    client = _BadJSONClient()
+    outcome = _stage(client).run(ctx)
+    assert outcome.status == "PLAN_OK"
+    assert ctx.recipe is not None
+    # recall_cross_domain 只适用 QA-D2 → 只绑定 QA-D2@v1（版本一致）
+    bound = {r.dataset_id: r.dataset_version for r in ctx.recipe.dataset_refs}
+    assert bound.get("QA-D2") == "v1"
+
+
 def test_default_plan_empty_refs_without_catalog() -> None:
     """无目录快照时 dataset_refs 为空，不凭空编造数据集。"""
     client = _BadJSONClient()

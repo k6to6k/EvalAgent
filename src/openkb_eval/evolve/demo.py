@@ -323,7 +323,8 @@ def build_runner(
             ),
         ),
         evolution_stage if evolution_stage is not None else EvolutionStage(
-            proposal_store, authorized_targets=authorized_targets
+            proposal_store, authorized_targets=authorized_targets,
+            target_state=dict(target_state) if target_state is not None else None,
         ),
     ]
     if stage_transform is not None:
