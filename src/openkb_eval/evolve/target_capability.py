@@ -2014,13 +2014,16 @@ def build_target_capability_catalog(
 
 def attribution_state_from_catalog(
     catalog: Mapping[str, Any] | None,
-) -> tuple[dict[str, Any] | None, dict[str, int] | None]:
+) -> tuple[dict[str, Any] | None, dict[str, int] | None, dict[str, Any] | None]:
     """从 ``build_target_capability_catalog`` 结果提取归因所需的真实状态与固定评测 K。
 
-    返回 ``(target_state, evaluation_k)``：
+    返回 ``(target_state, evaluation_k, state_meta)``：
     - ``target_state``：检索配置对象的 ``read_sources.config_state.values``（真实配置值）；
       对象不可读或不存在时为 ``None``。
     - ``evaluation_k``：``measurement.metrics`` 里各指标的 ``evaluation_k``（K_BY_METRIC 固定口径）。
+    - ``state_meta``：目标 ID、状态来源与状态版本（``object_id`` /
+      ``config_state.state_version`` / ``config_state.state_version_source``），
+      供可追溯状态与 B 侧签前漂移校验使用；无检索对象时为 ``None``。
 
     二者都是确定性读取的产物，供归因提示词注入与提案 before 校验使用（G3 整改）。
     """
@@ -2042,6 +2045,7 @@ def attribution_state_from_catalog(
             if k_map:
                 evaluation_k = k_map
     target_state: dict[str, Any] | None = None
+    state_meta: dict[str, Any] | None = None
     objects = catalog.get("objects") if isinstance(catalog, dict) else None
     if isinstance(objects, list):
         for obj in objects:
@@ -2063,8 +2067,13 @@ def attribution_state_from_catalog(
                 values = config_state.get("values")
                 if isinstance(values, Mapping):
                     target_state = {str(k): v for k, v in values.items()}
+                state_meta = {
+                    "target_id": obj.get("object_id"),
+                    "state_version": config_state.get("state_version"),
+                    "state_version_source": config_state.get("state_version_source"),
+                }
             break
-    return target_state, evaluation_k
+    return target_state, evaluation_k, state_meta
 
 
 # ---------------------------------------------------------------------------

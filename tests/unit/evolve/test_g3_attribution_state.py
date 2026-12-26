@@ -265,9 +265,10 @@ def test_attribution_state_no_retrieval_returns_none() -> None:
     """能力不支持（catalog 无 retrieval 对象）→ attribution_state_from_catalog 返回 None，不抛异常。"""
     from openkb_eval.evolve.target_capability import attribution_state_from_catalog
 
-    ts, ek = attribution_state_from_catalog({"objects": [], "measurement": {"metrics": []}})
+    ts, ek, meta = attribution_state_from_catalog({"objects": [], "measurement": {"metrics": []}})
     assert ts is None
     assert ek is None
+    assert meta is None
 
 
 def test_attribution_state_readable_retrieval_extracts_values() -> None:
@@ -283,5 +284,6 @@ def test_attribution_state_readable_retrieval_extracts_values() -> None:
         }],
         "measurement": {"metrics": []},
     }
-    ts, _ = attribution_state_from_catalog(catalog)
+    ts, _, meta = attribution_state_from_catalog(catalog)
     assert ts == {"retrieve_top_k": 5}
+    assert meta is not None and meta["target_id"] == "fastgpt.retrieval"

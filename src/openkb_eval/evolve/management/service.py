@@ -249,9 +249,9 @@ def run_shared_diagnostics(
             ),
         }
         _catalog = build_target_capability_catalog(settings=settings, binding=_binding)
-        _target_state, _evaluation_k = attribution_state_from_catalog(_catalog)
+        _target_state, _evaluation_k, _state_meta = attribution_state_from_catalog(_catalog)
     except Exception:  # noqa: BLE001 - 能力/状态不可读不阻塞诊断
-        _target_state, _evaluation_k = None, None
+        _target_state, _evaluation_k, _state_meta = None, None, None
     shared = (
         Path(shared_path)
         if shared_path is not None
@@ -285,6 +285,7 @@ def run_shared_diagnostics(
         on_stage=on_stage,
         target_state=_target_state,
         evaluation_k=_evaluation_k,
+        state_meta=_state_meta,
     )
 
 

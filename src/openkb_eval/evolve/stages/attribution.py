@@ -68,6 +68,8 @@ class AttributionInput:
     target_state: dict[str, Any] | None = None
     #: 固定评测口径 K_BY_METRIC（如 recall@5=5、nDCG=10），只读参考，不得修改。
     evaluation_k: dict[str, int] | None = None
+    #: 真实状态元数据（目标 ID / 状态来源 / 状态版本），供可追溯与 B 侧签前漂移校验。
+    state_meta: dict[str, Any] | None = None
 
 
 def attribution_skeleton(attribution_id: str, incident_ref: str) -> dict[str, Any]:
