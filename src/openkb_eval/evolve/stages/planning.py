@@ -270,6 +270,7 @@ class PlanningStage:
                 "fallback_reason": reason,
                 "original_errors": errors,
                 "attempts": attempts,
+                "default_plan_notes": list(built.notes),
             },
         )
 

@@ -84,6 +84,37 @@ class DefaultPlanOutcome:
 
     recipe: EvalRecipe | None
     reason: str = ""
+    #: 候选动作选择 / 不可用原因（进运行日志，便于追溯默认策略为何这么选）。
+    notes: tuple[str, ...] = ()
+
+
+def _tool_availability(registry: ToolRegistry, name: str) -> tuple[bool, str]:
+    """默认动作可用性：已注册 + 非未实现占位 + 只读。
+
+    区分三类：未注册 / 未实现占位（``UnimplementedTool``，有 ``unimplemented_reason``，
+    调用返回 1004 NOT_SUPPORTED）/ 真实可用（已实现）。占位工具**不当**默认动作。
+    """
+    if not registry.has(name):
+        return False, f"{name} 未注册"
+    tool = registry.get(name)
+    if getattr(tool, "unimplemented_reason", ""):
+        return False, f"{name} 为未实现占位工具（{getattr(tool, 'unimplemented_reason', '')}）"
+    if tool.spec.side_effects is not ToolSideEffect.READ_ONLY:
+        return False, f"{name} 非只读（side_effects={tool.spec.side_effects.value}）"
+    return True, ""
+
+
+def _has_failure_question(incident: Incident) -> bool:
+    """Incident 是否携带合法的失败题目（query/question 输入来源）。
+
+    当前 ``Incident`` 只有指标编码/窗口/摘要，无 question/query 字段；
+    不编造输入、不绕过数据访问权限 → 返回 False。
+    """
+    for attr in ("question", "query", "failed_question"):
+        value = getattr(incident, attr, None)
+        if isinstance(value, str) and value.strip():
+            return True
+    return False
 
 
 def build_default_recipe(
@@ -117,14 +148,14 @@ def build_default_recipe(
     if not scopes:
         return DefaultPlanOutcome(None, "异常类别未映射到任何 audit scope")
 
-    if not registry.has("probe.audit"):
-        return DefaultPlanOutcome(None, "probe.audit 未注册，无法生成默认取证")
-
-    spec = registry.get("probe.audit").spec
-    if spec.side_effects is not ToolSideEffect.READ_ONLY:
-        return DefaultPlanOutcome(
-            None, f"probe.audit 非只读（side_effects={spec.side_effects.value}），默认计划不使用"
-        )
+    notes: list[str] = []
+    audit_usable, audit_reason = _tool_availability(registry, "probe.audit")
+    if not audit_usable:
+        return DefaultPlanOutcome(None, f"probe.audit 不可用：{audit_reason}", (audit_reason,))
+    # 核查 query/retrieve 合法输入来源：当前 Incident 无失败题目 → 不编造，记录限制。
+    if not _has_failure_question(incident):
+        notes.append("Incident 无失败题目（question/query）输入来源，query/retrieve 默认动作不可用")
+    notes.append(f"probe.audit 可用且只读，按异常类别 {categories} 选 scopes={scopes}")
 
     label = "、".join(_CATEGORY_LABEL.get(c, c) for c in categories)
     # 针对性：指标适用的真实数据集（目录快照确切版本），不编造 dataset/version。
@@ -171,7 +202,7 @@ def build_default_recipe(
             "生成只读审计默认计划"
         ),
     )
-    return DefaultPlanOutcome(recipe, f"按异常类别（{label}）生成只读 audit 默认计划")
+    return DefaultPlanOutcome(recipe, f"按异常类别（{label}）生成只读 audit 默认计划", tuple(notes))
 
 
 __all__ = ["DefaultPlanOutcome", "build_default_recipe", "classify_metric"]

@@ -107,8 +107,8 @@ SCENARIOS: dict[str, _ScenarioEntry] = {
         "rules_path": None,
     },
     "plan_failed": {
-        "label": "③ 计划被拒（工具未注册）",
-        "expected_terminal_state": "PLAN_FAILED",
+        "label": "③ 计划被拒（工具未注册）→ A1 默认取证 → 证据不足",
+        "expected_terminal_state": "INSUFFICIENT_EVIDENCE",
         "is_default": False,
         "path": FIXTURES / "scenario_plan_failed.yaml",
         "rules_path": None,

@@ -125,8 +125,17 @@ def test_unknown_tool_rejected_before_execution(scenario: dict[str, Any], rules_
     # A1/11-P01：未知工具被拒绝后降级为确定性默认只读取证，不含 teleport
     planning = result.log.stages[1]
     assert planning.status == "PLAN_OK"
-    assert result.context.recipe is not None
-    assert all(s.tool != "probe.teleport" for s in result.context.recipe.steps)
+    ctx = result.context
+    assert ctx.recipe is not None
+    # 非法原计划未执行：默认计划是只读 audit，不含 teleport
+    assert all(s.tool != "probe.teleport" for s in ctx.recipe.steps)
+    assert all(s.tool == "probe.audit" for s in ctx.recipe.steps)
+    # 默认计划进入 ActionStage 并实际执行取证
+    assert "ACTING" in [r.stage.value for r in result.log.stages]
+    assert ctx.action_report is not None and len(ctx.action_report.evidence) > 0
+    # 证据不足不伪造归因/提案：终态 INSUFFICIENT_EVIDENCE，不产出可进化提案
+    assert result.log.terminal_state is AgentRunTerminalState.INSUFFICIENT_EVIDENCE
+    assert ctx.attribution_output is None or len(ctx.attribution_output.change_proposals) == 0
 
 
 def test_invalid_params_rejected_before_execution(

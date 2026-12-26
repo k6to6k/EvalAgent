@@ -25,7 +25,7 @@ pytest.importorskip("flask", reason="预览服务需要 Flask；未安装则跳�
 EXPECTED_TERMINAL_STATES: dict[str, str] = {
     "normal": "COMPLETED",
     "insufficient": "INSUFFICIENT_EVIDENCE",
-    "plan_failed": "PLAN_FAILED",
+    "plan_failed": "INSUFFICIENT_EVIDENCE",
     "same_domain": "COMPLETED",
 }
 
@@ -264,4 +264,3 @@ def test_perception_abort_explains_note(
     assert isinstance(reason, str) and "没有适用的已启用规则" in reason
     # 出问题时也要说清用的是哪份规则，否则同样无从排查。
     assert result["rules_file"].endswith("rules_same_domain.yaml")
-
