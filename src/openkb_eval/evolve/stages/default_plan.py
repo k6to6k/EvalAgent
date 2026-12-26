@@ -26,6 +26,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from openkb_eval.agent_core.models import (
+    DatasetRef,
     EvalRecipe,
     Incident,
     RecipeStep,
@@ -33,7 +34,7 @@ from openkb_eval.agent_core.models import (
     ToolSideEffect,
 )
 from openkb_eval.agent_core.registry import ToolRegistry
-from openkb_eval.evolve.metric_ids import to_code
+from openkb_eval.evolve.metric_ids import describe, to_code
 
 #: 指标类别 → audit scopes（与 mock_tools.AUDIT_SPEC 的 scopes 枚举一致）。
 #: 只映射**只读**观测 scope，不含注入/写操作。
@@ -87,12 +88,15 @@ class DefaultPlanOutcome:
 
 def build_default_recipe(
     incident: Incident, *, registry: ToolRegistry, recipe_id: str,
+    catalog_snapshot: object | None = None,
 ) -> DefaultPlanOutcome:
     """确定性生成最小只读取证计划；不调用 LLM、不编造参数。
 
     :param incident: 本轮真实 Incident（可取 metric_ids）。
     :param registry: 当前运行实际装配的工具注册表（据此判断只读工具是否可用）。
     :param recipe_id: 固定标识（由调用方按 Incident 生成，避免与 LLM 计划冲突）。
+    :param catalog_snapshot: 数据集目录快照（可选）；用于把默认计划的 ``dataset_refs``
+        绑定到**指标适用的真实数据集确切版本**，不凭空编造。
     """
     metric_ids = [str(m) for m in (incident.metric_ids or ()) if str(m).strip()]
     if not metric_ids:
@@ -123,12 +127,34 @@ def build_default_recipe(
         )
 
     label = "、".join(_CATEGORY_LABEL.get(c, c) for c in categories)
+    # 针对性：指标适用的真实数据集（目录快照确切版本），不编造 dataset/version。
+    metric_codes = sorted({to_code(m) for m in metric_ids})
+    dataset_refs: list[DatasetRef] = []
+    if catalog_snapshot is not None:
+        seen: set[str] = set()
+        for code in metric_codes:
+            alias = describe(code)
+            if alias is None:
+                continue
+            for dataset_id in alias.datasets:
+                if dataset_id in seen:
+                    continue
+                item = catalog_snapshot.find(dataset_id)  # type: ignore[attr-defined]
+                if item is not None:
+                    dataset_refs.append(DatasetRef(
+                        dataset_id=item.dataset_id,
+                        dataset_version=item.dataset_version,
+                    ))
+                    seen.add(dataset_id)
+    metric_note = "、".join(metric_codes)
     step = RecipeStep(
         step_id=1,
         tool="probe.audit",
         params={"scopes": scopes},
-        purpose=f"确定性默认取证：按异常指标类别（{label}）审计语料/索引信息",
-        expected_evidence="audit 返回的对应 scope 观测（语料统计 / 向量版本一致性等）",
+        purpose=f"确定性默认取证：异常指标 {metric_note}（{label}）→ 审计语料/索引信息",
+        expected_evidence=(
+            f"audit {scopes} 返回的观测，用于解释指标 {metric_note} 的异常"
+        ),
         stop_condition="取到对应 scope 的 audit 结果即停止",
     )
     recipe = EvalRecipe(
@@ -136,12 +162,13 @@ def build_default_recipe(
         incident_ref=incident.incident_id,
         intent="确定性默认取证计划（LLM 规划失败降级）",
         steps=[step],
-        dataset_refs=[],
+        dataset_refs=dataset_refs,
         sampling_intent=SamplingIntent(
             sample_size=None, stratification=[], rationale="默认计划不采样（只读观测）",
         ),
         rationale=(
-            f"LLM 规划连续校验失败或预算耗尽，按异常指标类别（{label}）生成只读审计默认计划"
+            f"LLM 规划连续校验失败或预算耗尽，按异常指标 {metric_note}（{label}）"
+            "生成只读审计默认计划"
         ),
     )
     return DefaultPlanOutcome(recipe, f"按异常类别（{label}）生成只读 audit 默认计划")

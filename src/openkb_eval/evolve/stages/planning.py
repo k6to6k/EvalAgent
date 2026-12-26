@@ -237,6 +237,7 @@ class PlanningStage:
         built = build_default_recipe(
             incident, registry=self.registry,
             recipe_id=f"DEFAULT-{incident.incident_id}",
+            catalog_snapshot=ctx.dataset_catalog_snapshot,
         )
         if built.recipe is None:
             ctx.add_note(
@@ -255,7 +256,7 @@ class PlanningStage:
             self.recipe_observer(ctx, built.recipe.model_copy(deep=True), ())
         ctx.recipe = built.recipe
         ctx.add_note(
-            "planning", f"已采用确定性默认取证计划：{built.reason}",
+            "planning", f"已采用确定性默认取证计划（{reason}）",
             error_code="DEFAULT_PLAN_USED", default_plan=True,
         )
         return StageOutcome(

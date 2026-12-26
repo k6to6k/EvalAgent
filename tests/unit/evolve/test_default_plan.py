@@ -21,6 +21,12 @@ from openkb_eval.agent_core.models import (
 )
 from openkb_eval.agent_core.registry import ToolRegistry
 from openkb_eval.evolve.context import BudgetLedger, RunContext, utcnow
+from openkb_eval.evolve.dataset_catalog import (
+    AccessBoundary,
+    DatasetCatalogItem,
+    DatasetCatalogSnapshot,
+    SamplingConstraints,
+)
 from openkb_eval.evolve.llm.base import LLMRequest, LLMResponse
 from openkb_eval.evolve.stages.planning import PlanningInput, PlanningStage
 from openkb_eval.evolve.tools.mock_tools import (
@@ -263,3 +269,57 @@ def test_unknown_metric_category_no_default_plan() -> None:
     ctx = _ctx(_incident("unknown_metric_xyz"))
     outcome = _stage(client).run(ctx)
     assert outcome.status == AgentRunTerminalState.PLAN_FAILED.value
+
+
+# ---------------------------------------------------------------------------
+# 10. 针对性：dataset_refs 绑定真实目录快照
+# ---------------------------------------------------------------------------
+
+
+def _snapshot(dataset_id: str, version: str) -> DatasetCatalogSnapshot:
+    return DatasetCatalogSnapshot(
+        request_id="REQ-CAT-1",
+        fetched_at=utcnow(),
+        items=(DatasetCatalogItem(
+            dataset_id=dataset_id,
+            dataset_version=version,
+            name=f"{dataset_id} 题集",
+            track="PUBLIC",
+            group="retrieval_qa",
+            version_locked=True,
+            case_schema_ref="case-v1",
+            case_schema_provisioned=True,
+            case_schema_fields=("question",),
+            sampling_constraints=SamplingConstraints(
+                max_sample_size=220, strategies=("full",), require_role="quality",
+            ),
+            access_boundary=AccessBoundary(
+                gold_visible_to=(), raw_sample_channel="execution-chain-only",
+            ),
+            case_count=220,
+        ),),
+    )
+
+
+def test_default_plan_binds_real_dataset_refs_when_catalog_available() -> None:
+    """有目录快照时，dataset_refs 绑定指标适用的真实数据集确切版本。"""
+    client = _BadJSONClient()
+    ctx = _ctx(_incident("recall_cross_domain"))
+    ctx.dataset_catalog_snapshot = _snapshot("QA-D2", "ed723a175597a21a")
+    outcome = _stage(client).run(ctx)
+    assert outcome.status == "PLAN_OK"
+    assert ctx.recipe is not None
+    assert [r.dataset_id for r in ctx.recipe.dataset_refs] == ["QA-D2"]
+    assert ctx.recipe.dataset_refs[0].dataset_version == "ed723a175597a21a"
+    # purpose 引用具体指标（针对性，而非泛化 audit 描述）
+    assert "recall_cross_domain" in ctx.recipe.steps[0].purpose
+
+
+def test_default_plan_empty_refs_without_catalog() -> None:
+    """无目录快照时 dataset_refs 为空，不凭空编造数据集。"""
+    client = _BadJSONClient()
+    ctx = _ctx(_incident("recall_cross_domain"))
+    ctx.dataset_catalog_snapshot = None
+    outcome = _stage(client).run(ctx)
+    assert outcome.status == "PLAN_OK"
+    assert ctx.recipe.dataset_refs == []
