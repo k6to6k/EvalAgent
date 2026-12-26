@@ -605,8 +605,11 @@ def _llm_capability(settings: AgentSettings) -> dict[str, Any]:
         url, headers={"Authorization": f"Bearer {llm.api_key}"}, timeout=8.0,
     )
     if status == 200 and isinstance(data, (dict, list)):
+        models = data.get("data", []) if isinstance(data, dict) else data
+        model_ids = [m.get("id") for m in models if isinstance(m, dict)]
         return _cap(
             name, True, "模型端点可达且鉴权通过", endpoint=base, model=llm.model,
+            models_count=len(model_ids), model_listed=llm.model in model_ids,
         )
     if status in (401, 403):
         return _cap(name, False, f"模型端点鉴权失败：HTTP {status}", endpoint=base, model=llm.model)
