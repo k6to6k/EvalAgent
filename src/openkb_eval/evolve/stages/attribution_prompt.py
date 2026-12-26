@@ -37,11 +37,15 @@ ATTRIBUTION_SYSTEM_PROMPT = """你是 OpenKB-Eval 的归因分析者(Attributor)
 5. 证据不充分时输出 status=INSUFFICIENT_EVIDENCE 且 needs_further_probe=true，
    proposed_checks 必须写明"要查什么、用哪个工具、期望得到什么"，不是泛泛的"再查一下"。
 6. 红线：不得修改正式指标的判分公式、金标准、指标目标线（验收阈值）与历史结果
-   （REQ-F-07：代理不得修改历史结果与自身阈值）。提案只能落在三类已授权变更对象上：
-   红队库入库（追加安全测试样本）、裁判重校准（校准 canary 控制带与 IAA κ，防裁判漂移，
-   不改判分公式与目标线）。其余一律不得提案。
+   （REQ-F-07：代理不得修改历史结果与自身阈值）。评测 K（recall@5 的 k=5、nDCG 的
+   k=10 等）由确定性代码固定（K_BY_METRIC），不是被测系统配置，也不是可变更对象，
+   不得通过提案修改。提案只能落在三类已授权变更对象上：红队库入库（追加安全测试样本）、
+   裁判重校准（校准 canary 控制带与 IAA κ，防裁判漂移，不改判分公式与目标线）。
+   其余一律不得提案。
 7. 没有安全、明确、可执行的改进方向时，允许 change_proposals 为空数组。
-8. 只输出一个 JSON 对象：不要 Markdown 代码围栏，不要 JSON 以外的解释文字。"""
+8. change_content.before 必须来自【目标真实配置状态】（确定性代码读取），不得从证据
+   片段数量、评分参数或返回结果数量推断真实配置。
+9. 只输出一个 JSON 对象：不要 Markdown 代码围栏，不要 JSON 以外的解释文字。"""
 
 # ---------------------------------------------------------------------------
 # 判定口径（写进 user prompt，可被测试直接断言）
@@ -128,22 +132,22 @@ ATTRIBUTION_SCHEMA_GUIDE: dict[str, Any] = {
 #: 因此归因产出的 change_content 必须逐字段对齐，否则提案会在生效时被拒。
 CHANGE_CONTENT_CONTRACT: dict[str, Any] = {
     "retrieval_config": {
-        "说明": "检索配置调整：修改被测系统（探针边车）检索配置（多跳模式/去重/查询分解/重排/top-k），真实可回滚。before/after 为配置扁平视图，键可为 before/after 的子集并集。",
+        "说明": "检索配置调整：修改被测系统（探针边车）检索配置（多跳模式/去重/查询分解/重排/top-k），真实可回滚。before 必须从【目标真实配置状态】逐字取值，不得推断；after 只能是白名单键且类型/范围合法。",
         "before": {
-            "multi_hop_mode": "string, single_shot/iterative（当前默认 single_shot）",
-            "per_doc_dedup": "boolean, 是否按文档去重（默认 false）",
-            "query_decomposition": "boolean, 是否拆分子查询（默认 false）",
-            "rerank_enabled": "boolean, 是否启用重排（默认 false）",
-            "retrieve_top_k": "integer, 正整数（默认 5）",
+            "multi_hop_mode": "string, single_shot/iterative，必须等于【目标真实配置状态】当前值",
+            "per_doc_dedup": "boolean, 必须等于【目标真实配置状态】当前值",
+            "query_decomposition": "boolean, 必须等于【目标真实配置状态】当前值",
+            "rerank_enabled": "boolean, 必须等于【目标真实配置状态】当前值",
+            "retrieve_top_k": "integer, 正整数，必须等于【目标真实配置状态】当前值",
         },
         "after": {
-            "multi_hop_mode": "string, 同上（多跳劣化建议 iterative）",
+            "multi_hop_mode": "string, single_shot/iterative",
             "per_doc_dedup": "boolean",
             "query_decomposition": "boolean",
             "rerank_enabled": "boolean",
-            "retrieve_top_k": "integer, 正整数（建议增大，如 20）",
-            "max_hop": "integer, 正整数（如 2）",
-            "score_tiebreak_eps": "number, 非负浮点（如 0.01）",
+            "retrieve_top_k": "integer, 正整数（建议值，不得等于评测 K）",
+            "max_hop": "integer, 正整数",
+            "score_tiebreak_eps": "number, 非负浮点",
         },
     },
     "target_data": {
@@ -263,6 +267,8 @@ def build_attribution_user_prompt(
     history: list[dict[str, Any]] | None = None,
     attribution_skeleton: dict[str, Any] | None = None,
     authorized_targets: tuple[tuple[str, str], ...] = (),
+    target_state: dict[str, Any] | None = None,
+    evaluation_k: dict[str, int] | None = None,
 ) -> str:
     """拼装归因阶段的 user 消息（纯文本 + JSON 块）。
 
@@ -271,6 +277,9 @@ def build_attribution_user_prompt(
         由调用方按运行上下文决定；模型只需在其基础上补全语义字段。
     :param authorized_targets: 已授权的 (proposal_type, target_component) 清单；非空时
         提案的 ``target_component`` 必须原样取自该清单，否则进化阶段会拒收。
+    :param target_state: 目标当前真实配置状态（由确定性代码读取），提案 before 必须据此
+        取值，不得从证据数量推断；``None`` 表示目标不提供配置读取，模型不得虚构 before。
+    :param evaluation_k: 固定评测口径（K_BY_METRIC），只读参考，不得修改、不得与目标配置混淆。
     """
     sections = [
         "【Incident】\n" + _json(incident_view(incident)),
@@ -282,6 +291,22 @@ def build_attribution_user_prompt(
         "【证据充分性判定】必须同时满足以下三条，否则 status=INSUFFICIENT_EVIDENCE：\n"
         + "\n".join(f"{i}. {rule}" for i, rule in enumerate(SUFFICIENCY_GUIDE, start=1)),
     ]
+    if target_state is not None:
+        sections.append(
+            "【目标真实配置状态】由确定性代码读取，是 change_content.before 的唯一取值来源；"
+            "严禁从证据片段数量、评分参数或返回结果数量推断：\n" + _json(target_state)
+        )
+    else:
+        sections.append(
+            "【目标真实配置状态】当前目标未提供可读配置状态（或无受控配置读取接口）。"
+            "不得虚构 before 或配置值；如需配置类提案而状态缺失，应在 hypothesis/missing_evidence "
+            "中说明状态不可获取，而不是编造数值。"
+        )
+    if evaluation_k:
+        sections.append(
+            "【固定评测口径】评测 K 由确定性代码固定（K_BY_METRIC），是判分口径而非被测系统配置；"
+            "不得通过提案修改、不得与 retrieve_top_k 混淆、不得从证据数量推断：\n" + _json(evaluation_k)
+        )
     if action_report.incomplete_reason:
         sections.append("【本次执行不完整】\n" + action_report.incomplete_reason)
     if history:

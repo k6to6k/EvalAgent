@@ -63,6 +63,11 @@ class AttributionInput:
     #: 已授权的 (proposal_type, target_component) 清单；非空时提案只能命中其中之一。
     #: 这是「按权限限制归因输入」（§5.3.1 第 1 步），不是让模型猜授权边界。
     authorized_targets: tuple[tuple[str, str], ...] = ()
+    #: 目标当前真实配置状态（确定性代码读取），供归因提示词注入；``None`` 表示不可读。
+    #: 提案 before 必须据此取值，严禁从证据数量推断（G3 整改）。
+    target_state: dict[str, Any] | None = None
+    #: 固定评测口径 K_BY_METRIC（如 recall@5=5、nDCG=10），只读参考，不得修改。
+    evaluation_k: dict[str, int] | None = None
 
 
 def attribution_skeleton(attribution_id: str, incident_ref: str) -> dict[str, Any]:
@@ -246,6 +251,8 @@ class AttributionStage:
                         history=_history_view(ctx),
                         attribution_skeleton=skeleton,
                         authorized_targets=self.data.authorized_targets,
+                        target_state=self.data.target_state,
+                        evaluation_k=self.data.evaluation_k,
                     ),
                 ),
             ),
@@ -316,7 +323,7 @@ class AttributionStage:
                 llm_calls=ctx.budget.llm_calls - calls_before,
                 signals_replan=True,
             )
-        validator = AttributionValidator(ctx.action_report)
+        validator = AttributionValidator(ctx.action_report, target_state=self.data.target_state)
         outcome = validator.validate_output(output)
 
         if not outcome.ok:

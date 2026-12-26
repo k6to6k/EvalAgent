@@ -178,6 +178,16 @@ class AgentRuntime:
                 raise ConfigError("运行日志不能写入历史输入库", error_code="SHARED_WRITE_UNSUPPORTED")
         path = _local_path(local_db)
         targets = live_authorized_targets(self.settings)
+        # G3：真实配置状态 + 固定评测 K（确定性读取），供归因提示词注入与 before 校验。
+        from openkb_eval.evolve.target_capability import (
+            attribution_state_from_catalog,
+            build_target_capability_catalog,
+        )
+        try:
+            _capability_catalog = build_target_capability_catalog(settings=self.settings)
+            _target_state, _evaluation_k = attribution_state_from_catalog(_capability_catalog)
+        except Exception:  # noqa: BLE001 - 能力/状态不可读不阻塞诊断（target_state=None）
+            _target_state, _evaluation_k = None, None
         if targets:
             from openkb_eval.evolve.approval_guard import ApprovalRoster
 
@@ -201,6 +211,7 @@ class AgentRuntime:
                 perception_only=False, authorized_targets=targets, changelog_summary="",
                 planning_input=self.planning_input(),
                 planning_factory=self.planning_factory(artifacts),
+                target_state=_target_state, evaluation_k=_evaluation_k,
                 stage_transform=lambda stage: _ArtifactSink(stage, artifacts, self.run_id),
                 stage_observer=stage_observer,
                 sources=RunSources(

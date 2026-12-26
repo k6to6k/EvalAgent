@@ -17,7 +17,7 @@ import json
 
 from dataclasses import dataclass, field
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Mapping
 
 from pydantic import ValidationError
 
@@ -64,6 +64,11 @@ ROOT_CAUSE_EVIDENCE_HINTS: dict[str, tuple[str, ...]] = {
 
 #: 可以作为根因直接支撑的证据来源；`CHANGE_LOG` 只能辅助。
 _ROOT_CAUSE_SUPPORTING_SOURCES = frozenset({"PROBE_RAW", "METRIC_RESULT"})
+
+#: 固定评测 K 相关字段名（K_BY_METRIC 是判分口径，不是被测系统可变更配置）。
+_EVALUATION_K_KEYS = frozenset({
+    "k", "eval_k", "evaluation_k", "recall_k", "recall_at_k", "metric_k",
+})
 
 #: 触发级别全集（§8.1.7 ``TriggerLevel``）。
 _KNOWN_TRIGGER_LEVELS = frozenset({"T0", "T1", "T2", "T3"})
@@ -399,8 +404,15 @@ class PlanValidator:
 class AttributionValidator:
     """§5.5 归因与提案校验。"""
 
-    def __init__(self, action_report: ActionReport) -> None:
+    def __init__(
+        self,
+        action_report: ActionReport,
+        *,
+        target_state: Mapping[str, Any] | None = None,
+    ) -> None:
         self.action_report = action_report
+        #: 目标当前真实配置状态（确定性代码读取）；为 ``None`` 时跳过 G3 状态校验以兼容旧调用。
+        self.target_state = target_state
 
     # -- 归因 --------------------------------------------------------------
 
@@ -516,6 +528,28 @@ class AttributionValidator:
                 f"提案 {proposal.proposal_id}: 新生成提案状态必须为 PENDING，"
                 f"实际为 {proposal.status.value}"
             )
+
+        # G3-4：before 必须来自真实配置状态（确定性读取），不得由模型推断。
+        before_obj = proposal.change_content.before or {}
+        after_obj = proposal.change_content.after or {}
+        # 任何提案都不得修改固定评测 K（K_BY_METRIC 是判分口径，不是被测配置）。
+        for key in set(before_obj) | set(after_obj):
+            if key in _EVALUATION_K_KEYS:
+                errors.append(
+                    f"提案 {proposal.proposal_id}: 不得修改固定评测 K 字段 {key}"
+                )
+        if self.target_state is not None:
+            for key, value in before_obj.items():
+                if key not in self.target_state:
+                    errors.append(
+                        f"提案 {proposal.proposal_id}: before 字段 {key} 无真实状态来源，"
+                        "不得由模型推断"
+                    )
+                elif self.target_state[key] != value:
+                    errors.append(
+                        f"提案 {proposal.proposal_id}: before.{key}={value!r} 与真实配置状态 "
+                        f"{self.target_state[key]!r} 不一致，禁止以错误 before 提交"
+                    )
 
         # 5. 范围：只允许被测知识库相关配置（proposal_type 枚举已限制）
         return ValidationOutcome(ok=not errors, errors=errors)

@@ -26,7 +26,7 @@ from collections.abc import Callable, Collection
 from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 from urllib.parse import urlsplit
 
 import yaml
@@ -208,6 +208,8 @@ def build_runner(
     planning_input: PlanningInput | None = None,
     planning_factory: Callable[[Any, ToolRegistry, PlanningInput], Stage] | None = None,
     stage_observer: Callable[[StageName, int], None] | None = None,
+    target_state: Mapping[str, Any] | None = None,
+    evaluation_k: Mapping[str, int] | None = None,
 ) -> tuple[EvalAgentRunner, dict[str, Any]]:
     """按场景组装五阶段（Mock）。返回 (runner, scenario)，供 Demo 与测试复用。
 
@@ -305,6 +307,9 @@ def build_runner(
                 authorized_targets=tuple(
                     (kind.value, component) for _, kind, component in (authorized_targets or ())
                 ),
+                # G3：真实配置状态（确定性读取），提案 before 必须据此取值
+                target_state=dict(target_state) if target_state is not None else None,
+                evaluation_k=dict(evaluation_k) if evaluation_k is not None else None,
             ),
         ),
         evolution_stage if evolution_stage is not None else EvolutionStage(

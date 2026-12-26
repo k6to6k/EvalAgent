@@ -617,20 +617,23 @@ def _executor_state(router: Any, target_id: str, component: str, *, allowed_targ
 
 def _state_file_evidence(path: Path | None, *, root: Path, parse_json: bool = True) -> dict[str, Any]:
     if path is None:
-        return {"exists": False, "ref": None, "sha256": None, "state_version": None, "readable": False}
+        return {"exists": False, "ref": None, "sha256": None, "state_version": None,
+                "readable": False, "keys": [], "values": {}}
     path = Path(path)
     if not path.is_file():
         return {"exists": False, "ref": _display_path(path, root=root), "sha256": None,
-                "state_version": None, "readable": False}
+                "state_version": None, "readable": False, "keys": [], "values": {}}
     raw = path.read_bytes()
     sha = _sha256_bytes(raw)
     state_version = None
     keys: list[str] = []
+    values: dict[str, Any] = {}
     if parse_json:
         try:
             document = json.loads(raw.decode("utf-8"))
             if isinstance(document, dict):
                 keys = sorted(str(key) for key in document)
+                values = {str(key): value for key, value in document.items()}
                 state_version = "sha256:" + _sha256_bytes(
                     json.dumps(document, ensure_ascii=False, sort_keys=True,
                                allow_nan=False, separators=(",", ":")).encode("utf-8")
@@ -644,6 +647,7 @@ def _state_file_evidence(path: Path | None, *, root: Path, parse_json: bool = Tr
         "state_version": state_version,
         "readable": state_version is not None or not parse_json,
         "keys": keys,
+        "values": values,
     }
 
 
@@ -1023,6 +1027,7 @@ def _retrieval_object(
                 "sha256": file_state["sha256"],
                 "state_version": file_state["state_version"],
                 "keys": file_state.get("keys", []),
+                "values": file_state.get("values", {}),
                 "note": "执行器 read_state 读取白名单键；文件每请求由 openkb_llama/store.py 读取。",
             },
             "behavior_observation": {
@@ -2007,6 +2012,61 @@ def build_target_capability_catalog(
     }
 
 
+def attribution_state_from_catalog(
+    catalog: Mapping[str, Any] | None,
+) -> tuple[dict[str, Any] | None, dict[str, int] | None]:
+    """从 ``build_target_capability_catalog`` 结果提取归因所需的真实状态与固定评测 K。
+
+    返回 ``(target_state, evaluation_k)``：
+    - ``target_state``：检索配置对象的 ``read_sources.config_state.values``（真实配置值）；
+      对象不可读或不存在时为 ``None``。
+    - ``evaluation_k``：``measurement.metrics`` 里各指标的 ``evaluation_k``（K_BY_METRIC 固定口径）。
+
+    二者都是确定性读取的产物，供归因提示词注入与提案 before 校验使用（G3 整改）。
+    """
+    if not catalog:
+        return None, None
+    evaluation_k: dict[str, int] | None = None
+    measurement = catalog.get("measurement") if isinstance(catalog, dict) else None
+    if isinstance(measurement, Mapping):
+        metrics = measurement.get("metrics") or []
+        if isinstance(metrics, list):
+            k_map: dict[str, int] = {}
+            for metric in metrics:
+                if not isinstance(metric, Mapping):
+                    continue
+                code = metric.get("metric_code") or metric.get("metric_id")
+                k = metric.get("evaluation_k")
+                if code and k is not None and isinstance(k, int) and not isinstance(k, bool):
+                    k_map[str(code)] = k
+            if k_map:
+                evaluation_k = k_map
+    target_state: dict[str, Any] | None = None
+    objects = catalog.get("objects") if isinstance(catalog, dict) else None
+    if isinstance(objects, list):
+        for obj in objects:
+            if not isinstance(obj, Mapping):
+                continue
+            proposal_types = obj.get("proposal_types")
+            has_retrieval = (
+                isinstance(proposal_types, list) and "retrieval_config" in proposal_types
+            ) or obj.get("executor_component") == "retrieval"
+            if not has_retrieval:
+                continue
+            read_sources = obj.get("read_sources")
+            if not isinstance(read_sources, Mapping):
+                continue
+            config_state = read_sources.get("config_state")
+            if not isinstance(config_state, Mapping):
+                continue
+            if config_state.get("readable"):
+                values = config_state.get("values")
+                if isinstance(values, Mapping):
+                    target_state = {str(k): v for k, v in values.items()}
+            break
+    return target_state, evaluation_k
+
+
 # ---------------------------------------------------------------------------
 # 公共入口：提案级能力评估（供 proposal_capability 合并）
 # ---------------------------------------------------------------------------
@@ -2443,5 +2503,6 @@ __all__ = [
     "SCHEMA_VERSION",
     "WARNING_CODES",
     "assess_target_capability",
+    "attribution_state_from_catalog",
     "build_target_capability_catalog",
 ]
