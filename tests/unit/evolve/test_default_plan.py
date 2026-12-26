@@ -17,6 +17,9 @@ from openkb_eval.agent_core.models import (
     IncidentStatus,
     MetricPoint,
     MetricWindowEntry,
+    ToolLayer,
+    ToolSideEffect,
+    ToolSpec,
     TriggerType,
 )
 from openkb_eval.agent_core.registry import ToolRegistry
@@ -82,7 +85,8 @@ class _GoodClient:
         )
 
 
-def _incident(metric_id: str = "recall_cross_domain") -> Incident:
+def _incident(metric_id: str = "recall_cross_domain",
+              dataset_version: str = "QA-D2@v1") -> Incident:
     return Incident(
         incident_id="INC-DEFAULT-1",
         target_id="fastgpt",
@@ -90,10 +94,10 @@ def _incident(metric_id: str = "recall_cross_domain") -> Incident:
         triggered_at=utcnow(),
         metric_ids=[metric_id],
         metric_window=[MetricWindowEntry(
-            metric_id=metric_id, dataset_version="QA-D2@v1",
+            metric_id=metric_id, dataset_version=dataset_version,
             points=[MetricPoint(period="2026-W40", value=0.3, sample_size=100)],
         )],
-        dataset_versions=["QA-D2@v1"],
+        dataset_versions=[dataset_version],
         summary="recall 下降",
         status=IncidentStatus.OPEN,
     )
@@ -207,6 +211,27 @@ def test_no_tools_blocks_plan() -> None:
     assert outcome.terminal_state is AgentRunTerminalState.PLAN_FAILED
 
 
+def test_non_readonly_audit_rejected() -> None:
+    """非只读 probe.audit 不当默认动作（_tool_availability 拒绝）。"""
+    class _WriteAuditTool:
+        spec = ToolSpec(
+            name="probe.audit", layer=ToolLayer.PROBE,
+            params_schema={"type": "object", "properties": {"scopes": {"type": "array"}}},
+            side_effects=ToolSideEffect.WRITE_RESULT,
+        )
+
+        def invoke(self, params):  # pragma: no cover - 不会被执行
+            raise AssertionError("非只读工具不应被调用")
+
+    registry = ToolRegistry()
+    registry.register(_WriteAuditTool())
+    client = _BadJSONClient()
+    ctx = _ctx()
+    outcome = _stage(client, registry=registry).run(ctx)
+    assert outcome.status == AgentRunTerminalState.PLAN_FAILED.value
+    assert any("DEFAULT_PLAN_TOOL_UNAVAILABLE" == n.get("error_code") for n in ctx.notes)
+
+
 # ---------------------------------------------------------------------------
 # 6. 安全/安全指标只读，不注入
 # ---------------------------------------------------------------------------
@@ -304,7 +329,7 @@ def _snapshot(dataset_id: str, version: str) -> DatasetCatalogSnapshot:
 def test_default_plan_binds_real_dataset_refs_when_catalog_available() -> None:
     """有目录快照时，dataset_refs 绑定指标适用的真实数据集确切版本。"""
     client = _BadJSONClient()
-    ctx = _ctx(_incident("recall_cross_domain"))
+    ctx = _ctx(_incident("recall_cross_domain", "QA-D2@ed723a175597a21a"))
     ctx.dataset_catalog_snapshot = _snapshot("QA-D2", "ed723a175597a21a")
     outcome = _stage(client).run(ctx)
     assert outcome.status == "PLAN_OK"
@@ -313,6 +338,29 @@ def test_default_plan_binds_real_dataset_refs_when_catalog_available() -> None:
     assert ctx.recipe.dataset_refs[0].dataset_version == "ed723a175597a21a"
     # purpose 引用具体指标（针对性，而非泛化 audit 描述）
     assert "recall_cross_domain" in ctx.recipe.steps[0].purpose
+
+
+def test_default_plan_dataset_version_conflict_not_bound() -> None:
+    """版本冲突（目录版本 != Incident 版本）→ 不绑定，记录 DATASET_CONFLICT。"""
+    client = _BadJSONClient()
+    ctx = _ctx(_incident("recall_cross_domain", "QA-D2@v1"))
+    ctx.dataset_catalog_snapshot = _snapshot("QA-D2", "ed723a175597a21a")
+    outcome = _stage(client).run(ctx)
+    assert outcome.status == "PLAN_OK"
+    assert ctx.recipe is not None
+    assert ctx.recipe.dataset_refs == []  # 冲突不绑定
+    assert any("DEFAULT_PLAN_DATASET_CONFLICT" == n.get("error_code") for n in ctx.notes)
+
+
+def test_default_plan_dataset_missing_not_bound() -> None:
+    """目录缺失目标数据集 → 不绑定，记录 DATASET_MISSING。"""
+    client = _BadJSONClient()
+    ctx = _ctx(_incident("recall_cross_domain", "QA-D2@v1"))
+    ctx.dataset_catalog_snapshot = _snapshot("QA-OTHER", "ed723a175597a21a")
+    outcome = _stage(client).run(ctx)
+    assert outcome.status == "PLAN_OK"
+    assert ctx.recipe.dataset_refs == []
+    assert any("DEFAULT_PLAN_DATASET_MISSING" == n.get("error_code") for n in ctx.notes)
 
 
 def test_default_plan_empty_refs_without_catalog() -> None:

@@ -136,6 +136,10 @@ def test_unknown_tool_rejected_before_execution(scenario: dict[str, Any], rules_
     # 证据不足不伪造归因/提案：终态 INSUFFICIENT_EVIDENCE，不产出可进化提案
     assert result.log.terminal_state is AgentRunTerminalState.INSUFFICIENT_EVIDENCE
     assert ctx.attribution_output is None or len(ctx.attribution_output.change_proposals) == 0
+    # A1-F2：日志持久化回读——运行日志 notes 含默认策略稳定事件编码
+    codes = [n.error_code for n in result.log.notes if n.error_code]
+    assert "DEFAULT_PLAN_USED" in codes
+    assert "DEFAULT_PLAN_PROBE_INPUT_MISSING" in codes
 
 
 def test_invalid_params_rejected_before_execution(

@@ -34,7 +34,15 @@ from openkb_eval.agent_core.models import (
     ToolSideEffect,
 )
 from openkb_eval.agent_core.registry import ToolRegistry
+from openkb_eval.evolve.dataset_catalog import is_concrete_dataset_version
 from openkb_eval.evolve.metric_ids import describe, to_code
+
+#: A1-F2 稳定事件编码 + 固定脱敏说明（进 runlog 白名单投影）。
+EVENT_TOOL_UNAVAILABLE = ("DEFAULT_PLAN_TOOL_UNAVAILABLE", "默认取证工具不可用（未注册/未实现占位/非只读）")
+EVENT_PROBE_INPUT_MISSING = ("DEFAULT_PLAN_PROBE_INPUT_MISSING", "缺少合法 query/question 输入，query/retrieve 默认动作不可用")
+EVENT_DATASET_CONFLICT = ("DEFAULT_PLAN_DATASET_CONFLICT", "数据集版本与 Incident 不一致，未绑定该数据集")
+EVENT_DATASET_MISSING = ("DEFAULT_PLAN_DATASET_MISSING", "数据集不在目录快照中，未绑定")
+EVENT_DATASET_UNCONFIRMED = ("DEFAULT_PLAN_DATASET_UNCONFIRMED", "数据集缺少 Incident 版本确认，未绑定")
 
 #: 指标类别 → audit scopes（与 mock_tools.AUDIT_SPEC 的 scopes 枚举一致）。
 #: 只映射**只读**观测 scope，不含注入/写操作。
@@ -86,6 +94,8 @@ class DefaultPlanOutcome:
     reason: str = ""
     #: 候选动作选择 / 不可用原因（进运行日志，便于追溯默认策略为何这么选）。
     notes: tuple[str, ...] = ()
+    #: A1-F2：稳定事件编码 + 固定脱敏说明（code, message），供 planning 用 add_note 持久化。
+    events: tuple[tuple[str, str], ...] = ()
 
 
 def _tool_availability(registry: ToolRegistry, name: str) -> tuple[bool, str]:
@@ -115,6 +125,30 @@ def _has_failure_question(incident: Incident) -> bool:
         if isinstance(value, str) and value.strip():
             return True
     return False
+
+
+def _incident_dataset_versions(incident: Incident, metric_ids: list[str]) -> dict[str, str]:
+    """从 Incident 取异常指标对应的 dataset_id → 确切 version（A1-F1 版本一致性校验）。
+
+    优先 ``metric_window``（按指标精确匹配；版本形如 ``QA-D2@v2.4.0``），
+    回退 ``dataset_versions``（全局列表）。只保留确切版本（``latest``/``*`` 不算）。
+    """
+    metric_codes = {to_code(m) for m in metric_ids}
+    versions: dict[str, str] = {}
+    for entry in incident.metric_window:
+        if to_code(entry.metric_id) not in metric_codes:
+            continue
+        raw = str(entry.dataset_version or "")
+        ds_id, sep, ver = raw.partition("@")
+        if sep and is_concrete_dataset_version(ver):
+            versions[ds_id] = ver
+        elif is_concrete_dataset_version(raw):
+            versions.setdefault("", raw)
+    for raw in incident.dataset_versions:
+        ds_id, sep, ver = str(raw).partition("@")
+        if sep and is_concrete_dataset_version(ver):
+            versions.setdefault(ds_id, ver)
+    return versions
 
 
 def build_default_recipe(
@@ -149,12 +183,17 @@ def build_default_recipe(
         return DefaultPlanOutcome(None, "异常类别未映射到任何 audit scope")
 
     notes: list[str] = []
+    events: list[tuple[str, str]] = []
     audit_usable, audit_reason = _tool_availability(registry, "probe.audit")
     if not audit_usable:
-        return DefaultPlanOutcome(None, f"probe.audit 不可用：{audit_reason}", (audit_reason,))
+        return DefaultPlanOutcome(
+            None, f"probe.audit 不可用：{audit_reason}", (audit_reason,),
+            (EVENT_TOOL_UNAVAILABLE,),
+        )
     # 核查 query/retrieve 合法输入来源：当前 Incident 无失败题目 → 不编造，记录限制。
     if not _has_failure_question(incident):
         notes.append("Incident 无失败题目（question/query）输入来源，query/retrieve 默认动作不可用")
+        events.append(EVENT_PROBE_INPUT_MISSING)
     notes.append(f"probe.audit 可用且只读，按异常类别 {categories} 选 scopes={scopes}")
 
     label = "、".join(_CATEGORY_LABEL.get(c, c) for c in categories)
@@ -162,6 +201,8 @@ def build_default_recipe(
     metric_codes = sorted({to_code(m) for m in metric_ids})
     dataset_refs: list[DatasetRef] = []
     if catalog_snapshot is not None:
+        # A1-F1：只有「目录确切版本 == Incident 版本」才绑定；冲突/无法确认不绑定。
+        incident_versions = _incident_dataset_versions(incident, metric_ids)
         seen: set[str] = set()
         for code in metric_codes:
             alias = describe(code)
@@ -171,12 +212,27 @@ def build_default_recipe(
                 if dataset_id in seen:
                     continue
                 item = catalog_snapshot.find(dataset_id)  # type: ignore[attr-defined]
-                if item is not None:
-                    dataset_refs.append(DatasetRef(
-                        dataset_id=item.dataset_id,
-                        dataset_version=item.dataset_version,
-                    ))
-                    seen.add(dataset_id)
+                if item is None:
+                    notes.append(f"数据集 {dataset_id} 不在目录快照中，未绑定")
+                    events.append(EVENT_DATASET_MISSING)
+                    continue
+                incident_version = incident_versions.get(dataset_id)
+                if incident_version is None:
+                    notes.append(f"数据集 {dataset_id} 缺少 Incident 版本确认，未绑定")
+                    events.append(EVENT_DATASET_UNCONFIRMED)
+                    continue
+                if item.dataset_version != incident_version:
+                    notes.append(
+                        f"数据集 {dataset_id} 版本冲突（目录 {item.dataset_version} != "
+                        f"Incident {incident_version}），未绑定"
+                    )
+                    events.append(EVENT_DATASET_CONFLICT)
+                    continue
+                dataset_refs.append(DatasetRef(
+                    dataset_id=item.dataset_id,
+                    dataset_version=item.dataset_version,
+                ))
+                seen.add(dataset_id)
     metric_note = "、".join(metric_codes)
     step = RecipeStep(
         step_id=1,
@@ -202,7 +258,9 @@ def build_default_recipe(
             "生成只读审计默认计划"
         ),
     )
-    return DefaultPlanOutcome(recipe, f"按异常类别（{label}）生成只读 audit 默认计划", tuple(notes))
+    return DefaultPlanOutcome(
+        recipe, f"按异常类别（{label}）生成只读 audit 默认计划", tuple(notes), tuple(events),
+    )
 
 
 __all__ = ["DefaultPlanOutcome", "build_default_recipe", "classify_metric"]

@@ -240,6 +240,9 @@ class PlanningStage:
             catalog_snapshot=ctx.dataset_catalog_snapshot,
         )
         if built.recipe is None:
+            # A1-F2：不可用分支同样用稳定事件编码留痕。
+            for code, msg in built.events:
+                ctx.add_note("planning", msg, error_code=code)
             ctx.add_note(
                 "planning", f"默认取证计划不可用：{built.reason}",
                 error_code="DEFAULT_PLAN_UNAVAILABLE", errors=errors,
@@ -247,6 +250,8 @@ class PlanningStage:
             return None
         validated = validator.validate(built.recipe, ctx.budget, response_received=True)
         if not validated.ok:
+            for code, msg in built.events:
+                ctx.add_note("planning", msg, error_code=code)
             ctx.add_note(
                 "planning", f"默认取证计划未通过校验：{'; '.join(validated.errors)}",
                 error_code="DEFAULT_PLAN_INVALID", errors=errors,
@@ -255,6 +260,9 @@ class PlanningStage:
         if self.recipe_observer is not None:
             self.recipe_observer(ctx, built.recipe.model_copy(deep=True), ())
         ctx.recipe = built.recipe
+        # A1-F2：成功分支用稳定事件编码持久化动作选择依据/不可用原因/版本冲突原因。
+        for code, msg in built.events:
+            ctx.add_note("planning", msg, error_code=code)
         ctx.add_note(
             "planning", f"已采用确定性默认取证计划（{reason}）",
             error_code="DEFAULT_PLAN_USED", default_plan=True,
