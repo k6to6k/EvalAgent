@@ -255,3 +255,33 @@ def test_g3_prompt_config_not_affected_by_retrieval_state() -> None:
     )
     assert out.ok, out.errors
 
+
+# ---------------------------------------------------------------------------
+# G3 二次整改补充：能力不支持 vs 配置读取异常区分
+# ---------------------------------------------------------------------------
+
+
+def test_attribution_state_no_retrieval_returns_none() -> None:
+    """能力不支持（catalog 无 retrieval 对象）→ attribution_state_from_catalog 返回 None，不抛异常。"""
+    from openkb_eval.evolve.target_capability import attribution_state_from_catalog
+
+    ts, ek = attribution_state_from_catalog({"objects": [], "measurement": {"metrics": []}})
+    assert ts is None
+    assert ek is None
+
+
+def test_attribution_state_readable_retrieval_extracts_values() -> None:
+    """能力支持（retrieval 对象可读）→ 提取真实配置值，区分于能力不支持。"""
+    from openkb_eval.evolve.target_capability import attribution_state_from_catalog
+
+    catalog = {
+        "objects": [{
+            "object_id": "fastgpt.retrieval",
+            "proposal_types": ["retrieval_config"],
+            "executor_component": "retrieval",
+            "read_sources": {"config_state": {"readable": True, "values": {"retrieve_top_k": 5}}},
+        }],
+        "measurement": {"metrics": []},
+    }
+    ts, _ = attribution_state_from_catalog(catalog)
+    assert ts == {"retrieve_top_k": 5}

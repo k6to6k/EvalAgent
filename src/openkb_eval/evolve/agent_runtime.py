@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
@@ -186,8 +187,13 @@ class AgentRuntime:
         try:
             _capability_catalog = build_target_capability_catalog(settings=self.settings)
             _target_state, _evaluation_k = attribution_state_from_catalog(_capability_catalog)
-        except Exception:  # noqa: BLE001 - 能力/状态不可读不阻塞诊断（target_state=None）
+        except Exception as exc:  # noqa: BLE001 - 能力/状态不可读不阻塞诊断（target_state=None）
             _target_state, _evaluation_k = None, None
+            # G3：区分「配置读取异常」与「能力不支持」——读取异常留日志，
+            # 能力不支持（attribution_state_from_catalog 正常返回 None）不报异常。
+            logging.getLogger(__name__).warning(
+                "G3 capability read failed: %s: %s", type(exc).__name__, str(exc)[:200],
+            )
         if targets:
             from openkb_eval.evolve.approval_guard import ApprovalRoster
 
