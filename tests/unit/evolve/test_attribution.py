@@ -143,7 +143,12 @@ def _stage(fixture: str, run_id: str = "RUN-ATTR-1") -> AttributionStage:
     client = MockAttributionClient(
         data["attribution"], run_id=run_id, proposals=data.get("change_proposals")
     )
-    return AttributionStage(client, AttributionInput(change_log_summary="pytest"))
+    # G3 二次整改：sufficient 夹具含 retrieval_config 提案，必须提供真实检索状态才能通过。
+    target_state = {"retrieve_top_k": 5} if fixture == "sufficient_retrieval" else None
+    return AttributionStage(
+        client,
+        AttributionInput(change_log_summary="pytest", target_state=target_state),
+    )
 
 
 # ---------------------------------------------------------------------------

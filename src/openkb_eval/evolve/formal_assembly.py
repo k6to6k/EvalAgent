@@ -230,6 +230,8 @@ def build_live_runner(binding: Mapping[str, Any]) -> Callable[..., Any]:
             max_rounds=max_rounds,
             incident_db=incident_db,
             on_stage=on_stage,
+            target_id=str(binding["target_id"]),
+            retrieval_config_path=binding.get("retrieval_config_path"),
         )
 
     bound_run_shared_diagnostics.__name__ = "bound_run_shared_diagnostics"

@@ -27,10 +27,10 @@
       "incident_ref": "INC-{run_id}",
       "attribution_ref": "ATTR-{run_id}",
       "proposal_type": "retrieval_config",
-      "target_component": "检索召回参数",
+      "target_component": "SYS-MOCK-001.retrieval",
       "change_content": {
-        "before": {"top_k": 5},
-        "after": {"top_k": 10}
+        "before": {"retrieve_top_k": 5},
+        "after": {"retrieve_top_k": 20}
       },
       "rationale": "命中率下降且召回条数偏低，先提高召回广度再复测",
       "evidence_chain": ["{first_evidence}"],

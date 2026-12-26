@@ -46,6 +46,8 @@ def _run(scenario: dict[str, Any], *, run_id: str, max_rounds: int, llm_call_lim
         run_id=run_id,
         llm_call_limit=llm_call_limit,
         max_rounds=max_rounds,
+        # G3：demo 场景含 retrieval_config 提案，提供真实检索状态让 before 校验通过。
+        target_state={"retrieve_top_k": 5},
     )
     return runner.run(
         run_id=run_id,

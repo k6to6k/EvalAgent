@@ -283,6 +283,16 @@ def build_runner(
             ),
             recipe_observer=recipe_observer,
         )
+    # G3：Mock 场景含 retrieval_config 提案时，从其 before 提取 target_state（Mock 的
+    # 「真实状态」），否则 demo 场景的合法提案会被「无真实状态」校验误拦。
+    if target_state is None and is_mock:
+        _mock_proposals = (scenario.get("attribution") or {}).get("change_proposals") or []
+        for _p in _mock_proposals:
+            if _p.get("proposal_type") == "retrieval_config":
+                _before = (_p.get("change_content") or {}).get("before") or {}
+                if _before:
+                    target_state = dict(_before)
+                break
     stages: list[Stage] = [
         PerceptionStage(ruleset, perception_input, incident_store=incident_store),
         planning_stage,
@@ -727,6 +737,8 @@ def _run_handoff_live(
     input_source: str = "replay",
     max_rounds: int = 1,
     on_stage: Any | None = None,
+    target_state: Mapping[str, Any] | None = None,
+    evaluation_k: Mapping[str, int] | None = None,
 ) -> AgentRunResult:
     """真实运行写入 v1.3 交接库：真实 Probe/Dataset/Metric + 真实模型。
 
@@ -832,6 +844,8 @@ def _run_handoff_live(
                 probe="live", metric="live", dataset="live", persistence="local_sqlite",
             ),
             on_stage=on_stage,
+            target_state=target_state,
+            evaluation_k=evaluation_k,
         )
 
 

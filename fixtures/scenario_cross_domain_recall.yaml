@@ -129,15 +129,15 @@ attribution:
       incident_ref: "INC-{run_id}"
       attribution_ref: "ATTR-MOCK-001"
       proposal_type: "retrieval_config"
-      target_component: "kb-product 索引集合"
+      target_component: "kb-product.retrieval"
       change_content:
-        before: { embedding_version: "emb-v2-mock" }
-        after: { embedding_version: "emb-v3-mock" }
-      rationale: "Mock：统一各集合的 embedding 版本，消除跨域检索的向量空间不一致"
+        before: { retrieve_top_k: 5 }
+        after: { retrieve_top_k: 20 }
+      rationale: "Mock：提高检索候选广度，缓解跨域召回偏低（仅为预期描述，未验证）"
       evidence_chain: ["EV-01", "EV-02"]
       expected_gain: "Mock：跨域 recall@5 恢复至升级前水平（仅为预期描述，未验证）"
       verification_recipe: "Mock：同一数据集版本 QA-D2@v2.4.0 连续两个评测周期复测 recall_cross_domain"
-      rollback_plan: "Mock：回退至 emb-v2-mock 并重建索引"
+      rollback_plan: "Mock：回退 retrieve_top_k 至 5"
       risk_level: "MEDIUM"
       approval_mode: "MANUAL"
       status: "PENDING"

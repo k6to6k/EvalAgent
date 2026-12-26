@@ -80,7 +80,13 @@ def _report(fragment_count: int = 10) -> ActionReport:
 # G3-03~G3-06 直接校验 validator（无需 LLM）
 # ---------------------------------------------------------------------------
 
-def _proposal(before: dict[str, Any], after: dict[str, Any]) -> Any:
+def _proposal(
+    before: dict[str, Any],
+    after: dict[str, Any],
+    *,
+    proposal_type: str = "retrieval_config",
+    target_component: str | None = None,
+) -> Any:
     from openkb_eval.agent_core.models import (
         ApprovalMode, ChangeContent, ChangeProposal, ProposalStatus, RiskLevel,
     )
@@ -89,8 +95,8 @@ def _proposal(before: dict[str, Any], after: dict[str, Any]) -> Any:
         proposal_id="PROP-G3-1",
         incident_ref="INC-RUN-G3",
         attribution_ref="ATTR-RUN-G3",
-        proposal_type="retrieval_config",
-        target_component="SYS-G3.retrieval",
+        proposal_type=proposal_type,
+        target_component=target_component or f"SYS-G3.{proposal_type}",
         change_content=ChangeContent(before=before, after=after),
         rationale="检索劣化，建议调整",
         evidence_chain=["EV-01"],
@@ -141,12 +147,12 @@ def test_g3_before_without_state_source_blocked() -> None:
     assert any("无真实状态来源" in e for e in out.errors)
 
 
-def test_g3_03_no_state_still_attribution_not_blocked() -> None:
-    """G3-03：target_state=None（不支持配置读取）→ 校验不因状态缺失而拦有证据归因。"""
+def test_g3_03_no_state_blocks_retrieval_proposal() -> None:
+    """G3-03：target_state=None（不支持配置读取）→ 归因不受影响，但检索配置提案被禁止。"""
     v = AttributionValidator(_report())
     out = v.validate_proposal(_proposal({"retrieve_top_k": 10}, {"retrieve_top_k": 20}))
-    # 无真实状态时跳过 G3 状态校验（保持向后兼容），由提示词负责约束模型不虚构
-    assert out.ok
+    assert not out.ok
+    assert any("无可读检索配置状态" in e for e in out.errors)
 
 
 # ---------------------------------------------------------------------------
@@ -200,3 +206,52 @@ def test_g3_04_llm_failure_fallback_distinct_from_no_state() -> None:
     assert ctx.attribution_output is not None
     assert ctx.attribution_output.attribution.confidence_note == "template_rule_fallback"
     assert len(ctx.attribution_output.change_proposals) == 0
+
+
+# ---------------------------------------------------------------------------
+# G3 二次整改：空 before / 非法字段 / 非法类型 / 红队库裁判不受误伤
+# ---------------------------------------------------------------------------
+
+def test_g3_empty_before_blocked() -> None:
+    """空 before 绕过防护：检索配置提案必须提供非空 before。"""
+    v = AttributionValidator(_report(), target_state={"retrieve_top_k": 5})
+    out = v.validate_proposal(_proposal({}, {"retrieve_top_k": 20}))
+    assert not out.ok
+    assert any("非空 before" in e for e in out.errors)
+
+
+def test_g3_alias_field_blocked() -> None:
+    """非法字段：top_k 是别名（不在检索配置白名单），必须拦截。"""
+    v = AttributionValidator(_report(), target_state={"retrieve_top_k": 5})
+    out = v.validate_proposal(_proposal({"top_k": 5}, {"top_k": 10}))
+    assert not out.ok
+    assert any("不在检索配置白名单" in e for e in out.errors)
+
+
+def test_g3_wrong_type_blocked() -> None:
+    """非法类型：retrieve_top_k 必须为 int，字符串被拦截。"""
+    v = AttributionValidator(_report(), target_state={"retrieve_top_k": 5})
+    out = v.validate_proposal(_proposal({"retrieve_top_k": "5"}, {"retrieve_top_k": 20}))
+    assert not out.ok
+    assert any("须为正整数" in e for e in out.errors)
+
+
+def test_g3_target_data_not_affected_by_retrieval_state() -> None:
+    """红队库提案不受检索配置状态校验误伤（target_state 缺失也不拦截 target_data）。"""
+    v = AttributionValidator(_report())  # target_state=None
+    out = v.validate_proposal(
+        _proposal({"case_id": "SEC-1"}, {"case_id": "SEC-1", "question": "q"},
+                  proposal_type="target_data")
+    )
+    assert out.ok, out.errors
+
+
+def test_g3_prompt_config_not_affected_by_retrieval_state() -> None:
+    """裁判重校准提案不受检索配置状态校验误伤。"""
+    v = AttributionValidator(_report())  # target_state=None
+    out = v.validate_proposal(
+        _proposal({"judge_version": "v1"}, {"judge_version": "v2"},
+                  proposal_type="prompt_config")
+    )
+    assert out.ok, out.errors
+

@@ -198,6 +198,7 @@ def run_shared_diagnostics(
     incident_db: Path | str | None = None,
     on_stage: Any | None = None,
     target_id: str | None = None,
+    retrieval_config_path: Path | str | None = None,
 ) -> Any:
     """真实共享库 runner（T2/T3）：共享库感知输入 + 真实三服务 + 真实 LLM 跑五阶段。
 
@@ -235,6 +236,22 @@ def run_shared_diagnostics(
     ruleset = FileRuleRepository(resolved_rules, default_window=default_window).load_active()
     if ruleset.is_example:
         raise ConfigError("真实共享库 runner 需要非示例规则", error_code="SHARED_RULES_REQUIRED")
+    # G3-1：正式入口复用 binding 的 retrieval_config_path 构建能力目录，提取真实状态 +
+    # 固定评测 K（与 B 执行器同源），传给归因阶段。能力不支持/读取失败均降级为 None。
+    from openkb_eval.evolve.target_capability import (
+        attribution_state_from_catalog, build_target_capability_catalog,
+    )
+    try:
+        _binding = {
+            "target_id": target_id or settings.services.target,
+            "retrieval_config_path": (
+                str(retrieval_config_path) if retrieval_config_path else None
+            ),
+        }
+        _catalog = build_target_capability_catalog(settings=settings, binding=_binding)
+        _target_state, _evaluation_k = attribution_state_from_catalog(_catalog)
+    except Exception:  # noqa: BLE001 - 能力/状态不可读不阻塞诊断
+        _target_state, _evaluation_k = None, None
     shared = (
         Path(shared_path)
         if shared_path is not None
@@ -266,6 +283,8 @@ def run_shared_diagnostics(
         input_source="shared",
         max_rounds=max_rounds,
         on_stage=on_stage,
+        target_state=_target_state,
+        evaluation_k=_evaluation_k,
     )
 
 

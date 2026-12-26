@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 from openkb_eval.agent_core.errors import ConfigError
 from openkb_eval.agent_core.models import EvalRecipe, StageName, ToolLayer, ToolSideEffect, TriggerLevel
@@ -170,6 +170,8 @@ class HandoffEvolutionRuntime:
         metric_capabilities: Any | None = None,
         metric_targets: Any | None = None,
         on_stage: Any | None = None,
+        target_state: Mapping[str, Any] | None = None,
+        evaluation_k: Mapping[str, int] | None = None,
     ) -> AgentRunResult:
         """Assemble dependencies and commit the complete observed run.
 
@@ -327,6 +329,7 @@ class HandoffEvolutionRuntime:
                 changelog_summary=changelog_summary, settings=settings,
                 incident_store=incident_store, sources=sources,
                 on_stage=on_stage,
+                target_state=target_state, evaluation_k=evaluation_k,
             )
             self.connection.execute("COMMIT")
         except BaseException:
@@ -362,6 +365,8 @@ class HandoffEvolutionRuntime:
         incident_store: Any | None = None,
         sources: Any | None = None,
         on_stage: Any | None = None,
+        target_state: Mapping[str, Any] | None = None,
+        evaluation_k: Mapping[str, int] | None = None,
     ) -> AgentRunResult:
         write_errors: list[Exception] = []
 
@@ -425,6 +430,8 @@ class HandoffEvolutionRuntime:
             planning_input=planning_input, planning_factory=planning_factory,
             # 交接运行时总是跑完整五阶段：回放输入只是感知来源，不停在感知。
             perception_only=False,
+            # G3：真实配置状态 + 固定评测 K（与 B 执行器同源），传给归因阶段。
+            target_state=target_state, evaluation_k=evaluation_k,
             # 每阶段开始前回调（loop.py `_execute_stage`）→ 实时进度（run_shared_diagnostics.on_stage）。
             stage_observer=(
                 (lambda stage_name, round_no: on_stage(stage_name, round_no, "start"))

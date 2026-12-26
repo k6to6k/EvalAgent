@@ -44,7 +44,10 @@ ATTRIBUTION_SYSTEM_PROMPT = """你是 OpenKB-Eval 的归因分析者(Attributor)
    其余一律不得提案。
 7. 没有安全、明确、可执行的改进方向时，允许 change_proposals 为空数组。
 8. change_content.before 必须来自【目标真实配置状态】（确定性代码读取），不得从证据
-   片段数量、评分参数或返回结果数量推断真实配置。
+   片段数量、评分参数或返回结果数量推断真实配置。注意区分四个概念：真实检索配置
+   （被测系统可读配置，如 retrieve_top_k）、探针请求参数（本次调用临时传的 k）、
+   证据数量（返回片段数，是观测结果不是配置）、评测 K（K_BY_METRIC 固定判分口径）。
+   只有「真实检索配置」能作为 before 的来源，其余都不是。
 9. 只输出一个 JSON 对象：不要 Markdown 代码围栏，不要 JSON 以外的解释文字。"""
 
 # ---------------------------------------------------------------------------
@@ -145,7 +148,7 @@ CHANGE_CONTENT_CONTRACT: dict[str, Any] = {
             "per_doc_dedup": "boolean",
             "query_decomposition": "boolean",
             "rerank_enabled": "boolean",
-            "retrieve_top_k": "integer, 正整数（建议值，不得等于评测 K）",
+            "retrieve_top_k": "integer, 正整数（建议值；它是被测系统检索候选数，可等于或大于评测 K，两者是不同概念）",
             "max_hop": "integer, 正整数",
             "score_tiebreak_eps": "number, 非负浮点",
         },
