@@ -1015,6 +1015,10 @@ class ReportStoreRetestProvider:
             sample = row.get("sample") or {}
             coverage = row.get("coverage") or {}
             qualification = row.get("qualification") or {}
+            presentation = row.get("presentation") if isinstance(row.get("presentation"), dict) else {}
+            source_status = str(row.get("status") or "").strip().lower() or None
+            raw_elig = presentation.get("eligible_by_sample_size")
+            eligible_by_sample_size = raw_elig if isinstance(raw_elig, bool) else None
             valid = sample.get("valid_count")
             state = MetricResultStatus.MEASURABLE
             if row.get("status") in {"na", "failed"}:
@@ -1046,6 +1050,11 @@ class ReportStoreRetestProvider:
                     reason = reason or "机制验证：批次真实但非正式可报（allow_unreportable）"
                 else:
                     state, reason = MetricResultStatus.UNCERTAIN, reason or "诊断或未入档结果不能作为正式验证依据"
+            if state is MetricResultStatus.MEASURABLE and (
+                source_status == "observation" or eligible_by_sample_size is False
+            ):
+                state = MetricResultStatus.UNCERTAIN
+                reason = reason or "有效样本不足200，不出灯"
             interval = row.get("confidence_interval") or {}
             locator = (
                 f"report-store://{quote(batch_id, safe='')}/{code}"
@@ -1059,6 +1068,8 @@ class ReportStoreRetestProvider:
                     unit=row["unit"], status=state, value=value, sample_size=valid,
                     result_ref=locator, reason=reason or None, dataset_id=self.dataset_id,
                     ci_lower=interval.get("lower"), ci_upper=interval.get("upper"),
+                    source_status=source_status,
+                    eligible_by_sample_size=eligible_by_sample_size,
                 ))
             except ValidationError as exc:
                 raise self._invalid("指标结果字段不完整或不合法") from exc
@@ -2170,7 +2181,7 @@ def build_fresh_measurement_provider(
             proxy_env=str(cfg.get("proxy_env") or "OPENKB_EVAL_TAILSCALE_PROXY"),
             token_env=cfg.get("token_env"),
             optional_token_env=cfg.get("optional_token_env"),
-            level=str(cfg.get("level", "T0")),
+            level=str(cfg.get("trigger_level") or cfg.get("level") or "T0"),
             formal=True,
             timeout_s=float(cfg.get("timeout_s", 180.0)),
             poll_start_s=float(cfg.get("poll_start_s", 2.0)),

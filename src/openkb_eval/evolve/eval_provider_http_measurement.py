@@ -25,20 +25,20 @@ Key invariants:
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import closing, contextmanager
-from datetime import datetime, timezone
-from hashlib import sha256
 import ipaddress
 import json
 import os
-from pathlib import Path
 import sqlite3
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing, contextmanager
+from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
 from typing import Any
 
 from openkb_eval.evolve.company_shared_sync import sync_report_store_with_corpus_fingerprint
@@ -49,7 +49,6 @@ from openkb_eval.evolve.report_store_retest import (
     _RetestLease,
 )
 from openkb_eval.evolve.verification_metric import VerificationRequest
-
 
 _TAILNET_CGNAT = ipaddress.ip_network("100.64.0.0/10")
 _PROCESS_SERIAL_LOCK = threading.Lock()
@@ -84,18 +83,15 @@ def resolve_proxy_for_url(
     url: str, *, proxy_url: str | None = None, proxy_env: str = "OPENKB_EVAL_TAILSCALE_PROXY",
     environ: Mapping[str, str] | None = None,
 ) -> str | None:
-    """Select an HTTP proxy for Tailnet hosts while keeping loopback direct."""
-    if is_loopback_host(url):
+    """Select an HTTP proxy for Tailnet hosts while keeping loopback and other hosts direct."""
+    if is_loopback_host(url) or not is_tailnet_host(url):
         return None
     explicit = str(proxy_url or "").strip()
     if explicit:
-        return explicit if is_tailnet_host(url) else explicit
-    if is_tailnet_host(url):
-        env = os.environ if environ is None else environ
-        env_val = str(env.get(proxy_env or "OPENKB_EVAL_TAILSCALE_PROXY", "") or "").strip()
-        if env_val:
-            return env_val
-    return None
+        return explicit
+    env = os.environ if environ is None else environ
+    env_val = str(env.get(proxy_env or "OPENKB_EVAL_TAILSCALE_PROXY", "") or "").strip()
+    return env_val or None
 
 
 def build_url_opener(
@@ -126,7 +122,7 @@ def _http_request_json(
     req_headers = {"Accept": "application/json", **(headers or {})}
     data: bytes | None = None
     if body is not None:
-        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        data = json.dumps(body, ensure_ascii=False).encode()
         req_headers.setdefault("Content-Type", "application/json; charset=utf-8")
     request = urllib.request.Request(url, data=data, headers=req_headers, method=method.upper())
     opener = build_url_opener(url, proxy_url=proxy_url, proxy_env=proxy_env)
@@ -172,8 +168,8 @@ def _init_report_store_schema(conn: sqlite3.Connection) -> None:
 
 def _allocate_run_id(out_dir: Path, *, baseline_task_id: str, now: datetime) -> str:
     """Allocate a valid ``RUN-YYYYMMDD-NNNN`` id distinct from baseline."""
-    date_part = now.astimezone(timezone.utc).strftime("%Y%m%d")
-    seed = int(sha256(f"{out_dir.name}:{now.isoformat()}".encode("utf-8")).hexdigest()[:4], 16)
+    date_part = now.astimezone(UTC).strftime("%Y%m%d")
+    seed = int(sha256(f"{out_dir.name}:{now.isoformat()}".encode()).hexdigest()[:4], 16)
     seq = 1000 + (seed % 8999)
     candidate = f"RUN-{date_part}-{seq:04d}"
     if candidate == baseline_task_id:
@@ -286,7 +282,6 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
             poll_interval_s=poll_interval_s,
             max_attempts=max_attempts,
         )
-        self._last_shared_sync: dict[str, Any] | None = None
         self._serial_lock_path = self.retests_dir / "provider_serial.lock"
 
     def _auth_headers(self) -> dict[str, str]:
@@ -310,10 +305,10 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
                     acquired_fd = os.open(str(lock_file), os.O_CREAT | os.O_EXCL | os.O_RDWR)
                     os.write(
                         acquired_fd,
-                        json.dumps({"pid": os.getpid(), "at": utcnow().isoformat()}).encode("utf-8"),
+                        json.dumps({"pid": os.getpid(), "at": utcnow().isoformat()}).encode(),
                     )
                     break
-                except FileExistsError:
+                except FileExistsError as exc:
                     # Reclaim stale lock older than lease_seconds
                     try:
                         age = time.time() - lock_file.stat().st_mtime
@@ -325,7 +320,7 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
                     if time.monotonic() >= deadline:
                         raise TimeoutError(
                             f"8901 串行测量门禁等待超时（>{budget:.0f}s），已有在途 fresh 任务"
-                        )
+                        ) from exc
                     time.sleep(min(0.25, max(0.05, deadline - time.monotonic())))
             try:
                 yield
@@ -471,7 +466,7 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
                 "k": 5,
                 "attempts": 1,
                 "error_codes": [],
-                "payload_digest": sha256(f"{batch_id}:{ref}".encode("utf-8")).hexdigest(),
+                "payload_digest": sha256(f"{batch_id}:{ref}".encode()).hexdigest(),
                 "metadata": {
                     "source": "eval_provider_http",
                     "provider_task_id": provider_task_id,
@@ -525,9 +520,9 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
 
         # Write standardized RUN JSON & metadata-only cases summary (no raw QA text).
         qa_sha = sha256(self.qa_path.read_bytes()).hexdigest() if self.qa_path.is_file() else None
-        sample_count = int(
-            ((normalized_results[0].get("sample") or {}).get("valid_count")) or 0
-        )
+        raw_valid = (normalized_results[0].get("sample") or {}).get("valid_count")
+        sample_count = int(raw_valid) if isinstance(raw_valid, int) else None
+        upstream_corpus = task_detail.get("corpus") if isinstance(task_detail.get("corpus"), dict) else {}
         run_artifact = {
             "run_id": run_id,
             "batch_id": batch_id,
@@ -549,12 +544,13 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
             "kb": {"name": self.target_id},
             "corpus": {
                 "versionHash": self.corpus_fingerprint or None,
-                "n_docs": 3033 if self.corpus_fingerprint == "e4e06c870a061b1c" else None,
-                "n_chunks": 3536 if self.corpus_fingerprint == "e4e06c870a061b1c" else None,
-                "n_collections": 557 if self.corpus_fingerprint == "e4e06c870a061b1c" else None,
+                "n_docs": upstream_corpus.get("n_docs"),
+                "n_chunks": upstream_corpus.get("n_chunks"),
+                "n_collections": upstream_corpus.get("n_collections"),
             },
             "observation_only": bool(
-                normalized_results[0].get("status") == "observation" or sample_count < 200
+                normalized_results[0].get("status") == "observation"
+                or (sample_count is not None and sample_count < 200)
             ),
         }
         (runs_dir / f"{run_id}.json").write_text(
@@ -592,24 +588,29 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
                 batch_ids=[batch_id],
                 init_if_missing=True,
             )
-            self._last_shared_sync = summary
-            return summary
+            result: dict[str, Any] = summary
         except Exception as exc:  # noqa: BLE001
-            failure = {
+            result = {
                 "ok": False,
                 "shared_db": str(self.shared_db_path),
                 "batch_id": batch_id,
                 "error": f"{type(exc).__name__}: {str(exc)[:300]}",
             }
-            self._last_shared_sync = failure
-            return failure
+        try:
+            (store_path.parent / "shared_db_sync.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+        return result
 
     def _execute_http_provider(self, request: VerificationRequest, out_dir: Path) -> tuple[str, str]:
         """Run one serial HTTP fresh measurement cycle against 8901."""
         headers = self._auth_headers()
         req_id = request.binding.request_id
-        idem_key = f"evalagent-{sha256(req_id.encode('utf-8')).hexdigest()[:24]}"
-        diag_id = f"fresh-{sha256(req_id.encode('utf-8')).hexdigest()[:16]}"
+        idem_key = f"evalagent-{sha256(req_id.encode()).hexdigest()[:24]}"
+        diag_id = f"fresh-{sha256(req_id.encode()).hexdigest()[:16]}"
         with self._serial_provider_gate(timeout_s=self.timeout_s):
             started_at = utcnow()
             mono_start = time.monotonic()
@@ -754,7 +755,6 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
                     "idempotency_key": idem_key,
                 },
             )
-            self.sync_to_shared_db(out_dir / "report_store.db", batch_id=batch_id)
             return run_id, batch_id
 
     def _execute_claimed(self, request: VerificationRequest, lease: _RetestLease) -> str:
@@ -792,6 +792,7 @@ class EvalProviderHttpMeasurementProvider(ReportStoreRetestProvider):
         )
         if committed is None:
             return self._settle_lost_lease(request)
+        self.sync_to_shared_db(out_dir / "report_store.db", batch_id=batch_id)
         return task_id
 
 

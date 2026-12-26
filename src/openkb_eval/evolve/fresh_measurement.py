@@ -509,18 +509,30 @@ class FreshMeasurementService:
         output: list[dict[str, Any]] = []
         for item in batch.metrics:
             value = item.value
+            is_observation = (
+                getattr(item, "source_status", None) == "observation"
+                or getattr(item, "eligible_by_sample_size", None) is False
+            )
+            status_str = (
+                "observation"
+                if is_observation
+                else (item.status.value if isinstance(item.status, MetricResultStatus) else str(item.status))
+            )
             output.append({
                 "metric_id": item.metric_id,
                 "metric_version": item.metric_version,
                 "unit": item.unit,
-                "status": item.status.value if isinstance(item.status, MetricResultStatus) else str(item.status),
+                "status": status_str,
+                "eligible_by_sample_size": (
+                    False if is_observation else getattr(item, "eligible_by_sample_size", None)
+                ),
                 "value": value,
                 "value_4dp": f"{value:.4f}" if isinstance(value, (int, float)) else None,
                 "sample_size": item.sample_size,
                 "dataset_id": item.dataset_id,
                 "result_ref": item.result_ref,
                 "reason": item.reason,
-                "reportable": item.status is MetricResultStatus.MEASURABLE,
+                "reportable": bool(item.status is MetricResultStatus.MEASURABLE or is_observation),
             })
         return output
 
@@ -1047,11 +1059,20 @@ class FreshMeasurementService:
         observation_only = bool(
             target is not None
             and (
-                (target.sample_size is not None and int(target.sample_size) < 200)
-                or "不足200" in str(target.reason or "")
+                getattr(target, "source_status", None) == "observation"
+                or getattr(target, "eligible_by_sample_size", None) is False
+                or (target.sample_size is not None and int(target.sample_size) < 200)
             )
         )
-        shared_db_sync = getattr(self.provider, "_last_shared_sync", None)
+        shared_db_sync: dict[str, Any] | None = None
+        shared_sync_file = out_dir / "shared_db_sync.json"
+        if shared_sync_file.is_file():
+            try:
+                loaded_sync = json.loads(shared_sync_file.read_text(encoding="utf-8"))
+                if isinstance(loaded_sync, dict):
+                    shared_db_sync = loaded_sync
+            except (OSError, ValueError):
+                shared_db_sync = None
         closeout_eligible = bool(
             str(row["batch_status"]) == "completed"
             and only_target
@@ -1059,6 +1080,7 @@ class FreshMeasurementService:
             and target.sample_size
             and target.sample_size > 0
             and target.status is MetricResultStatus.MEASURABLE
+            and not observation_only
         )
         eligibility = build_separated_eligibility(closeout_eligible)
         management_run = self._management_run(batch.batch_id)
@@ -1091,6 +1113,11 @@ class FreshMeasurementService:
             "closeout_eligible": closeout_eligible,
             "measurement_scope_complete": closeout_eligible,
             "observation_only": observation_only,
+            "eligible_by_sample_size": (
+                False
+                if observation_only
+                else (getattr(target, "eligible_by_sample_size", None) if target is not None else None)
+            ),
             "lamp_eligible": False if observation_only else None,
             "shared_db_sync": shared_db_sync,
             "eligibility": eligibility,

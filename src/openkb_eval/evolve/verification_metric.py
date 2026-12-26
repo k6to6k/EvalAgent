@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated, Literal, Protocol
 
 from pydantic import (
-    AwareDatetime, BaseModel, ConfigDict, Field, FiniteFloat, StrictBool, StringConstraints,
-    field_validator, model_validator,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    StrictBool,
+    StringConstraints,
+    field_validator,
+    model_validator,
 )
 
 from openkb_eval.agent_core.models import DatasetRef, MetricResultStatus
-
 
 _NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -54,6 +60,8 @@ class VerificationMetricResult(_VerificationModel):
     dataset_id: _NonBlank | None = None
     ci_lower: FiniteFloat | None = None
     ci_upper: FiniteFloat | None = None
+    source_status: str | None = None
+    eligible_by_sample_size: bool | None = None
 
     @model_validator(mode="after")
     def _check_result(self) -> VerificationMetricResult:
@@ -93,7 +101,7 @@ class VerificationMetricBatch(_VerificationModel):
     @field_validator("measured_at")
     @classmethod
     def _utc_time(cls, value: datetime) -> datetime:
-        return value.astimezone(timezone.utc)
+        return value.astimezone(UTC)
 
     @field_validator("metrics")
     @classmethod
@@ -177,7 +185,7 @@ class VerificationCycle(_VerificationModel):
     @field_validator("starts_at", "ends_at")
     @classmethod
     def _utc_times(cls, value: datetime) -> datetime:
-        return value.astimezone(timezone.utc)
+        return value.astimezone(UTC)
 
     @model_validator(mode="after")
     def _check_window(self) -> VerificationCycle:

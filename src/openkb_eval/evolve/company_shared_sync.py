@@ -8,19 +8,19 @@ missing/null and an explicit verified corpus fingerprint (e.g. ``8093``
 ``versionHash=e4e06c870a061b1c``) is supplied.
 
 Values, sample counts, dataset fingerprints and observation status_light
-(``NULL`` for ``n < 200``) are never modified.
+(``'trend'`` for ``n < 200``, per v1.3 DDL ``NOT NULL`` constraint) are never modified.
 """
 from __future__ import annotations
 
-from contextlib import closing
 import importlib.util
 import json
 import os
-from pathlib import Path
 import sqlite3
 import sys
-from typing import Any, Iterable
-
+from collections.abc import Iterable
+from contextlib import closing
+from pathlib import Path
+from typing import Any
 
 _DDL_PATH = Path(__file__).resolve().with_name("sqlite_v1_3.sql")
 
@@ -191,204 +191,6 @@ def backfill_missing_corpus_fingerprint(
     }
 
 
-def _sync_fallback_direct(
-    report_store_path: Path,
-    shared_db_path: Path,
-    *,
-    batch_ids: Iterable[str] | None = None,
-    corpus_fingerprint: str | None = None,
-) -> dict[str, Any]:
-    """Minimal pure-SQLite v1.3 sync fallback when external dependency root is absent.
-
-    Used mainly in isolated unit tests that do not mount ``OPENKB_EVAL_MAIN_ROOT``.
-    """
-    wanted = {str(b).strip() for b in (batch_ids or ()) if str(b).strip()}
-    runs_added = 0
-    skipped = 0
-    metrics_added = 0
-    datasets_added = 0
-    with closing(sqlite3.connect(str(report_store_path), timeout=30)) as src:
-        src.row_factory = sqlite3.Row
-        batch_rows = src.execute(
-            "SELECT b.batch_id, b.task_id, b.payload, r.run_id "
-            "FROM eval_batches b LEFT JOIN eval_batch_runs r ON r.batch_id = b.batch_id"
-        ).fetchall()
-
-    with closing(sqlite3.connect(str(shared_db_path), timeout=30)) as dst:
-        dst.row_factory = sqlite3.Row
-        dst.execute("PRAGMA foreign_keys = ON")
-        dst.execute("BEGIN IMMEDIATE")
-        for brow in batch_rows:
-            batch_id = str(brow["batch_id"])
-            if wanted and batch_id not in wanted:
-                continue
-            existing = dst.execute("SELECT id FROM run WHERE run_code = ?", (batch_id,)).fetchone()
-            if existing is not None:
-                skipped += 1
-                continue
-            payload = json.loads(brow["payload"])
-            scope = payload.get("scope") or {}
-            target_id = str(scope.get("tested_system") or "unknown")
-            adapter_id = str(scope.get("adapter_id") or "unknown")
-            track = str(scope.get("track") or "PUBLIC").upper()
-            now_iso = str(payload.get("finished_at") or payload.get("started_at") or "2026-12-26T00:00:00+00:00")
-            started_iso = str(payload.get("started_at") or now_iso)
-            results = payload.get("results") or []
-            level = "T0"
-            if results and isinstance(results[0], dict):
-                level = str(((results[0].get("provenance") or {}).get("trigger_level")) or "T0")
-            dst.execute(
-                "INSERT OR IGNORE INTO system(system_code, name, description, status, operator, created_at, updated_at) "
-                "VALUES (?, ?, ?, 'active', 'company_shared_sync', ?, ?)",
-                (target_id, target_id, "company shared sync", now_iso, now_iso),
-            )
-            sys_id = int(dst.execute("SELECT id FROM system WHERE system_code = ?", (target_id,)).fetchone()[0])
-            cap = payload.get("capability") or {}
-            mode = str(cap.get("mode") or "whitebox")
-            if mode not in ("blackbox", "greybox", "whitebox"):
-                mode = "whitebox"
-            dst.execute(
-                "INSERT OR IGNORE INTO adapter(adapter_code, system_id, name, mode, version, endpoint, "
-                "token_configured, probes_available, negotiation_status, status, operator, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, '', 0, ?, 'done', 'active', 'company_shared_sync', ?, ?)",
-                (
-                    adapter_id, sys_id, adapter_id, mode,
-                    str(cap.get("probe_version") or "1.0.0"),
-                    json.dumps(cap.get("probes") or [], ensure_ascii=False),
-                    now_iso, now_iso,
-                ),
-            )
-            adp_id = int(dst.execute("SELECT id FROM adapter WHERE adapter_code = ?", (adapter_id,)).fetchone()[0])
-            dst.execute(
-                "INSERT INTO run(run_code, adapter_id, adapter_code_snapshot, adapter_name_snapshot, "
-                "level, trigger_mode, status, metric_total, metric_done, operator, started_at, finished_at, "
-                "created_at) VALUES (?, ?, ?, ?, ?, 'manual', ?, ?, ?, 'company_shared_sync', ?, ?, ?)",
-                (
-                    batch_id, adp_id, adapter_id, adapter_id, level,
-                    str(payload.get("status") or "completed"),
-                    len(results), len(results), started_iso, now_iso, now_iso,
-                ),
-            )
-            run_db_id = int(dst.execute("SELECT id FROM run WHERE run_code = ?", (batch_id,)).fetchone()[0])
-            runs_added += 1
-            for item in results:
-                if not isinstance(item, dict):
-                    continue
-                mcode = str(item.get("metric_id") or "")
-                prov = dict(item.get("provenance") or {})
-                ds_list = item.get("datasets") or []
-                ds_fingerprints: dict[str, dict[str, Any]] = {}
-                for ds in ds_list:
-                    if not isinstance(ds, dict):
-                        continue
-                    dcode = str(ds.get("dataset_id") or "QA-D1")
-                    dver = str(ds.get("version") or "")
-                    scount = int(ds.get("selected_count") or 0)
-                    dst.execute(
-                        "INSERT OR IGNORE INTO dataset(dataset_code, version, name, dimension, track, group_name, "
-                        "total_cases, annotated_cases, pending_cases, leak_check_hits, deleted_cases, is_current, "
-                        "created_at, updated_at) VALUES (?, ?, ?, 'quality', ?, 'retrieval_qa', ?, ?, 0, 0, 0, 1, ?, ?)",
-                        (dcode, dver, dcode, track, scount, scount, now_iso, now_iso),
-                    )
-                    ds_row = dst.execute(
-                        "SELECT id FROM dataset WHERE dataset_code = ? ORDER BY is_current DESC, id LIMIT 1",
-                        (dcode,),
-                    ).fetchone()
-                    if ds_row is not None:
-                        dst.execute(
-                            "INSERT OR IGNORE INTO run_dataset(run_id, dataset_id, dataset_code, dataset_version, "
-                            "case_total, case_done, status) VALUES (?, ?, ?, ?, ?, ?, 'completed')",
-                            (run_db_id, int(ds_row[0]), dcode, dver, scount, scount),
-                        )
-                        datasets_added += 1
-                    ds_fingerprints[dcode] = {
-                        "dataset": dver,
-                        "corpus": corpus_fingerprint or None,
-                    }
-                if ds_fingerprints and "fingerprints" not in prov:
-                    prov["fingerprints"] = ds_fingerprints
-                sample = item.get("sample") or {}
-                ci = item.get("confidence_interval") or {}
-                status_raw = str(item.get("status") or "observation")
-                # Observation / <200 emits 'trend' (never red/yellow/green traffic light).
-                status_light = "trend" if status_raw == "observation" else ("na" if status_raw == "na" else "trend")
-                caliber = {
-                    "schema": "agent-shared-caliber/v1",
-                    "source_status": status_raw,
-                    "reason": item.get("reason"),
-                    "qualification": item.get("qualification") or {},
-                    "presentation": item.get("presentation") or {},
-                    "coverage": item.get("coverage") or {},
-                    "scopes": [
-                        {
-                            "datasets": [str(ds.get("dataset_id")) for ds in ds_list if isinstance(ds, dict)],
-                            "dataset_ids": [str(ds.get("dataset_id")) for ds in ds_list if isinstance(ds, dict)],
-                            "dataset_versions": {
-                                str(ds.get("dataset_id")): str(ds.get("version") or "")
-                                for ds in ds_list if isinstance(ds, dict)
-                            },
-                            "track": track,
-                            "value": item.get("value"),
-                            "unit": str(item.get("unit") or "ratio"),
-                            "status": status_raw,
-                            "sample": sample,
-                            "sample_size": int(sample.get("valid_count") or 0),
-                            "qualification": item.get("qualification") or {},
-                            "coverage": item.get("coverage") or {},
-                            "provenance": prov,
-                            "evidence_refs": list(item.get("evidence_refs") or []),
-                        }
-                    ],
-                }
-                target_obj = item.get("target") if isinstance(item.get("target"), dict) else {}
-                target_val = target_obj.get("value")
-                if isinstance(target_val, (int, float)):
-                    existing_t = dst.execute(
-                        "SELECT id FROM metric_target WHERE metric_code = ? AND system_id = ? LIMIT 1",
-                        (mcode, sys_id),
-                    ).fetchone()
-                    if existing_t is None:
-                        dst.execute(
-                            "INSERT INTO metric_target(metric_code, system_id, target_value, target_relation, "
-                            "tolerance_pp, effective_from) VALUES (?, ?, ?, 'gte', 0.05, ?)",
-                            (mcode, sys_id, float(target_val), "2020-01-01T00:00:00+00:00"),
-                        )
-                for ev_ref in item.get("evidence_refs") or []:
-                    if not isinstance(ev_ref, str) or not ev_ref.strip():
-                        continue
-                    dst.execute(
-                        "INSERT OR IGNORE INTO evidence(evidence_code, evidence_type, title, detail, "
-                        "related_run_id, created_at) VALUES (?, 'metric', ?, ?, ?, ?)",
-                        (ev_ref, f"{mcode} evidence", f"batch={batch_id}", run_db_id, now_iso),
-                    )
-                dst.execute(
-                    "INSERT INTO run_metric(run_id, metric_code, value, value_unit, ci_lower, ci_upper, "
-                    "sample_size, target_value, status_light, light_reason, na_reason, caliber_json, computed_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        run_db_id, mcode, item.get("value"), str(item.get("unit") or "ratio"),
-                        ci.get("lower"), ci.get("upper"),
-                        int(sample.get("valid_count") or 0),
-                        float(target_val) if isinstance(target_val, (int, float)) else None,
-                        status_light,
-                        item.get("reason") if status_light == "trend" else None,
-                        (item.get("reason") or "na") if status_light == "na" else None,
-                        json.dumps(caliber, ensure_ascii=False),
-                        now_iso,
-                    ),
-                )
-                metrics_added += 1
-        dst.commit()
-    return {
-        "runs": runs_added,
-        "skipped": skipped,
-        "metrics": metrics_added,
-        "datasets": datasets_added,
-        "evidence": 0,
-        "mode": "direct_fallback",
-    }
-
-
 def sync_report_store_with_corpus_fingerprint(
     report_store_path: str | Path,
     shared_db_path: str | Path,
@@ -415,22 +217,17 @@ def sync_report_store_with_corpus_fingerprint(
         else os.environ.get("OPENKB_EVAL_MAIN_ROOT", "").strip()
     )
     batch_list = [str(b).strip() for b in (batch_ids or ()) if str(b).strip()] or None
-    sync_summary: dict[str, Any]
-    try:
-        mod = _load_agent_shared_input_module(dep_raw or None)
-        sync_summary = dict(
-            mod.sync_report_store_to_agent_shared(
-                store,
-                shared,
-                root=Path(dep_raw).resolve() if dep_raw else None,
-                batch_ids=batch_list,
-            )
+    mod = _load_agent_shared_input_module(dep_raw or None)
+    sync_root = Path(dep_raw).resolve() if dep_raw else Path(__file__).resolve().parents[3]
+    sync_summary = dict(
+        mod.sync_report_store_to_agent_shared(
+            store,
+            shared,
+            root=sync_root,
+            batch_ids=batch_list,
         )
-        sync_summary.setdefault("mode", "agent_shared_input")
-    except Exception:
-        sync_summary = _sync_fallback_direct(
-            store, shared, batch_ids=batch_list, corpus_fingerprint=corpus_fingerprint,
-        )
+    )
+    sync_summary.setdefault("mode", "agent_shared_input")
 
     backfill = (
         backfill_missing_corpus_fingerprint(

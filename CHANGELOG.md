@@ -33,6 +33,8 @@
 
 ### Added
 
+- **B 侧公司库 `8901` 串行 HTTP 执行器与方案 A 共享库同步（2026-12-26）**：新增 `EvalProviderHttpMeasurementProvider`（`config/retest.company_8901.json`）及 `company_shared_sync.py` / `scripts/assemble_company_shared_db.py`，支持 Tailnet 定向代理（回环直连）、串行租约锁、标准化 `report_store.db` 落盘与 `QA-D1.corpus` 指纹回写（仅走基线包 `sync_report_store_to_agent_shared()`）。管理端 `request_meta()` 同时兼容标准 `Idempotency-Key` 与 `X-Idempotency-Key` 请求头；`/api/v1/measurements` 严格将样本不足 200 的上游 `observation` 指标输出为 `status="observation"`、`eligible_by_sample_size=false`、`closeout_eligible=false`、`observation_only=true`、`lamp_eligible=false`，并附带按请求落盘的 `shared_db_sync`；`/api/v1/environment` 新增 `probe_error` / `dataset_error` 诊断字段并修正公司库题库来源文案；`scripts/start_formal.ps1` 支持 `-Mode historical_r5 | company_8901` 双模式。
+
 - **统一前端新增“完整流程”页面（2026-12-20）**：`/ui#flow`（及 `/flow`
   直达路由）把共享 `fg_whitebox` 适配器、T2 formal 结果、shared v1.3 感知输入、
   EvalAgent 五阶段和管理库事件/待审批提案串成一条可读链路；数据全部来自现有

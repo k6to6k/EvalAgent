@@ -968,7 +968,7 @@ def inspect_formal_capabilities(
                 wired_kind != "eval_provider_http"
                 and probe_cap.get("available") and wired and runner_ok and baseline_ok
             )
-            fresh = bool(http_provider_fresh or runner_fresh or provider_fresh)
+            fresh = bool(http_provider_fresh or runner_fresh)
             probe_url_label = (settings.services.probe.base_url or "").strip() or "目标探针"
             reasons = []
             if wired_kind != "eval_provider_http" and not probe_cap.get("available"):
@@ -990,13 +990,6 @@ def inspect_formal_capabilities(
                 fresh_msg = f"已装配真实 Runner 新测量：{probe_url_label} 探针 + 认可基线 + 独立落库/回读"
                 fresh_source = "formal_entry_runner"
                 fresh_kind = "report_store_runner"
-            elif provider_fresh:
-                fresh_msg = (
-                    "已联通支持 fresh_measurement 的 Eval Provider"
-                    "（如公司库 8901；样本不足 200 时仍仅作 observation，不构成正式达标）"
-                )
-                fresh_source = "eval_provider_fresh"
-                fresh_kind = "provider"
             else:
                 fresh_msg = "新测量暂不可用：" + "；".join(reasons)
                 fresh_source = wired_kind if wired_kind == "eval_provider_http" else "formal_entry_runner"

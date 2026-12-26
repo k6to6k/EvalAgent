@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import io
+import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
 import yaml
 
-from openkb_eval.agent_core.agent_settings import load_agent_settings
-from openkb_eval.evolve import formal_assembly
+from openkb_eval.agent_core.agent_settings import Approver, load_agent_settings
+from openkb_eval.evolve import eval_provider_http_measurement, formal_assembly
 from openkb_eval.evolve.management.service import ManagementService
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -113,18 +117,130 @@ def test_formal_server_and_service_remove_hardcoded_8110_and_version_sentinel():
     assert callable(getattr(ManagementService, "_require_measurement_service", None))
 
 
-def test_formal_server_environment_exposes_errors_and_company_dataset_source():
-    fs_text = (ROOT / "formal_server.py").read_text(encoding="utf-8")
-    assert '"probe_error": None' in fs_text
-    assert '"dataset_error": None' in fs_text
-    assert "_COMPANY_DATASET_SOURCE" in fs_text
-    assert "麦芽公司保险知识库" in fs_text
+def test_formal_server_environment_exposes_errors_and_company_dataset_source(tmp_path):
+    import formal_server
+
+    tmp_db = tmp_path / "gov.sqlite"
+    with closing(sqlite3.connect(str(tmp_db))) as conn:
+        conn.execute("CREATE TABLE dataset (dataset_code TEXT, is_current INTEGER)")
+        conn.execute("INSERT INTO dataset VALUES ('QA-D1', 1)")
+        conn.commit()
+
+    class _FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class _FakeOpener:
+        def __init__(self, url: str) -> None:
+            self.url = url
+
+        def open(self, req, timeout=10):
+            if "/probe/v1/capability" in self.url:
+                raise TimeoutError("probe timed out")
+            if "/api/v1/datasets/catalog" in self.url:
+                payload = {
+                    "data": {
+                        "items": [
+                            {
+                                "dataset_id": "QA-D1",
+                                "version": "7096430d542668be",
+                                "case_count": 119,
+                                "group": "retrieval_qa",
+                                "track": "PUBLIC",
+                            }
+                        ]
+                    }
+                }
+                return _FakeResp(json.dumps(payload, ensure_ascii=False).encode())
+            raise RuntimeError(f"unexpected url: {self.url}")
+
+    with patch.object(
+        eval_provider_http_measurement,
+        "build_url_opener",
+        side_effect=lambda url, **kwargs: _FakeOpener(url),
+    ):
+        env = formal_server.build_environment_payload(
+            COMPANY_CFG, tmp_db, target_id="fastgpt_company_insurance",
+        )
+
+    assert env["probe_error"] is not None
+    assert "TimeoutError" in env["probe_error"]
+    assert env["dataset_error"] is None
+    assert env["dataset_version"] == "7096430d542668be"
+    assert len(env["datasets"]) == 1
+    assert "麦芽公司保险知识库" in env["datasets"][0]["source"]
+    assert "湖大" not in env["datasets"][0]["source"]
+
+
+def test_inspect_formal_capabilities_eval_provider_http_fail_closed(tmp_path):
+    dummy_db = tmp_path / "handoff.sqlite"
+    dummy_db.write_bytes(b"")
+    dummy_shared = tmp_path / "shared.sqlite"
+    dummy_shared.write_bytes(b"")
+    dummy_rules = tmp_path / "rules.yaml"
+    dummy_rules.write_text("rules: []\n", encoding="utf-8")
+
+    def _run(wiring: dict, baseline_report: dict | None) -> dict:
+        with (
+            patch.object(formal_assembly, "_probe_capability", return_value={"capability": "probe", "available": True, "reason": "ok"}),
+            patch.object(formal_assembly, "_dataset_capability", return_value={"capability": "dataset", "available": True, "reason": "ok"}),
+            patch.object(
+                formal_assembly,
+                "_metric_capability",
+                return_value={
+                    "capability": "metric",
+                    "available": True,
+                    "kind": "provider",
+                    "fresh_measurement": True,
+                    "reason": "ok",
+                },
+            ),
+            patch.object(formal_assembly, "_llm_capability", return_value={"capability": "llm", "available": True, "reason": "ok"}),
+        ):
+            caps = formal_assembly.inspect_formal_capabilities(
+                config_path=COMPANY_CFG,
+                handoff_db=dummy_db,
+                accounts=[{"user": "qa1", "role": "quality"}],
+                approvers=(Approver(name="qa1", role="quality"), Approver(name="ops1", role="ops")),
+                target_id="fastgpt_company_insurance",
+                shared_path=str(dummy_shared),
+                shared_run="RUN-20261224-0001",
+                rules_path=str(dummy_rules),
+                live_service_check=True,
+                baseline_report=baseline_report,
+                measurement_wiring=wiring,
+            )
+        return next(c for c in caps["capabilities"] if c["capability"] == "fresh_measurement")
+
+    # Happy path: wired + eval_provider_http + provider_fresh + baseline qualified => available
+    ok_cap = _run(
+        {"wired": True, "provider_kind": "eval_provider_http", "runner_ok": True, "error": None},
+        {"qualified": True, "acceptance": {"matched": True}},
+    )
+    assert ok_cap["available"] is True
+    assert ok_cap["source"] == "eval_provider_http"
+
+    # Fail-closed when wired=False even though remote 8901 reports fresh_measurement=True
+    unwired_cap = _run(
+        {"wired": False, "provider_kind": "eval_provider_http", "runner_ok": False, "error": "missing cfg"},
+        {"qualified": True, "acceptance": {"matched": True}},
+    )
+    assert unwired_cap["available"] is False
+    assert unwired_cap["source"] == "eval_provider_http"
+
+    # Fail-closed when baseline_report.qualified=False even though wired=True and provider_fresh=True
+    bad_base_cap = _run(
+        {"wired": True, "provider_kind": "eval_provider_http", "runner_ok": True, "error": None},
+        {"qualified": False, "acceptance": {"matched": False}},
+    )
+    assert bad_base_cap["available"] is False
 
 
 def test_retest_company_8901_config_declares_http_provider_and_shared_db():
     cfg_path = ROOT / "config" / "retest.company_8901.json"
-    import json
-
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     assert cfg["kind"] == "eval_provider_http"
     assert ":8901" in cfg["provider_base_url"]

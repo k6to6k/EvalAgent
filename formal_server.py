@@ -1375,6 +1375,157 @@ class FormalManagementService(ManagementService):
             return results
 
 
+_DATASET_PURPOSE = {
+    "QA-D1": "同域召回（域内检索排序）",
+    "QA-D2": "跨域召回",
+    "QA-D3": "多跳召回",
+    "QA-D7": "汇总召回",
+    "QA-D4": "问答正确性",
+    "QA-D4C": "问答正确性（对照）",
+    "QA-D5": "问答相关性/忠实度/引用",
+    "QA-D6": "抽取质量",
+    "BUSINESS": "业务问答",
+    "SEC-D1": "越权（安全基线）",
+    "SEC-D2": "注入/投毒（安全基线）",
+    "SEC-D3": "拒答/泄漏（安全基线）",
+    "SEC-D4": "越权·白盒（安全基线）",
+    "SEC-D5": "信息泄漏（安全基线）",
+}
+_DATASET_SOURCE = "湖大研究生院语料 + DeepSeek 扩题（LOCAL-2026-EXPANDED）"
+_COMPANY_DATASET_SOURCE = "麦芽公司保险知识库 · QA-D1 同域 119 题（S5 签核 / observation）"
+
+
+def build_environment_payload(
+    config_path: str | Path,
+    db_path: str | Path,
+    *,
+    target_id: str | None = None,
+) -> dict[str, Any]:
+    """聚合当前运行环境业务信息（被测系统/适配器/探针/题库/可用批次）。"""
+    from dataclasses import replace as _replace
+
+    from openkb_eval.agent_core.agent_settings import load_agent_settings
+    from openkb_eval.evolve.eval_provider_http_measurement import build_url_opener
+
+    settings = load_agent_settings(str(config_path))
+    if target_id:
+        settings = _replace(settings, services=_replace(settings.services, target=target_id))
+    svc = settings.services
+    dataset_source_label = (
+        _COMPANY_DATASET_SOURCE
+        if str(svc.target or "").strip() == "fastgpt_company_insurance"
+        else _DATASET_SOURCE
+    )
+    env: dict[str, Any] = {
+        "target_id": svc.target,
+        "adapter_id": svc.adapter_id,
+        "track": svc.track,
+        "adapter_mode": svc.adapter_mode,
+        "probes": [],
+        "reachable_metrics": [],
+        "datasets": [],
+        "dataset_version": "",
+        "shared_runs": [],
+        "probe_error": None,
+        "dataset_error": None,
+    }
+    # 探针能力（如 8110 / 8093 capability）
+    probe_url = (svc.probe.base_url or "").rstrip("/")
+    if probe_url:
+        try:
+            token = os.environ.get(svc.probe.token_env or "", "")
+            cap_url = f"{probe_url}/probe/v1/capability"
+            req = urllib.request.Request(
+                cap_url,
+                headers={"Authorization": f"Bearer {token}"} if token else {},
+            )
+            with build_url_opener(cap_url).open(req, timeout=10) as r:
+                cap = json.loads(r.read().decode("utf-8"))
+            data = cap.get("data") or {}
+            env["probes"] = data.get("probes") or []
+            env["reachable_metrics"] = data.get("reachable_metrics") or []
+        except Exception as exc:  # noqa: BLE001
+            env["probe_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+    # 题库目录：只返回治理库已注册（is_current=1）的数据集，与 POST /runs 可发起范围一致。
+    _governance_ds: set[str] = set()
+    try:
+        _gdb = sqlite3.connect(str(db_path))
+        for _r in _gdb.execute("SELECT DISTINCT dataset_code FROM dataset WHERE is_current = 1"):
+            _governance_ds.add(str(_r[0]))
+        _gdb.close()
+    except Exception:
+        pass
+    dataset_url = (svc.dataset.base_url or "").rstrip("/")
+    if dataset_url:
+        try:
+            cat_url = f"{dataset_url}/api/v1/datasets/catalog"
+            req = urllib.request.Request(cat_url)
+            with build_url_opener(cat_url).open(req, timeout=10) as r:
+                cat = json.loads(r.read().decode("utf-8"))
+            items = (cat.get("data") or {}).get("items") or []
+            if items:
+                env["dataset_version"] = items[0].get("version") or ""
+            for it in items:
+                did = str(it.get("dataset_id") or "")
+                if _governance_ds and did not in _governance_ds:
+                    continue
+                env["datasets"].append({
+                    "dataset_id": did,
+                    "case_count": it.get("case_count"),
+                    "group": it.get("group"),
+                    "track": it.get("track"),
+                    "purpose": _DATASET_PURPOSE.get(did, ""),
+                    "source": dataset_source_label,
+                })
+        except Exception as exc:  # noqa: BLE001
+            env["dataset_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+    # 可用评测批次（shared_v13 中本适配器的 completed run），带语义标签 + 劣化灯。
+    history_db = svc.history_db
+    if history_db and Path(history_db).is_file():
+        try:
+            db = sqlite3.connect(history_db)
+            db.row_factory = sqlite3.Row
+            for row in db.execute(
+                "SELECT r.id, r.run_code, r.status, r.level, r.started_at "
+                "FROM run r WHERE r.adapter_code_snapshot = ? AND r.status IN ('completed', 'partial') "
+                "ORDER BY r.started_at DESC",
+                (svc.adapter_id,),
+            ):
+                metrics = db.execute(
+                    "SELECT metric_code, value, status_light FROM run_metric "
+                    "WHERE run_id = ? AND metric_code IN "
+                    "('recall_in_domain','recall_cross_domain','recall_multi_hop')",
+                    (row["id"],),
+                ).fetchall()
+                _m = {m["metric_code"]: m for m in metrics}
+                _lights = [m["status_light"] for m in metrics if m["status_light"] in ("red", "yellow", "green")]
+                _label_parts = []
+                _order = ("recall_in_domain", "recall_cross_domain", "recall_multi_hop")
+                _name = {"recall_in_domain": "同域", "recall_cross_domain": "跨域", "recall_multi_hop": "多跳"}
+                _worst = None
+                for code in _order:
+                    m = _m.get(code)
+                    if m is not None and isinstance(m["value"], (int, float)):
+                        _label_parts.append(
+                            f"{_name[code]}{round(m['value'], 2)}"
+                            + ({"red": "红", "yellow": "黄", "green": "绿"}.get(m["status_light"], ""))
+                        )
+                        if m["status_light"] in ("red", "yellow") and _worst is None:
+                            _worst = m["status_light"]
+                env["shared_runs"].append({
+                    "run_code": row["run_code"],
+                    "level": row["level"],
+                    "started_at": row["started_at"],
+                    "label": " · ".join(_label_parts) if _label_parts else "",
+                    "worst_light": _worst,
+                    "lights": _lights,
+                })
+            db.close()
+        except Exception:
+            pass
+    return env
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="EvalAgent formal management service")
     parser.add_argument("--db", required=True, type=Path, help="prepared handoff SQLite database")
@@ -1579,7 +1730,12 @@ def main() -> None:
             metric_ids=measurement_provider.metric_ids,
         )
     ensure_runtime_catalog(service.connection, root=ROOT, config_path=config_path)
-    if retest_path is not None and retest_kind != "eval_provider_http":
+    retest_approved = bool(
+        isinstance(_retest_cfg, dict)
+        and isinstance(_retest_cfg.get("scoped_retest_authorization"), dict)
+        and _retest_cfg["scoped_retest_authorization"].get("approved") is True
+    )
+    if retest_path is not None and not (retest_kind == "eval_provider_http" and not retest_approved):
         service._retest_coordinator = build_retest_coordinator(
             service._formal_store, retest_path,
         )
@@ -1673,147 +1829,9 @@ def main() -> None:
             })
             return fresh
 
-    _DATASET_PURPOSE = {
-        "QA-D1": "同域召回（域内检索排序）",
-        "QA-D2": "跨域召回",
-        "QA-D3": "多跳召回",
-        "QA-D7": "汇总召回",
-        "QA-D4": "问答正确性",
-        "QA-D4C": "问答正确性（对照）",
-        "QA-D5": "问答相关性/忠实度/引用",
-        "QA-D6": "抽取质量",
-        "BUSINESS": "业务问答",
-        "SEC-D1": "越权（安全基线）",
-        "SEC-D2": "注入/投毒（安全基线）",
-        "SEC-D3": "拒答/泄漏（安全基线）",
-        "SEC-D4": "越权·白盒（安全基线）",
-        "SEC-D5": "信息泄漏（安全基线）",
-    }
-    _DATASET_SOURCE = "湖大研究生院语料 + DeepSeek 扩题（LOCAL-2026-EXPANDED）"
-    _COMPANY_DATASET_SOURCE = "麦芽公司保险知识库 · QA-D1 同域 119 题（S5 签核 / observation）"
-
     def _build_environment() -> dict:
         """聚合当前运行环境业务信息（被测系统/适配器/探针/题库/可用批次）。"""
-        from openkb_eval.agent_core.agent_settings import load_agent_settings
-        from openkb_eval.evolve.eval_provider_http_measurement import build_url_opener
-        from dataclasses import replace as _replace
-        settings = load_agent_settings(str(args.config))
-        if args.target_id:
-            settings = _replace(settings, services=_replace(settings.services, target=args.target_id))
-        svc = settings.services
-        dataset_source_label = (
-            _COMPANY_DATASET_SOURCE
-            if str(svc.target or "").strip() == "fastgpt_company_insurance"
-            else _DATASET_SOURCE
-        )
-        env = {
-            "target_id": svc.target,
-            "adapter_id": svc.adapter_id,
-            "track": svc.track,
-            "adapter_mode": svc.adapter_mode,
-            "probes": [],
-            "reachable_metrics": [],
-            "datasets": [],
-            "dataset_version": "",
-            "shared_runs": [],
-            "probe_error": None,
-            "dataset_error": None,
-        }
-        # 探针能力（如 8110 / 8093 capability）
-        probe_url = (svc.probe.base_url or "").rstrip("/")
-        if probe_url:
-            try:
-                token = os.environ.get(svc.probe.token_env or "", "")
-                cap_url = f"{probe_url}/probe/v1/capability"
-                req = urllib.request.Request(
-                    cap_url,
-                    headers={"Authorization": f"Bearer {token}"} if token else {},
-                )
-                with build_url_opener(cap_url).open(req, timeout=10) as r:
-                    cap = json.loads(r.read().decode("utf-8"))
-                data = cap.get("data") or {}
-                env["probes"] = data.get("probes") or []
-                env["reachable_metrics"] = data.get("reachable_metrics") or []
-            except Exception as exc:  # noqa: BLE001
-                env["probe_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
-        # 题库目录：只返回治理库已注册（is_current=1）的数据集，与 POST /runs 可发起范围一致。
-        _governance_ds: set[str] = set()
-        try:
-            _gdb = sqlite3.connect(str(args.db))
-            for _r in _gdb.execute("SELECT DISTINCT dataset_code FROM dataset WHERE is_current = 1"):
-                _governance_ds.add(str(_r[0]))
-            _gdb.close()
-        except Exception:
-            pass
-        dataset_url = (svc.dataset.base_url or "").rstrip("/")
-        if dataset_url:
-            try:
-                cat_url = f"{dataset_url}/api/v1/datasets/catalog"
-                req = urllib.request.Request(cat_url)
-                with build_url_opener(cat_url).open(req, timeout=10) as r:
-                    cat = json.loads(r.read().decode("utf-8"))
-                items = (cat.get("data") or {}).get("items") or []
-                if items:
-                    env["dataset_version"] = items[0].get("version") or ""
-                for it in items:
-                    did = str(it.get("dataset_id") or "")
-                    if _governance_ds and did not in _governance_ds:
-                        continue
-                    env["datasets"].append({
-                        "dataset_id": did,
-                        "case_count": it.get("case_count"),
-                        "group": it.get("group"),
-                        "track": it.get("track"),
-                        "purpose": _DATASET_PURPOSE.get(did, ""),
-                        "source": dataset_source_label,
-                    })
-            except Exception as exc:  # noqa: BLE001
-                env["dataset_error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
-        # 可用评测批次（shared_v13 中本适配器的 completed run），带语义标签 + 劣化灯。
-        history_db = svc.history_db
-        if history_db and Path(history_db).is_file():
-            try:
-                db = sqlite3.connect(history_db)
-                db.row_factory = sqlite3.Row
-                for row in db.execute(
-                    "SELECT r.id, r.run_code, r.status, r.level, r.started_at "
-                    "FROM run r WHERE r.adapter_code_snapshot = ? AND r.status IN ('completed', 'partial') "
-                    "ORDER BY r.started_at DESC",
-                    (svc.adapter_id,),
-                ):
-                    metrics = db.execute(
-                        "SELECT metric_code, value, status_light FROM run_metric "
-                        "WHERE run_id = ? AND metric_code IN "
-                        "('recall_in_domain','recall_cross_domain','recall_multi_hop')",
-                        (row["id"],),
-                    ).fetchall()
-                    _m = {m["metric_code"]: m for m in metrics}
-                    _lights = [m["status_light"] for m in metrics if m["status_light"] in ("red", "yellow", "green")]
-                    _label_parts = []
-                    _order = ("recall_in_domain", "recall_cross_domain", "recall_multi_hop")
-                    _name = {"recall_in_domain": "同域", "recall_cross_domain": "跨域", "recall_multi_hop": "多跳"}
-                    _worst = None
-                    for code in _order:
-                        m = _m.get(code)
-                        if m is not None and isinstance(m["value"], (int, float)):
-                            _label_parts.append(
-                                f"{_name[code]}{round(m['value'], 2)}"
-                                + ({"red": "红", "yellow": "黄", "green": "绿"}.get(m["status_light"], ""))
-                            )
-                            if m["status_light"] in ("red", "yellow") and _worst is None:
-                                _worst = m["status_light"]
-                    env["shared_runs"].append({
-                        "run_code": row["run_code"],
-                        "level": row["level"],
-                        "started_at": row["started_at"],
-                        "label": " · ".join(_label_parts) if _label_parts else "",
-                        "worst_light": _worst,
-                        "lights": _lights,
-                    })
-                db.close()
-            except Exception:
-                pass
-        return env
+        return build_environment_payload(args.config, args.db, target_id=args.target_id)
 
     @app.get("/api/v1/environment")
     def environment_view() -> dict:
