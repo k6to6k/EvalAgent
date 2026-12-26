@@ -34,15 +34,25 @@ from openkb_eval.agent_core.models import (
     ToolSideEffect,
 )
 from openkb_eval.agent_core.registry import ToolRegistry
-from openkb_eval.evolve.dataset_catalog import is_concrete_dataset_version
 from openkb_eval.evolve.metric_ids import describe, to_code
 
 #: A1-F2 稳定事件编码 + 固定脱敏说明（进 runlog 白名单投影）。
 EVENT_TOOL_UNAVAILABLE = ("DEFAULT_PLAN_TOOL_UNAVAILABLE", "默认取证工具不可用（未注册/未实现占位/非只读）")
 EVENT_PROBE_INPUT_MISSING = ("DEFAULT_PLAN_PROBE_INPUT_MISSING", "缺少合法 query/question 输入，query/retrieve 默认动作不可用")
 EVENT_DATASET_CONFLICT = ("DEFAULT_PLAN_DATASET_CONFLICT", "数据集版本与 Incident 不一致，未绑定该数据集")
+EVENT_DATASET_INCIDENT_CONFLICT = ("DEFAULT_PLAN_DATASET_INCIDENT_CONFLICT", "Incident 中同一数据集存在多个不一致版本，未绑定")
 EVENT_DATASET_MISSING = ("DEFAULT_PLAN_DATASET_MISSING", "数据集不在目录快照中，未绑定")
 EVENT_DATASET_UNCONFIRMED = ("DEFAULT_PLAN_DATASET_UNCONFIRMED", "数据集缺少 Incident 版本确认，未绑定")
+
+#: 非确切版本 token（与 latest/* 互补，排除 UNVERIFIED 等未核实哨兵）。
+_UNAVAILABLE_VERSION_TOKENS = frozenset({
+    "", "latest", "*", "unverified", "unavailable", "engineering", "none",
+})
+
+
+def _is_exact_version(ver: str) -> bool:
+    """确切版本才可绑定：排除空/latest/*/unverified/unavailable/engineering/none。"""
+    return ver.strip().casefold() not in _UNAVAILABLE_VERSION_TOKENS
 
 #: 指标类别 → audit scopes（与 mock_tools.AUDIT_SPEC 的 scopes 枚举一致）。
 #: 只映射**只读**观测 scope，不含注入/写操作。
@@ -127,28 +137,38 @@ def _has_failure_question(incident: Incident) -> bool:
     return False
 
 
-def _incident_dataset_versions(incident: Incident, metric_ids: list[str]) -> dict[str, str]:
-    """从 Incident 取异常指标对应的 dataset_id → 确切 version（A1-F1 版本一致性校验）。
+def _incident_dataset_versions(
+    incident: Incident, metric_ids: list[str],
+) -> tuple[dict[str, str], set[str]]:
+    """从 Incident 取异常指标对应的 dataset_id → 确切 version（A1 版本一致性）。
 
-    优先 ``metric_window``（按指标精确匹配；版本形如 ``QA-D2@v2.4.0``），
-    回退 ``dataset_versions``（全局列表）。只保留确切版本（``latest``/``*`` 不算）。
+    返回 ``(versions, conflicts)``：``conflicts`` 是同一 dataset_id 出现**多个不一致
+    确切版本**的集合——不静默覆盖，由调用方据此不绑定并记录冲突。
+    只保留确切版本（排除空/latest/*/unverified/unavailable/engineering/none）。
     """
     metric_codes = {to_code(m) for m in metric_ids}
     versions: dict[str, str] = {}
+    conflicts: set[str] = set()
+
+    def _record(ds_id: str, ver: str) -> None:
+        if ds_id in versions:
+            if versions[ds_id] != ver:
+                conflicts.add(ds_id)
+        else:
+            versions[ds_id] = ver
+
     for entry in incident.metric_window:
         if to_code(entry.metric_id) not in metric_codes:
             continue
         raw = str(entry.dataset_version or "")
         ds_id, sep, ver = raw.partition("@")
-        if sep and is_concrete_dataset_version(ver):
-            versions[ds_id] = ver
-        elif is_concrete_dataset_version(raw):
-            versions.setdefault("", raw)
+        if sep and _is_exact_version(ver):
+            _record(ds_id, ver)
     for raw in incident.dataset_versions:
         ds_id, sep, ver = str(raw).partition("@")
-        if sep and is_concrete_dataset_version(ver):
-            versions.setdefault(ds_id, ver)
-    return versions
+        if sep and _is_exact_version(ver):
+            _record(ds_id, ver)
+    return versions, conflicts
 
 
 def build_default_recipe(
@@ -202,7 +222,7 @@ def build_default_recipe(
     dataset_refs: list[DatasetRef] = []
     if catalog_snapshot is not None:
         # A1-F1：只有「目录确切版本 == Incident 版本」才绑定；冲突/无法确认不绑定。
-        incident_versions = _incident_dataset_versions(incident, metric_ids)
+        incident_versions, incident_conflicts = _incident_dataset_versions(incident, metric_ids)
         seen: set[str] = set()
         for code in metric_codes:
             alias = describe(code)
@@ -210,6 +230,10 @@ def build_default_recipe(
                 continue
             for dataset_id in alias.datasets:
                 if dataset_id in seen:
+                    continue
+                if dataset_id in incident_conflicts:
+                    notes.append(f"数据集 {dataset_id} 在 Incident 中存在多个不一致版本，未绑定")
+                    events.append(EVENT_DATASET_INCIDENT_CONFLICT)
                     continue
                 item = catalog_snapshot.find(dataset_id)  # type: ignore[attr-defined]
                 if item is None:

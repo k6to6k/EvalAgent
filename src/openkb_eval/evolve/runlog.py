@@ -85,6 +85,7 @@ _SAFE_NOTE_MESSAGES: frozenset[str] = frozenset({
     "默认取证工具不可用（未注册/未实现占位/非只读）",
     "缺少合法 query/question 输入，query/retrieve 默认动作不可用",
     "数据集版本与 Incident 不一致，未绑定该数据集",
+    "Incident 中同一数据集存在多个不一致版本，未绑定",
     "数据集不在目录快照中，未绑定",
     "数据集缺少 Incident 版本确认，未绑定",
     "默认取证计划不可用",

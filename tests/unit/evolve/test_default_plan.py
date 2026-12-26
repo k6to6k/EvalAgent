@@ -363,6 +363,37 @@ def test_default_plan_dataset_missing_not_bound() -> None:
     assert any("DEFAULT_PLAN_DATASET_MISSING" == n.get("error_code") for n in ctx.notes)
 
 
+def test_default_plan_incident_multi_version_conflict_not_bound() -> None:
+    """同一 dataset_id 在 Incident 中出现多个不一致版本 → 不静默覆盖，记录冲突且不绑定。"""
+    inc = _incident("recall_cross_domain", "QA-D2@v1")
+    inc.metric_window.append(MetricWindowEntry(
+        metric_id="recall_cross_domain", dataset_version="QA-D2@v2",
+        points=[MetricPoint(period="2026-W41", value=0.29, sample_size=100)],
+    ))
+    client = _BadJSONClient()
+    ctx = _ctx(inc)
+    ctx.dataset_catalog_snapshot = _snapshot("QA-D2", "v1")
+    outcome = _stage(client).run(ctx)
+    assert outcome.status == "PLAN_OK"
+    assert ctx.recipe is not None
+    assert ctx.recipe.dataset_refs == []  # Incident 内部多版本冲突不绑定
+    assert any("DEFAULT_PLAN_DATASET_INCIDENT_CONFLICT" == n.get("error_code") for n in ctx.notes)
+
+
+def test_default_plan_unverified_version_excluded() -> None:
+    """UNVERIFIED 等非确切版本不绑定（视为缺少版本确认）。"""
+    client = _BadJSONClient()
+    ctx = _ctx(_incident("recall_cross_domain", "QA-D2@unverified"))
+    ctx.dataset_catalog_snapshot = _snapshot("QA-D2", "unverified")
+    outcome = _stage(client).run(ctx)
+    assert outcome.status == "PLAN_OK"
+    assert ctx.recipe.dataset_refs == []
+    assert any(
+        n.get("error_code") in ("DEFAULT_PLAN_DATASET_UNCONFIRMED", "DEFAULT_PLAN_DATASET_INCIDENT_CONFLICT")
+        for n in ctx.notes
+    )
+
+
 def test_default_plan_empty_refs_without_catalog() -> None:
     """无目录快照时 dataset_refs 为空，不凭空编造数据集。"""
     client = _BadJSONClient()
