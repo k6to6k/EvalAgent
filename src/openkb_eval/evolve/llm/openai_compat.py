@@ -10,13 +10,21 @@
     OPENKB_EVALAGENT_LLM_API_KEY
     OPENKB_EVALAGENT_LLM_MODEL
     OPENKB_EVALAGENT_LLM_TIMEOUT_S    (默认 60)
-    OPENKB_EVALAGENT_LLM_MAX_RETRIES  (默认 0,本阶段不重试)
+    OPENKB_EVALAGENT_LLM_MAX_RETRIES  (默认 0 = 禁用自动重试)
 
-预算口径(设计 v3.1 §3.6.2 / D-20):**每次实际发出的 HTTP 请求计一次**。
+预算口径(设计 v3.1 §3.6.2 / D-20):**每次实际发出的 HTTP 请求计一次**(重试同样计入)。
 
-1. 先 ``budget.consume_llm_call()``;预算耗尽时直接抛 ``LLMBudgetExceeded``,**不发送请求**。
+1. 每次实际发送请求**前**调用 ``budget.consume_llm_call()``;预算耗尽时直接抛
+   ``LLMBudgetExceeded``,**不发送请求**——重试也不例外。
 2. 计数成功后才发送 HTTP 请求;因此连接失败、超时、对端 4xx/5xx 都**已经计过一次**。
-3. 本阶段 ``max_retries`` 只做登记(默认 0),客户端不实现自动重试。
+3. 有界重试(A4.2-1):仅对暂时性网络异常、超时、HTTP 429 与可恢复 5xx 重试;
+   鉴权失败(401/403)、请求参数错误(其余 4xx)与业务输出非法(``LLMResponseInvalid``)
+   **不重试**。``max_retries`` 表示首次失败后允许的额外重试次数。
+
+重试时间控制:单次请求超时沿用 ``config.timeout_s``(生产 300 s);重试等待采用
+「优先服务返回的 Retry-After、否则指数退避」,退避以 1 s 起步、逐次翻倍并封顶 8 s,
+Retry-After 封顶 30 s,避免服务给超大等待值导致无限阻塞。总耗时上界 =
+``(1 + max_retries) * timeout_s`` + 退避等待(≤ ``max_retries * 8 s``)。
 
 安全要求:API Key 只存在于请求头;本模块的异常信息、``detail`` 与 ``repr``
 **不得**包含 Key 或完整认证头。
@@ -26,10 +34,12 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import uuid
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -43,6 +53,22 @@ CHAT_COMPLETIONS_PATH = "/chat/completions"
 
 #: 认证头前缀。Key 只拼进请求头,不进入任何异常与日志。
 AUTH_SCHEME = "Bearer"
+
+#: 可触发客户端自动重试的错误码(A4.2-1)。业务输出非法(``LLMResponseInvalid``)与
+#: 鉴权/参数错误(401/403/其余 4xx)不在其中,由阶段层处理而非客户端盲目重试。
+_RETRYABLE_ERROR_CODES = frozenset({
+    "LLM_CALL_TIMEOUT",
+    "LLM_CALL_NETWORK_ERROR",
+    "LLM_CALL_RATE_LIMITED",
+    "LLM_CALL_SERVER_ERROR",
+})
+
+#: 指数退避起点(秒)。
+_RETRY_BASE_DELAY_S = 1.0
+#: 指数退避单次封顶(秒)。
+_RETRY_MAX_DELAY_S = 8.0
+#: 服务返回 Retry-After 的封顶(秒),防服务给超大等待值阻塞运行。
+_RETRY_AFTER_MAX_S = 30.0
 
 
 class LLMCallFailed(EvolveError):
@@ -81,6 +107,7 @@ class OpenAICompatClient:
         config: EvalAgentLLMConfig,
         *,
         transport: httpx.BaseTransport | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         missing = config.missing_env
         if missing:
@@ -91,6 +118,8 @@ class OpenAICompatClient:
         self._config = config
         self.model_name = config.model
         self.max_retries = config.max_retries
+        # 测试注入 0 等待,避免退避拖慢用例;生产默认 time.sleep。
+        self._sleep_fn = sleep_fn
         self._http = httpx.Client(timeout=config.timeout_s, transport=transport, trust_env=False)
 
     # -- 生命周期 ---------------------------------------------------------
@@ -110,48 +139,52 @@ class OpenAICompatClient:
     # -- LLMClient 协议 ---------------------------------------------------
 
     def complete(self, request: LLMRequest, budget: BudgetLedger) -> LLMResponse:
-        """发起一次对话补全调用。
+        """发起一次对话补全调用(带 A4.2-1 有界重试)。
 
         :raises BudgetLedger 侧的 ``LLMBudgetExceeded``: 预算耗尽,未发送请求。
-        :raises LLMCallFailed: 网络异常、超时或 HTTP 4xx/5xx。
+        :raises LLMCallFailed: 网络异常、超时或 HTTP 4xx/5xx(重试耗尽后)。
         :raises LLMResponseInvalid: 响应不是对象、缺 ``choices``、内容为空或不是 JSON。
         """
-        budget.consume_llm_call()
+        payload = self._build_payload(request)
+        retry_count = 0
+        last_error: LLMCallFailed | None = None
+        max_attempts = self.max_retries + 1
+        for attempt in range(max_attempts):
+            # 每次实际发送前消耗预算;预算耗尽直接抛 LLMBudgetExceeded(重试同样受约束)。
+            budget.consume_llm_call()
+            try:
+                body = self._post(payload)
+            except LLMCallFailed as exc:
+                last_error = exc
+                if exc.error_code not in _RETRYABLE_ERROR_CODES or attempt >= self.max_retries:
+                    # 不可重试或重试耗尽:保留最终失败原因 + 重试统计,交由阶段处理。
+                    exc.detail = {**(exc.detail or {}),
+                                  "retry_count": retry_count, "attempts": attempt + 1}
+                    raise
+                retry_count += 1
+                self._sleep_before_retry(attempt, exc)
+                continue
+            # 业务输出非法不重试(HTTP 200 但内容不可用,重试无意义)。
+            response = self._parse(body)
+            # 拿到 usage 后回填 token 成本(只统计 + 软预警,不参与限额判定,§7.8.4)。
+            budget.record_tokens(tokens_in=response.tokens_in, tokens_out=response.tokens_out)
+            return response
+        # 理论上不可达:for 循环内要么 return 要么 raise;此处仅为类型收束。
+        raise last_error  # type: ignore[misc]
+
+    def _build_payload(self, request: LLMRequest) -> dict[str, Any]:
+        """构造请求体(不含凭证;重试复用同一 payload,不重复计数)。"""
         payload: dict[str, Any] = {
             "model": self.model_name,
             "messages": [{"role": m.role, "content": m.content} for m in request.messages],
             "temperature": 0,
         }
-        audit_dir = os.environ.get("OPENKB_EVAL_LLM_AUDIT_DIR", "").strip()
-        if audit_dir:
-            # Local evidence of exactly what was sent to the online model.
-            # Headers/API keys are never included; only model + messages.
-            try:
-                target = Path(audit_dir)
-                target.mkdir(parents=True, exist_ok=True)
-                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-                (target / f"llm-outbound-{stamp}-{uuid.uuid4().hex[:8]}.json").write_text(
-                    json.dumps({
-                        "sent_at": datetime.now(timezone.utc).isoformat(),
-                        "model": self.model_name,
-                        "messages": payload["messages"],
-                    }, ensure_ascii=False, indent=2) + "\n",
-                    encoding="utf-8",
-                )
-            except OSError:
-                # Auditing must never break a diagnosis; the caller can still
-                # inspect the no-key/no-body evidence summaries in the run DB.
-                pass
         # 单次输出上限可配置：0 = 不发送该键（不同模型服务对键名与取值范围要求不同）
         if self._config.max_output_tokens > 0:
             payload[self._config.output_token_field or "max_tokens"] = (
                 self._config.max_output_tokens
             )
-        body = self._post(payload)
-        response = self._parse(body)
-        # 拿到 usage 后回填 token 成本（只统计 + 软预警，不参与限额判定，§7.8.4）
-        budget.record_tokens(tokens_in=response.tokens_in, tokens_out=response.tokens_out)
-        return response
+        return payload
 
     # -- 内部 -------------------------------------------------------------
 
@@ -161,6 +194,7 @@ class OpenAICompatClient:
             "Authorization": f"{AUTH_SCHEME} {self._config.api_key}",
             "Content-Type": "application/json",
         }
+        self._audit_outbound(payload)
         try:
             response = self._http.post(url, json=payload, headers=headers)
         except httpx.TimeoutException as exc:
@@ -178,10 +212,14 @@ class OpenAICompatClient:
             ) from exc
 
         if response.status_code >= 400:
+            detail: dict[str, Any] = {"status_code": response.status_code, "phase": "http"}
+            retry_after = response.headers.get("Retry-After")
+            if retry_after:
+                detail["retry_after"] = _parse_retry_after(retry_after)
             raise LLMCallFailed(
                 _status_message(response.status_code),
                 error_code=_status_error_code(response.status_code),
-                detail={"status_code": response.status_code, "phase": "http"},
+                detail=detail,
             )
 
         try:
@@ -199,6 +237,38 @@ class OpenAICompatClient:
                 detail={"status_code": response.status_code, "reason": "not_object"},
             )
         return data
+
+    def _sleep_before_retry(self, attempt: int, exc: LLMCallFailed) -> None:
+        """退避等待:优先服务返回的 Retry-After,否则指数退避(均有界)。"""
+        retry_after = (exc.detail or {}).get("retry_after")
+        if isinstance(retry_after, (int, float)) and retry_after > 0:
+            delay = min(float(retry_after), _RETRY_AFTER_MAX_S)
+        else:
+            delay = min(_RETRY_BASE_DELAY_S * (2 ** attempt), _RETRY_MAX_DELAY_S)
+        if delay > 0:
+            self._sleep_fn(delay)
+
+    def _audit_outbound(self, payload: dict[str, Any]) -> None:
+        """把本次实际发送的请求(仅 model + messages,不含凭证)写入审计目录。"""
+        audit_dir = os.environ.get("OPENKB_EVAL_LLM_AUDIT_DIR", "").strip()
+        if not audit_dir:
+            return
+        try:
+            target = Path(audit_dir)
+            target.mkdir(parents=True, exist_ok=True)
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            (target / f"llm-outbound-{stamp}-{uuid.uuid4().hex[:8]}.json").write_text(
+                json.dumps({
+                    "sent_at": datetime.now(timezone.utc).isoformat(),
+                    "model": self.model_name,
+                    "messages": payload["messages"],
+                }, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
+        except OSError:
+            # Auditing must never break a diagnosis; the caller can still
+            # inspect the no-key/no-body evidence summaries in the run DB.
+            pass
 
     def _parse(self, data: dict[str, Any]) -> LLMResponse:
         choices = data.get("choices")
@@ -250,6 +320,26 @@ class OpenAICompatClient:
 
 def _as_int(value: Any) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _parse_retry_after(value: str) -> float:
+    """解析 Retry-After 头:秒数或 HTTP-date;失败返回 0.0(回退到指数退避)。"""
+    value = value.strip()
+    if not value:
+        return 0.0
+    try:
+        seconds = float(value)
+        return max(0.0, min(seconds, _RETRY_AFTER_MAX_S))
+    except ValueError:
+        pass
+    try:
+        dt = parsedate_to_datetime(value)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        delta = (dt - datetime.now(timezone.utc)).total_seconds()
+        return max(0.0, min(delta, _RETRY_AFTER_MAX_S))
+    except Exception:
+        return 0.0
 
 
 def _status_message(status_code: int) -> str:
