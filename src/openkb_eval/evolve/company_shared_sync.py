@@ -249,8 +249,14 @@ def sync_report_store_with_corpus_fingerprint(
         else {"updated_rows": 0, "skipped_rows": 0, "corpus_fingerprint": None}
     )
     inspection = inspect_shared_db(shared)
+    synced_runs = int(sync_summary.get("runs") or 0)
     return {
-        "ok": inspection["integrity_check"] == "ok" and inspection["fk_errors"] == 0,
+        "ok": (
+            inspection["integrity_check"] == "ok"
+            and inspection["fk_errors"] == 0
+            and synced_runs > 0
+        ),
+        "synced_runs": synced_runs,
         "report_store": str(store),
         "shared_db": str(shared),
         "sync": sync_summary,

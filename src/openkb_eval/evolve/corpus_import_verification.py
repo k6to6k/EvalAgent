@@ -194,7 +194,11 @@ def _validate_dataset_manifest(
                 loaded_q, q_errs = _extract_questions_from_jsonl(qa_path)
                 validation_errors.extend(q_errs)
                 questions.extend(loaded_q)
-    elif isinstance(inline_questions, list):
+    else:
+        # P0-3：正式题卷 JSONL 路径必需；禁止仅靠内联题目声明绕过真实题卷 SHA 核验。
+        missing_prereqs.append("dataset_manifest.qa_path（正式题卷 JSONL 路径必需，禁止仅靠内联题目声明）")
+
+    if isinstance(inline_questions, list):
         for idx, item in enumerate(inline_questions, start=1):
             if not isinstance(item, Mapping):
                 validation_errors.append(f"questions[{idx}] 必须为对象")
@@ -223,6 +227,29 @@ def _validate_dataset_manifest(
                 missing_prereqs.append("dataset_manifest.gold_documents (占位符未填写)")
             elif gs:
                 gold_docs.add(gs)
+
+    # P0-3：corpus_sha256 声明必须配真实语料文件 corpus_path 核验，禁止仅凭声明判定通过。
+    corpus_path_raw = manifest.get("corpus_path")
+    if isinstance(corpus_path_raw, str) and corpus_path_raw.strip():
+        if _is_placeholder(corpus_path_raw):
+            missing_prereqs.append("dataset_manifest.corpus_path (占位符未填写)")
+        else:
+            corpus_path = _resolve_relative_path(corpus_path_raw.strip(), base_dir)
+            if not corpus_path.is_file():
+                verification_errors.append(f"corpus_path 文件不存在: {corpus_path}")
+            else:
+                actual_corpus_sha = _sha256_file(corpus_path)
+                expected_corpus_sha = cleaned.get("corpus_sha256", "").lower()
+                if expected_corpus_sha and actual_corpus_sha.lower() != expected_corpus_sha:
+                    verification_errors.append(
+                        f"corpus_path 文件 SHA-256 不一致: "
+                        f"expected={expected_corpus_sha[:16]} actual={actual_corpus_sha[:16]}"
+                    )
+    else:
+        if cleaned.get("corpus_sha256"):
+            verification_errors.append(
+                "corpus_sha256 未提供 corpus_path 无法核验真实语料，禁止仅凭声明判定通过"
+            )
 
     for q in questions:
         gold_docs.update(q["gold_doc_ids"])

@@ -242,12 +242,12 @@ def run_live_check() -> dict[str, Any]:
         "schema_version": "ab-11p03-verification/v1",
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "mode": "live",
-        "evidence_level": "pending_eval_services",
+        "evidence_level": "not_implemented",
         "ok": False,
-        "status": "NOT_CONFIGURED",
+        "status": "NOT_IMPLEMENTED",
         "exit_code": 2,
         "missing_prerequisites": ["live_probe_8110_or_8093", "live_metric_8901_multi_round_window"],
-        "note": "线上 11-P03 连续多轮补证需评测侧探针与指标服务同时在线后通过 formal_server/run_shared_diagnostics 触发。",
+        "note": "11-P03 live 连续多轮补证尚未实现（当前仅 local_sandbox L3 机制验证）；不伪造线上验证成功，待 A2 开发补齐真实补证闭环后接入。",
     }
 
 

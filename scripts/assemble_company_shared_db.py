@@ -105,6 +105,23 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="同步后用 PerceptionStage._check_comparability 核验无缺指纹拒比",
     )
+    parser.add_argument(
+        "--corpus-manifest",
+        default="",
+        help="统一语料核验清单（dataset-pack-manifest/v1）路径；提供后同步前 fail-closed 核验",
+    )
+    parser.add_argument(
+        "--kb-receipt",
+        action="append",
+        dest="kb_receipts",
+        default=[],
+        help="知识库导入回执（kb-import-receipt/v1）路径，可重复",
+    )
+    parser.add_argument(
+        "--strict-formal",
+        action="store_true",
+        help="统一语料核验严格正式模式（不足 200 题阻断放行）",
+    )
     args = parser.parse_args(argv)
 
     dep_root = Path(args.dependency_root).resolve() if args.dependency_root else None
@@ -178,6 +195,20 @@ def main(argv: list[str] | None = None) -> int:
         },
         "scheme_a_verification": scheme_a_check,
     }
+    if str(args.corpus_manifest or "").strip():
+        from openkb_eval.evolve.corpus_import_verification import verify_corpus_import_files
+
+        corpus_check = verify_corpus_import_files(
+            args.corpus_manifest,
+            list(args.kb_receipts or []),
+            strict_formal=bool(args.strict_formal),
+        )
+        result["corpus_import_verification"] = corpus_check
+        result["ok"] = bool(
+            result["ok"]
+            and corpus_check.get("status") in ("READY_FORMAL", "READY_OBSERVATION")
+        )
+
     if args.verify_comparability:
         comp = check_shared_batch_comparability(
             out_path, baseline_batch_id=batch_ids[0], current_batch_id=batch_ids[-1],

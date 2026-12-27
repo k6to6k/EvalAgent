@@ -299,7 +299,7 @@ def run_live(base_url: str, models: tuple[str, ...], *, timeout_s: int = 120, ma
         for m in per_model
     )
 
-    overall_ok = both_callable and both_valid_attr
+    overall_ok = both_callable and both_valid_attr and valid_recipes
     return {
         "schema_version": "ab-11p04-dual-model/v1",
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),

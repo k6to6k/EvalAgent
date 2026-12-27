@@ -834,12 +834,14 @@ def _apply_env_overrides(settings: AgentSettings, raw: Mapping[str, Any]) -> Age
     services_raw = _as_mapping(raw.get("services"), "services")
 
     llm = settings.llm
-    # 连接项同理：文件没写就允许环境变量补位（.env 是现有部署方式）。
-    if "base_url" not in llm_raw:
+    # 连接项同理：文件没写**或写了空值**就允许环境变量补位（.env 是现有部署方式）。
+    # P0-1：空字符串的 base_url/model 不得占位阻止 .env 覆盖（此前按「键存在」判断，
+    # 导致 company_fresh.yaml 的 base_url:"" 把 .env 的模型切换挡掉）。
+    if not str(llm_raw.get("base_url") or "").strip():
         env_base = os.environ.get(ENV_BASE_URL, "").strip()
         if env_base:
             llm = replace(llm, base_url=env_base)
-    if "model" not in llm_raw:
+    if not str(llm_raw.get("model") or "").strip():
         env_model = os.environ.get(ENV_MODEL, "").strip()
         if env_model:
             llm = replace(llm, model=env_model)
