@@ -54,6 +54,14 @@ def _is_exact_version(ver: str) -> bool:
     """确切版本才可绑定：排除空/latest/*/unverified/unavailable/engineering/none。"""
     return ver.strip().casefold() not in _UNAVAILABLE_VERSION_TOKENS
 
+
+def _parse_version_token(raw: str) -> tuple[str, str] | None:
+    """解析单个 ``dataset_id@version``；非确切版本返回 ``None``。"""
+    ds_id, sep, ver = str(raw).partition("@")
+    if sep and _is_exact_version(ver):
+        return ds_id.strip(), ver.strip()
+    return None
+
 #: 指标类别 → audit scopes（与 mock_tools.AUDIT_SPEC 的 scopes 枚举一致）。
 #: 只映射**只读**观测 scope，不含注入/写操作。
 _SCOPES_BY_CATEGORY: dict[str, tuple[str, ...]] = {
@@ -157,17 +165,19 @@ def _incident_dataset_versions(
         else:
             versions[ds_id] = ver
 
+    def _consume(raw: str) -> None:
+        # 组合版本标签：QA-D2@v1+QA-D1@v2 —— 逐 token 解析，避免一个字符串被误当单数据集。
+        for token in str(raw).split("+"):
+            parsed = _parse_version_token(token)
+            if parsed is not None:
+                _record(*parsed)
+
     for entry in incident.metric_window:
         if to_code(entry.metric_id) not in metric_codes:
             continue
-        raw = str(entry.dataset_version or "")
-        ds_id, sep, ver = raw.partition("@")
-        if sep and _is_exact_version(ver):
-            _record(ds_id, ver)
+        _consume(entry.dataset_version or "")
     for raw in incident.dataset_versions:
-        ds_id, sep, ver = str(raw).partition("@")
-        if sep and _is_exact_version(ver):
-            _record(ds_id, ver)
+        _consume(raw)
     return versions, conflicts
 
 

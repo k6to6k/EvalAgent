@@ -210,6 +210,7 @@ def build_runner(
     stage_observer: Callable[[StageName, int], None] | None = None,
     target_state: Mapping[str, Any] | None = None,
     evaluation_k: Mapping[str, int] | None = None,
+    state_meta: Mapping[str, Any] | None = None,
 ) -> tuple[EvalAgentRunner, dict[str, Any]]:
     """按场景组装五阶段（Mock）。返回 (runner, scenario)，供 Demo 与测试复用。
 
@@ -320,10 +321,13 @@ def build_runner(
                 # G3：真实配置状态（确定性读取），提案 before 必须据此取值
                 target_state=dict(target_state) if target_state is not None else None,
                 evaluation_k=dict(evaluation_k) if evaluation_k is not None else None,
+                state_meta=dict(state_meta) if state_meta is not None else None,
             ),
         ),
         evolution_stage if evolution_stage is not None else EvolutionStage(
-            proposal_store, authorized_targets=authorized_targets
+            proposal_store, authorized_targets=authorized_targets,
+            target_state=dict(target_state) if target_state is not None else None,
+            state_meta=dict(state_meta) if state_meta is not None else None,
         ),
     ]
     if stage_transform is not None:
@@ -739,6 +743,7 @@ def _run_handoff_live(
     on_stage: Any | None = None,
     target_state: Mapping[str, Any] | None = None,
     evaluation_k: Mapping[str, int] | None = None,
+    state_meta: Mapping[str, Any] | None = None,
 ) -> AgentRunResult:
     """真实运行写入 v1.3 交接库：真实 Probe/Dataset/Metric + 真实模型。
 
@@ -846,6 +851,7 @@ def _run_handoff_live(
             on_stage=on_stage,
             target_state=target_state,
             evaluation_k=evaluation_k,
+            state_meta=state_meta,
         )
 
 

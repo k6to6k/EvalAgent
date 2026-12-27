@@ -186,9 +186,9 @@ class AgentRuntime:
         )
         try:
             _capability_catalog = build_target_capability_catalog(settings=self.settings)
-            _target_state, _evaluation_k = attribution_state_from_catalog(_capability_catalog)
+            _target_state, _evaluation_k, _state_meta = attribution_state_from_catalog(_capability_catalog)
         except Exception as exc:  # noqa: BLE001 - 能力/状态不可读不阻塞诊断（target_state=None）
-            _target_state, _evaluation_k = None, None
+            _target_state, _evaluation_k, _state_meta = None, None, None
             # G3：区分「配置读取异常」与「能力不支持」——读取异常留日志，
             # 能力不支持（attribution_state_from_catalog 正常返回 None）不报异常。
             logging.getLogger(__name__).warning(
@@ -217,7 +217,7 @@ class AgentRuntime:
                 perception_only=False, authorized_targets=targets, changelog_summary="",
                 planning_input=self.planning_input(),
                 planning_factory=self.planning_factory(artifacts),
-                target_state=_target_state, evaluation_k=_evaluation_k,
+                target_state=_target_state, evaluation_k=_evaluation_k, state_meta=_state_meta,
                 stage_transform=lambda stage: _ArtifactSink(stage, artifacts, self.run_id),
                 stage_observer=stage_observer,
                 sources=RunSources(
