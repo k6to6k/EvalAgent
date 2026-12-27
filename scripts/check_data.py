@@ -83,8 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     root = Path(args.root).expanduser().resolve()
 
     print(f"检查目录：{root}")
-    if not (root / "serve.py").is_file():
-        print("这不是 OpenKB-Eval 仓库根目录：找不到 serve.py", flush=True)
+    if not (root / "formal_server.py").is_file():
+        print("这不是 OpenKB-Eval 仓库根目录：找不到 formal_server.py", flush=True)
         return 1
 
     failures: list[str] = []

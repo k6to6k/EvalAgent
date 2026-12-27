@@ -61,62 +61,6 @@ def test_report_store_read_closes_on_success_and_sqlite_error(
     _assert_closed(opened[1])
 
 
-def _load_preview():
-    path = AGENT / "app.py"
-    spec = importlib.util.spec_from_file_location("preview_resource_probe", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_preview_shared_db_closes_on_success_and_runtime_error(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    module = _load_preview()
-    db = tmp_path / "shared.sqlite"
-    with closing(sqlite3.connect(db)) as conn, conn:
-        conn.executescript(
-            "CREATE TABLE run(id INTEGER PRIMARY KEY, run_code TEXT, started_at TEXT);"
-            "CREATE TABLE run_metric(run_id INTEGER, metric_code TEXT, caliber_json TEXT);"
-        )
-        conn.execute("INSERT INTO run VALUES (1,'FORMAL-A','2026-12-17T00:00:00Z')")
-        conn.execute(
-            "INSERT INTO run_metric VALUES (1,'recall_multi_hop',?)",
-            (json.dumps({"scopes": [{"record_kind": "formal"}]}),),
-        )
-    opened: list[sqlite3.Connection] = []
-    real = sqlite3.connect
-
-    def tracked(*args, **kwargs):
-        connection = real(*args, **kwargs)
-        opened.append(connection)
-        return connection
-
-    monkeypatch.setattr(sqlite3, "connect", tracked)
-    monkeypatch.setattr(module, "_SHARED_DB", db)
-    assert module._latest_shared_run_code() == "FORMAL-A"
-    assert len(opened) == 1
-    _assert_closed(opened[0])
-
-    monkeypatch.setattr(module, "_SHARED_DB", tmp_path / "absent.sqlite")
-    with pytest.raises(RuntimeError, match="共享库文件不存在"):
-        module._latest_shared_run_code()
-    assert len(opened) == 1  # no connection opened on pre-open validation error
-
-    empty = tmp_path / "empty.sqlite"
-    with closing(real(empty)) as conn, conn:
-        conn.executescript(
-            "CREATE TABLE run(id INTEGER PRIMARY KEY, run_code TEXT, started_at TEXT);"
-        )
-    monkeypatch.setattr(module, "_SHARED_DB", empty)
-    with pytest.raises(RuntimeError, match="无记录"):
-        module._latest_shared_run_code()
-    assert len(opened) == 2
-    _assert_closed(opened[1])
-
-
 def test_owned_run_log_store_survives_repeated_start_and_releases_handle(tmp_path: Path) -> None:
     path = tmp_path / "runs.sqlite"
     log = AgentRunLog(
