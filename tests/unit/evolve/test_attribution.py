@@ -80,7 +80,7 @@ def _step(step_id: int, tool: str, status: StepStatus = StepStatus.OK,
     )
 
 
-def _ev(eid: str, source: EvidenceSource, supports: str, summary: str = "") -> EvidenceRef:
+def _ev(eid: str, source: EvidenceSource, summary: str, supports: str = "") -> EvidenceRef:
     return EvidenceRef(
         evidence_id=eid,
         source=source,

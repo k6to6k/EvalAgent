@@ -272,6 +272,9 @@ def build_attribution_user_prompt(
     authorized_targets: tuple[tuple[str, str], ...] = (),
     target_state: dict[str, Any] | None = None,
     evaluation_k: dict[str, int] | None = None,
+    recipe: dict[str, Any] | None = None,
+    state_meta: dict[str, Any] | None = None,
+    evaluation_details: list[dict[str, Any]] | None = None,
 ) -> str:
     """拼装归因阶段的 user 消息（纯文本 + JSON 块）。
 
@@ -283,6 +286,10 @@ def build_attribution_user_prompt(
     :param target_state: 目标当前真实配置状态（由确定性代码读取），提案 before 必须据此
         取值，不得从证据数量推断；``None`` 表示目标不提供配置读取，模型不得虚构 before。
     :param evaluation_k: 固定评测口径（K_BY_METRIC），只读参考，不得修改、不得与目标配置混淆。
+    :param recipe: 当前轮调查计划（``purpose``/``expected_evidence`` 是**计划预期**，
+        不是实际证据，不得据此判定证据充分）。
+    :param state_meta: 目标 ID / 状态来源 / 状态版本（仅必要元数据）。
+    :param evaluation_details: 已确认可获得的逐题结果（条件性输入，缺失时不影响构建）。
     """
     sections = [
         "【Incident】\n" + _json(incident_view(incident)),
@@ -312,6 +319,12 @@ def build_attribution_user_prompt(
         )
     if action_report.incomplete_reason:
         sections.append("【本次执行不完整】\n" + action_report.incomplete_reason)
+    if recipe:
+        sections.append("【当前调查计划】\n" + _json(recipe))
+    if state_meta:
+        sections.append("【目标状态来源与版本】\n" + _json(state_meta))
+    if evaluation_details:
+        sections.append("【逐题结果（部分指标可能不提供）】\n" + _json(evaluation_details))
     if history:
         history_text = _json(history)
         if any(item.get("checks") for item in history):

@@ -63,13 +63,14 @@ def _incident(run_id: str = "RUN-ATTR-FB") -> Incident:
     )
 
 
-def _ev(eid: str, source: EvidenceSource, supports: str) -> EvidenceRef:
+def _ev(eid: str, source: EvidenceSource, summary: str) -> EvidenceRef:
     return EvidenceRef(
         evidence_id=eid,
         source=source,
         locator=f"mock://{source.value.lower()}/{eid}",
-        supports=supports,
+        supports="",
         produced_by_step=1,
+        summary=summary,
     )
 
 

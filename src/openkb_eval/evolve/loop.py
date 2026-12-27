@@ -195,6 +195,7 @@ class EvalAgentRunner:
             sources=self.sources,
             dataset_catalog_snapshot=self.catalog_snapshot,
             original_batch=original_batch.model_copy(deep=True) if original_batch else None,
+            max_rounds=self.max_rounds,
         )
 
         records: list[StageRecord] = []

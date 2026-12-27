@@ -50,7 +50,7 @@ class _TwoRoundScriptedClient:
     def complete(self, request: LLMRequest, budget: BudgetLedger) -> LLMResponse:
         budget.consume_llm_call()
         user_text = "\n".join(m.content for m in request.messages)
-        if request.schema_name == "EvalRecipe" or "recipe_id" in user_text:
+        if request.schema_name == "EvalRecipe":
             self.plan_calls += 1
             if self.plan_calls == 1:
                 return LLMResponse(

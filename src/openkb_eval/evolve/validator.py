@@ -59,8 +59,8 @@ _ROOT_CAUSE_VALUES = frozenset(c.value for c in RootCauseClass)
 #: 设计文档 §5.5.1 也写明「结构校验通过不等于根因已经被证明」，本条规则是**必要性**检查，
 #: 不构成充分性证明。
 ROOT_CAUSE_EVIDENCE_HINTS: dict[str, tuple[str, ...]] = {
-    "DATA": ("语料", "过期", "重复", "缺失文档", "空文档", "dataset_version", "数据集版本", "内容变更"),
-    "RETRIEVAL": ("召回", "检索", "命中", "排序", "索引", "embedding", "向量", "nDCG", "recall", "top_k"),
+    "DATA": ("语料", "过期", "重复", "缺失文档", "空文档", "dataset_version", "数据集版本", "内容变更", "corpus"),
+    "RETRIEVAL": ("召回", "检索", "命中", "排序", "索引", "embedding", "向量", "nDCG", "recall", "top_k", "retrieve"),
     "EXTRACTION": ("抽取", "结构化", "Schema", "schema", "实体", "关系", "解析", "符合率"),
     "CONFIG_PROMPT": ("配置", "Prompt", "提示词", "拒答", "误拒", "capability", "能力声明", "系统版本"),
 }
@@ -407,16 +407,25 @@ class AttributionValidator:
         action_report: ActionReport,
         *,
         target_state: Mapping[str, Any] | None = None,
+        evidence_index: Mapping[str, Any] | None = None,
     ) -> None:
         self.action_report = action_report
         #: 目标当前真实配置状态（确定性代码读取）；为 ``None`` 时跳过 G3 状态校验以兼容旧调用。
         self.target_state = target_state
+        #: 跨轮证据索引：引用 ID → EvidenceRef。``None`` 时退化为当前轮
+        #: ``action_report.evidence``（保持单轮语义）；传入后支持 ``r{round}-EV-xx``
+        #: 引用历史轮证据。
+        self.evidence_index = (
+            dict(evidence_index)
+            if evidence_index is not None
+            else {e.evidence_id: e for e in action_report.evidence}
+        )
 
     # -- 归因 --------------------------------------------------------------
 
     def validate_attribution(self, attribution: Attribution) -> ValidationOutcome:
         errors: list[str] = []
-        available = self.action_report.evidence_ids()
+        available = set(self.evidence_index)
 
         # 1. 根因类别：只能是四类正式枚举（Pydantic 已保证），证据不足时可为空；
         #    这里的比较是可读的统一出口，取值越界由枚举在解析期拦截。
@@ -466,7 +475,7 @@ class AttributionValidator:
         """
         root_cause = attribution.root_cause_class.value
         hints = ROOT_CAUSE_EVIDENCE_HINTS[root_cause]
-        by_id = {e.evidence_id: e for e in self.action_report.evidence}
+        by_id = self.evidence_index
 
         supporting: list[str] = []
         for entry in attribution.evidence_chain:
@@ -475,9 +484,9 @@ class AttributionValidator:
                 continue
             if evidence.source.value not in _ROOT_CAUSE_SUPPORTING_SOURCES:
                 continue
-            # 关键词只在**证据本身的描述**里找：`supports` 是模型自己写的论证，
-            # 拿它当依据等于让模型自证——模型只要在 supports 里写「召回」就能过关。
-            text = f"{evidence.supports} {evidence.summary}".lower()
+            # 关键词只在**证据事实**里找：summary（实际证据摘要）与 locator（证据位置）。
+            # supports 在 A2-1 语义修正后不再承载计划预期/支持结论，不得用于证明证据充分。
+            text = f"{evidence.summary}".lower()
             locator = (evidence.locator or "").lower()
             if any(hint.lower() in text for hint in hints) or any(
                 hint.lower() in locator for hint in hints
@@ -496,7 +505,7 @@ class AttributionValidator:
 
     def validate_proposal(self, proposal: ChangeProposal) -> ValidationOutcome:
         errors: list[str] = []
-        available = self.action_report.evidence_ids()
+        available = set(self.evidence_index)
 
         # §5.5.2：新增或删除允许一侧是空对象，前后值必须是有实际差异的 JSON。
         try:

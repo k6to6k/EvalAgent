@@ -376,7 +376,9 @@ class ActionStage:
             evidence_id=f"EV-{step.step_id:02d}",
             source=source,
             locator=(output.evidence_locator or f"mock://{step.tool}/step-{step.step_id}"),
-            supports=step.expected_evidence,
+            # A2-1 语义修正：行动阶段只记录事实（summary/locator），支持/反驳假设由归因阶段判断。
+            # 不再把计划预期 expected_evidence 冒充为实际证据的支持结论。
+            supports="",
             produced_by_step=step.step_id,
             summary=output.summary,
             is_mock=output.is_mock,

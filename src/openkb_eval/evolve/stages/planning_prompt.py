@@ -165,11 +165,15 @@ def build_user_prompt(
     correction_context: dict[str, Any] | None = None,
     forbidden_prefixes: Sequence[str] = FORBIDDEN_TOOL_PREFIXES,
     dataset_options: list[dict[str, Any]] | None = None,
+    history: list[dict[str, Any]] | None = None,
+    round_no: int | None = None,
 ) -> str:
     """拼装一条 user 消息(纯文本 + JSON 块)。
 
     ``correction_context`` 非空时表示这是**计划修正**请求,包含上一版计划与结构化错误。
     ``forbidden_prefixes`` 来自配置 ``planning.forbidden_tool_prefixes``。
+    ``history`` 为多轮诊断时的历史轮次视图（历史行动/归因假设/补查建议/历史证据），
+    供后续轮次规划读取已查过什么、还缺什么、下一步查什么。
     """
     allowed = [spec for spec in tool_specs if is_plan_tool_allowed(spec.name, forbidden_prefixes)]
     forbidden = sorted(
@@ -194,6 +198,20 @@ def build_user_prompt(
         "【预算约束】\n" + _json(budget_view(budget)) + "\n" + total_steps_hint(budget),
         "【输出要求】只返回一个 EvalRecipe JSON 对象,字段如下:\n" + _json(RECIPE_SCHEMA_GUIDE),
     ]
+    if round_no is not None:
+        sections.append(f"【当前轮次】这是第 {round_no} 轮诊断计划。")
+    if history:
+        history_text = _json(history)
+        if any(
+            isinstance(item.get("attribution"), dict)
+            and item["attribution"].get("proposed_checks")
+            for item in history
+        ):
+            history_text += (
+                "\n\n上一轮提出的补查项必须在本轮计划中被实际执行（使用同类工具）；"
+                "若本轮没有沿着补查方向取证，运行会被判定为「补查跑偏」而停止。"
+            )
+        sections.append("【诊断历史】\n" + history_text)
     if correction_context is not None:
         sections.append(
             "【上一版计划未通过校验】请按 PLANNING_REVISION 要求修订。\n"

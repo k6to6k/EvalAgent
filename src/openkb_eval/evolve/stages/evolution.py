@@ -17,6 +17,7 @@ from openkb_eval.agent_core.models import (
     StageName,
 )
 from openkb_eval.evolve.context import RunContext
+from openkb_eval.evolve.context_builder import build_evidence_index
 from openkb_eval.evolve.proposal_store import (
     InMemoryProposalStore,
     ProposalPersistenceError,
@@ -108,17 +109,25 @@ class EvolutionStage:
                 message="缺少有效的运行、轮次、事件或行动结果",
             )
 
-        validator = AttributionValidator(report, target_state=self.target_state)
+        # A2-1-05：跨轮证据引用 —— 用跨轮索引（当前轮 EV-xx + 历史轮 r{round}-EV-xx）。
+        # 同轮重复 ID 仍视为歧义（evidence_counts 只统计当前轮），不可用于回指。
+        cross_round_index = build_evidence_index(ctx)
         evidence_counts = Counter(item.evidence_id for item in report.evidence)
         evidence = {
-            item.evidence_id: item for item in report.evidence
-            if evidence_counts[item.evidence_id] == 1
-            and item.locator.strip()
+            ref_id: item for ref_id, item in cross_round_index.items()
+            if item.locator.strip()
             and (
                 ctx.is_mock
                 or (not item.is_mock and not item.locator.lower().startswith(("mock://", "placeholder://")))
             )
+            and not (
+                # 当前轮 ID 若同轮重复 → 歧义，剔除（历史轮带前缀不受影响）
+                ref_id in evidence_counts and evidence_counts[ref_id] != 1
+            )
         }
+        validator = AttributionValidator(
+            report, target_state=self.target_state, evidence_index=evidence,
+        )
         handoff_errors = validator.validate_attribution(attribution).errors
         if incident.target_id != ctx.target_id or attribution.incident_ref != incident.incident_id:
             handoff_errors.append("归因、事件和被测系统引用不一致")

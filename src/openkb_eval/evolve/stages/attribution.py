@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from openkb_eval.agent_core.errors import LLMBudgetExceeded, LLMOutputInvalid
+from openkb_eval.evolve.context_builder import build_evidence_index, build_history_view
 from openkb_eval.agent_core.models import (
     ActionReport,
     AgentRunTerminalState,
@@ -70,6 +71,8 @@ class AttributionInput:
     evaluation_k: dict[str, int] | None = None
     #: 真实状态元数据（目标 ID / 状态来源 / 状态版本），供可追溯与 B 侧签前漂移校验。
     state_meta: dict[str, Any] | None = None
+    #: 已确认可获得的逐题结果（条件性输入；部分指标不提供）。缺省时不注入、不报错。
+    evaluation_details: list[dict[str, Any]] | None = None
 
 
 def attribution_skeleton(attribution_id: str, incident_ref: str) -> dict[str, Any]:
@@ -93,7 +96,8 @@ def _template_rule_attribution(
     for ref in action_report.evidence:
         if ref.source not in _ROOT_CAUSE_SUPPORTING_SOURCES:
             continue
-        text = f"{ref.supports or ''} {ref.summary or ''}"
+        # A2-1 语义：事实由 summary 承载；supports 已不再填计划预期，根因线索只看 summary。
+        text = f"{ref.summary or ''}"
         for root_cause, keywords in ROOT_CAUSE_EVIDENCE_HINTS.items():
             if any(keyword in text for keyword in keywords):
                 hits[root_cause] = hits.get(root_cause, 0) + 1
@@ -101,7 +105,7 @@ def _template_rule_attribution(
                     evidence_id=ref.evidence_id,
                     source=ref.source,
                     locator=ref.locator,
-                    supports=ref.supports,
+                    supports=ref.summary,
                 ))
                 break  # 一条证据只归入首个命中的根因类
     if not hits:
@@ -195,24 +199,26 @@ def merge_skeleton(raw: Any, skeleton: dict[str, Any]) -> Any:
     return merged
 
 
-def _history_view(ctx: RunContext) -> list[dict[str, Any]]:
-    """多轮诊断时的历史摘要：只给上一轮的归因状态与补查项，避免重复取证。
-
-    只取**已完成**轮次（``attribution_status`` 非空），不把当前轮算进历史。
-    """
-    return [
-        {
-            "round": record.round,
-            "attribution_status": record.attribution_status,
-            "evidence_count": record.evidence_count,
-            "need_replan": record.need_replan,
-            # 上一轮提的补查项：下一轮规划必须沿这些方向取证，否则判「补查跑偏」
-            "checks": list(record.proposed_checks),
-            "note": record.note,
-        }
-        for record in ctx.history
-        if record.attribution_status
-    ]
+def _recipe_view(ctx: RunContext) -> dict[str, Any] | None:
+    """当前轮调查计划的可读视图（``expected_evidence`` 是计划预期，不是实际证据）。"""
+    if ctx.recipe is None:
+        return None
+    return {
+        "recipe_id": ctx.recipe.recipe_id,
+        "intent": ctx.recipe.intent,
+        "rationale": ctx.recipe.rationale,
+        "steps": [
+            {
+                "step_id": s.step_id,
+                "tool": s.tool,
+                "params": dict(s.params),
+                "purpose": s.purpose,
+                "expected_evidence": s.expected_evidence,
+                "stop_condition": s.stop_condition,
+            }
+            for s in ctx.recipe.steps
+        ],
+    }
 
 
 class AttributionStage:
@@ -250,11 +256,14 @@ class AttributionStage:
                         incident=incident,
                         action_report=action_report,
                         change_log_summary=self.data.change_log_summary,
-                        history=_history_view(ctx),
+                        history=build_history_view(ctx),
                         attribution_skeleton=skeleton,
                         authorized_targets=self.data.authorized_targets,
                         target_state=self.data.target_state,
                         evaluation_k=self.data.evaluation_k,
+                        recipe=_recipe_view(ctx),
+                        state_meta=self.data.state_meta,
+                        evaluation_details=self.data.evaluation_details,
                     ),
                 ),
             ),
@@ -325,7 +334,11 @@ class AttributionStage:
                 llm_calls=ctx.budget.llm_calls - calls_before,
                 signals_replan=True,
             )
-        validator = AttributionValidator(ctx.action_report, target_state=self.data.target_state)
+        validator = AttributionValidator(
+            ctx.action_report,
+            target_state=self.data.target_state,
+            evidence_index=build_evidence_index(ctx),
+        )
         outcome = validator.validate_output(output)
 
         if not outcome.ok:

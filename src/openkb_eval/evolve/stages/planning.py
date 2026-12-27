@@ -33,6 +33,7 @@ from openkb_eval.evolve.llm.base import LLMClient, LLMMessage, LLMRequest
 from openkb_eval.evolve.llm.mock_client import TASK_PLAN_RECIPE
 from openkb_eval.evolve.stages.base import StageOutcome
 from openkb_eval.evolve.stages.default_plan import build_default_recipe
+from openkb_eval.evolve.context_builder import build_history_view
 from openkb_eval.evolve.stages.planning_prompt import (
     FORBIDDEN_TOOL_PREFIXES,
     PLANNING_REVISION_PROMPT,
@@ -339,6 +340,8 @@ class PlanningStage:
             budget=ctx.budget,
             correction_context=correction_context,
             forbidden_prefixes=self.forbidden_tool_prefixes,
+            history=build_history_view(ctx),
+            round_no=ctx.round,
             dataset_options=[
                 {
                     "dataset_id": d.dataset_id, "dataset_version": d.dataset_version,
@@ -361,6 +364,8 @@ class PlanningStage:
                 "attempt": attempt,
                 "is_correction": correction_context is not None,
                 "error_count": len(correction_context["errors"]) if correction_context else 0,
+                "round": ctx.round,
+                "history_rounds": len(ctx.history),
             },
         )
 

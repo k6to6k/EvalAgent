@@ -230,6 +230,8 @@ class RunContext:
     # 当前轮次（1 起）。单轮运行固定为 1；多轮循环每轮由 Runner 覆写。
     # 同组还持有历史轮次摘要（RoundRecord），供回边判定与按轮追溯使用。
     round: int = 1
+    #: 最大诊断轮次（由 Runner 在创建上下文时写入，供 ContextBuilder 与阶段读取）。
+    max_rounds: int = 1
     history: list[RoundRecord] = field(default_factory=list)
     #: 感知阶段的轮次幂等键（默认等于 ``run_id``）。多轮诊断每轮重新感知，
     #: 若沿用同一 ``run_id`` 会被事件存储判定为重放并取回上一轮事件，

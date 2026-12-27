@@ -40,7 +40,7 @@ class _AlwaysBadPlanClient:
     def complete(self, request: LLMRequest, budget: BudgetLedger) -> LLMResponse:
         budget.consume_llm_call()
         user_text = "\n".join(m.content for m in request.messages)
-        if request.schema_name == "EvalRecipe" or "recipe_id" in user_text:
+        if request.schema_name == "EvalRecipe":
             return LLMResponse(raw={"invalid": "recipe"}, model=self.model_name, tokens_in=1, tokens_out=1)
         return LLMResponse(
             raw={
@@ -106,7 +106,7 @@ class _G3ProposalClient:
     def complete(self, request: LLMRequest, budget: BudgetLedger) -> LLMResponse:
         budget.consume_llm_call()
         user_text = "\n".join(m.content for m in request.messages)
-        if request.schema_name == "EvalRecipe" or "recipe_id" in user_text:
+        if request.schema_name == "EvalRecipe":
             return LLMResponse(
                 raw={
                     "recipe_id": "RCP-G3-HANDOFF",
