@@ -14,11 +14,12 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
 from openkb_eval.agent_core.errors import LLMBudgetExceeded, LLMOutputInvalid
-from openkb_eval.evolve.context_builder import build_evidence_index, build_history_view
+from openkb_eval.evolve.context_builder import build_attribution_context, build_evidence_index
 from openkb_eval.agent_core.models import (
     ActionReport,
     AgentRunTerminalState,
@@ -78,6 +79,42 @@ class AttributionInput:
 def attribution_skeleton(attribution_id: str, incident_ref: str) -> dict[str, Any]:
     """由系统决定的归因固定字段；语义字段（假设、证据、状态）留给模型判断。"""
     return {"attribution_id": attribution_id, "incident_ref": incident_ref}
+
+
+def assign_check_ids(attribution: Attribution, round_no: int) -> Attribution:
+    """A2-2：Python 生成 check_id，校验 ``target``/``expected_evidence`` 非空后序列化。
+
+    契约（项目记录 4.1.4）：
+    - ``check_id`` 由 Python 生成，当前运行内跨轮唯一，格式 ``R{round}-CHK-{n}``；
+    - ``target``/``expected_evidence`` 必填（LLM）；``tool`` 可选建议；
+    - 非法 JSON、缺必要字段、空泛建议不作为有效取证任务（移除，保留 missing_evidence）；
+    - 无有效任务时 ``needs_further_probe`` 置 False，避免无目的继续循环。
+    - 结果写回 ``proposed_checks: list[str]``（JSON 字符串），保持现有公共字段与数据库契约。
+    """
+    normalized: list[str] = []
+    for raw in attribution.proposed_checks:
+        try:
+            obj = json.loads(raw) if isinstance(raw, str) else raw
+        except (ValueError, TypeError):
+            continue  # 旧自由文本 / 非法 JSON：不作为有效取证任务
+        if not isinstance(obj, dict):
+            continue
+        target = str(obj.get("target") or "").strip()
+        expected = str(obj.get("expected_evidence") or "").strip()
+        if not target or not expected:
+            continue  # 缺必要字段 / 空泛建议
+        item: dict[str, Any] = {
+            "check_id": f"R{round_no}-CHK-{len(normalized) + 1:02d}",
+            "target": target,
+            "expected_evidence": expected,
+        }
+        tool = str(obj.get("tool") or "").strip()
+        if tool:
+            item["tool"] = tool
+        normalized.append(json.dumps(item, ensure_ascii=False))
+    if normalized:
+        return attribution.model_copy(update={"proposed_checks": normalized})
+    return attribution.model_copy(update={"proposed_checks": [], "needs_further_probe": False})
 
 
 def _template_rule_attribution(
@@ -246,6 +283,11 @@ class AttributionStage:
         skeleton = attribution_skeleton(
             self.data.attribution_id or f"ATTR-{ctx.run_id}", incident.incident_id
         )
+        attr_ctx = build_attribution_context(
+            ctx,
+            state_meta=self.data.state_meta,
+            evaluation_details=self.data.evaluation_details,
+        )
         request = LLMRequest(
             task=TASK_ATTRIBUTE_INCIDENT,
             messages=(
@@ -256,7 +298,7 @@ class AttributionStage:
                         incident=incident,
                         action_report=action_report,
                         change_log_summary=self.data.change_log_summary,
-                        history=build_history_view(ctx),
+                        history=attr_ctx["history"],
                         attribution_skeleton=skeleton,
                         authorized_targets=self.data.authorized_targets,
                         target_state=self.data.target_state,
@@ -264,6 +306,8 @@ class AttributionStage:
                         recipe=_recipe_view(ctx),
                         state_meta=self.data.state_meta,
                         evaluation_details=self.data.evaluation_details,
+                        unavailable=attr_ctx["unavailable"],
+                        check_feedback=attr_ctx["check_feedback"],
                     ),
                 ),
             ),
@@ -334,6 +378,10 @@ class AttributionStage:
                 llm_calls=ctx.budget.llm_calls - calls_before,
                 signals_replan=True,
             )
+        # A2-2：Python 编号 + 校验补查任务（target/expected_evidence 非空），非法/空泛移除。
+        output = output.model_copy(
+            update={"attribution": assign_check_ids(output.attribution, ctx.round)}
+        )
         validator = AttributionValidator(
             ctx.action_report,
             target_state=self.data.target_state,

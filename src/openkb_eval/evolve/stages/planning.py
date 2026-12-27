@@ -33,7 +33,7 @@ from openkb_eval.evolve.llm.base import LLMClient, LLMMessage, LLMRequest
 from openkb_eval.evolve.llm.mock_client import TASK_PLAN_RECIPE
 from openkb_eval.evolve.stages.base import StageOutcome
 from openkb_eval.evolve.stages.default_plan import build_default_recipe
-from openkb_eval.evolve.context_builder import build_history_view
+from openkb_eval.evolve.context_builder import build_planning_context
 from openkb_eval.evolve.stages.planning_prompt import (
     FORBIDDEN_TOOL_PREFIXES,
     PLANNING_REVISION_PROMPT,
@@ -106,6 +106,11 @@ class PlanningStage:
             catalog_snapshot=ctx.dataset_catalog_snapshot,
             forbidden_tool_prefixes=self.forbidden_tool_prefixes,
             max_probe_steps=self.max_probe_steps,
+            # A2-2：check_ref 必须引用当前运行有效的补查任务编号。
+            valid_check_ids=[
+                t.get("check_id") for t in build_planning_context(ctx)["check_tasks"]
+                if t.get("check_id")
+            ],
         )
         tool_specs = self.registry.list_specs()
         errors: list[str] = []
@@ -333,6 +338,7 @@ class PlanningStage:
             if correction_context is None
             else f"{PLANNING_SYSTEM_PROMPT}\n\n{PLANNING_REVISION_PROMPT}"
         )
+        plan_ctx = build_planning_context(ctx)
         user_prompt = build_user_prompt(
             incident=incident,
             tool_specs=tool_specs,
@@ -340,8 +346,12 @@ class PlanningStage:
             budget=ctx.budget,
             correction_context=correction_context,
             forbidden_prefixes=self.forbidden_tool_prefixes,
-            history=build_history_view(ctx),
-            round_no=ctx.round,
+            history=plan_ctx["history"],
+            round_no=plan_ctx["round"],
+            max_rounds=plan_ctx["max_rounds"],
+            trigger_level=plan_ctx["trigger_level"],
+            unavailable=plan_ctx["unavailable"],
+            check_tasks=plan_ctx["check_tasks"],
             dataset_options=[
                 {
                     "dataset_id": d.dataset_id, "dataset_version": d.dataset_version,

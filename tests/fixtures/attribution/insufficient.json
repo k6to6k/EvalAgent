@@ -22,8 +22,15 @@
     "confidence_note": "关键步骤存在证据空洞，不足以给出根因",
     "needs_further_probe": true,
     "proposed_checks": [
-      "用 probe.audit 的 extraction 分块复核抽取产物结构符合率",
-      "按文档入库时间分桶统计召回差异，排除语料质量因素"
+      {
+        "target": "复核抽取产物结构符合率是否异常",
+        "expected_evidence": "抽取产物的结构化字段、Schema 符合率及错误明细",
+        "tool": "probe.audit"
+      },
+      {
+        "target": "排除语料质量因素导致的召回差异",
+        "expected_evidence": "按文档入库时间分桶的召回差异统计"
+      }
     ],
     "source_run_ids": ["{run_id}"]
   },

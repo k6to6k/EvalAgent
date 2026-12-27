@@ -60,6 +60,7 @@ RECIPE_SCHEMA_GUIDE: dict[str, Any] = {
             "purpose": "string, 非空",
             "expected_evidence": "string, 非空",
             "stop_condition": "string, 非空",
+            "check_ref": "string, 可为空；补查步骤须引用【待补查任务】里的有效 check_id，常规取证步骤为空",
         }
     ],
     "dataset_refs": [
@@ -167,6 +168,10 @@ def build_user_prompt(
     dataset_options: list[dict[str, Any]] | None = None,
     history: list[dict[str, Any]] | None = None,
     round_no: int | None = None,
+    max_rounds: int | None = None,
+    trigger_level: str | None = None,
+    unavailable: list[dict[str, Any]] | None = None,
+    check_tasks: list[dict[str, Any]] | None = None,
 ) -> str:
     """拼装一条 user 消息(纯文本 + JSON 块)。
 
@@ -200,16 +205,29 @@ def build_user_prompt(
     ]
     if round_no is not None:
         sections.append(f"【当前轮次】这是第 {round_no} 轮诊断计划。")
+    if max_rounds is not None or trigger_level is not None:
+        sections.append(
+            "【运行信息】\n"
+            + _json({
+                "max_rounds": max_rounds,
+                "trigger_level": trigger_level,
+            })
+        )
+    if unavailable:
+        sections.append("【不可获得信息】\n" + _json(unavailable))
+    if check_tasks:
+        sections.append(
+            "【待补查任务】上一轮归因提出的有效补查任务；补查步骤必须在 steps[].check_ref "
+            "中引用其 check_id（一个任务可关联多个步骤；常规取证步骤 check_ref 留空）。"
+            "任务只给 target/expected_evidence（调查目标），具体工具与参数由你自行选择：\n"
+            + _json(check_tasks)
+        )
     if history:
         history_text = _json(history)
-        if any(
-            isinstance(item.get("attribution"), dict)
-            and item["attribution"].get("proposed_checks")
-            for item in history
-        ):
+        if check_tasks:
             history_text += (
-                "\n\n上一轮提出的补查项必须在本轮计划中被实际执行（使用同类工具）；"
-                "若本轮没有沿着补查方向取证，运行会被判定为「补查跑偏」而停止。"
+                "\n\n本轮必须针对【待补查任务】的 target 取证，并在对应 steps[].check_ref "
+                "填写有效 check_id；未引用或引用非法 id 会被确定性校验拒绝。"
             )
         sections.append("【诊断历史】\n" + history_text)
     if correction_context is not None:

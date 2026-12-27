@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from openkb_eval.agent_core.models import EvidenceRef
@@ -115,6 +116,89 @@ def _attribution_view(record: RoundRecord) -> dict[str, Any] | None:
     }
 
 
+def _parse_check_tasks(record: RoundRecord) -> list[dict[str, Any]]:
+    """解析历史轮的补查任务（``proposed_checks`` JSON 字符串 → 结构化对象）。
+
+    只返回含 ``check_id`` 与 ``target`` 的有效任务；旧自由文本 / 非法 JSON 忽略
+    （不作为有效取证任务，契约 4.1.4）。
+    """
+    raw_checks: Any = tuple(getattr(record, "proposed_checks", ()) or ())
+    if not raw_checks and record.attribution_output is not None and record.attribution_output.attribution is not None:
+        raw_checks = tuple(record.attribution_output.attribution.proposed_checks)
+    tasks: list[dict[str, Any]] = []
+    for raw in list(raw_checks)[:MAX_PROPOSED_CHECKS]:
+        try:
+            obj = json.loads(raw) if isinstance(raw, str) else raw
+        except (ValueError, TypeError):
+            continue
+        if isinstance(obj, dict) and obj.get("check_id") and obj.get("target"):
+            tasks.append({
+                "check_id": obj.get("check_id"),
+                "target": obj.get("target"),
+                "expected_evidence": obj.get("expected_evidence"),
+                "tool": obj.get("tool"),
+            })
+    return tasks
+
+
+def build_pending_check_tasks(ctx: RunContext) -> list[dict[str, Any]]:
+    """当前运行尚未完成的补查任务（供规划读取；取最近一轮提出的有效任务）。
+
+    只回传「上一轮提出、本轮需要响应」的任务；更早轮次的已完成任务不在待办范围。
+    """
+    if not ctx.history:
+        return []
+    return _parse_check_tasks(ctx.history[-1])
+
+
+def build_check_feedback(ctx: RunContext) -> list[dict[str, Any]]:
+    """补查任务执行反馈视图（任务 → 步骤 → 实际执行结果 → 证据），供归因模型判断。
+
+    契约 4.1.4 ④ 的四层含义（Python 只给事实，是否「满足目标」由归因 LLM 判断）：
+    - ``planned``：本轮计划是否有步骤引用该 check_id；
+    - ``attempted``：对应步骤有实际执行结果且非预算跳过；
+    - ``evidence_gained``：实际返回并存在可核验的证据引用；
+    - ``satisfied``：由归因 LLM 依据实际证据判断（本视图不填）。
+    """
+    if not ctx.history or ctx.recipe is None:
+        return []
+    tasks = _parse_check_tasks(ctx.history[-1])
+    if not tasks:
+        return []
+    steps = ctx.recipe.steps
+    results = (
+        {r.step_id: r for r in ctx.action_report.steps}
+        if ctx.action_report is not None else {}
+    )
+    out: list[dict[str, Any]] = []
+    for task in tasks:
+        cid = str(task.get("check_id"))
+        related = [s for s in steps if s.check_ref == cid]
+        attempts: list[dict[str, Any]] = []
+        for step in related:
+            result = results.get(step.step_id)
+            attempts.append({
+                "step_id": step.step_id,
+                "tool": step.tool,
+                "status": result.status.value if result is not None else "NOT_EXECUTED",
+                "evidence_refs": list(result.evidence_refs) if result is not None else [],
+                "error_code": result.error_code if result is not None else None,
+                "error_message": result.error_message if result is not None else None,
+            })
+        out.append({
+            "check_id": cid,
+            "target": task.get("target"),
+            "expected_evidence": task.get("expected_evidence"),
+            "planned": bool(related),
+            "attempted": any(
+                a["status"] not in ("SKIPPED_BY_BUDGET", "NOT_EXECUTED") for a in attempts
+            ),
+            "evidence_gained": any(a["evidence_refs"] for a in attempts),
+            "attempts": attempts,
+        })
+    return out
+
+
 def build_history_view(ctx: RunContext) -> list[dict[str, Any]]:
     """历史轮次视图（契约 ④ 共享复合字段）。
 
@@ -154,6 +238,16 @@ def build_evidence_index(ctx: RunContext) -> dict[str, EvidenceRef]:
     return index
 
 
+def build_history_incident_refs(ctx: RunContext) -> dict[int, str]:
+    """历史轮 ``round → incident_ref``（用于跨轮证据范围校验）。"""
+    refs: dict[int, str] = {}
+    for record in ctx.history:
+        ref = _incident_ref(record)
+        if ref:
+            refs[record.round] = ref
+    return refs
+
+
 def build_planning_context(ctx: RunContext) -> dict[str, Any]:
     """规划阶段上下文（契约 ① 公共 + ② 规划专属的增量部分）。
 
@@ -164,8 +258,9 @@ def build_planning_context(ctx: RunContext) -> dict[str, Any]:
         "run_id": ctx.run_id,
         "round": ctx.round,
         "max_rounds": ctx.max_rounds,
-        "trigger_level": ctx.trigger_level.value,
+        "trigger_level": _trigger_level_value(ctx),
         "history": build_history_view(ctx),
+        "check_tasks": build_pending_check_tasks(ctx),
         "unavailable": [
             _unavailable_item("evaluation_details", "规划阶段不注入逐题明细（归因阶段按需）"),
         ],
@@ -197,9 +292,10 @@ def build_attribution_context(
         "run_id": ctx.run_id,
         "round": ctx.round,
         "max_rounds": ctx.max_rounds,
-        "trigger_level": ctx.trigger_level.value,
+        "trigger_level": _trigger_level_value(ctx),
         "history": build_history_view(ctx),
         "evidence_index_ids": sorted(build_evidence_index(ctx)),
+        "check_feedback": build_check_feedback(ctx),
         "state_meta": state_meta,
         "evaluation_details": evaluation_details or [],
         "unavailable": unavailable,
@@ -210,10 +306,16 @@ def _unavailable_item(field: str, reason: str) -> dict[str, str]:
     return {"field": field, "reason": reason}
 
 
+def _trigger_level_value(ctx: RunContext) -> str:
+    """触发级别：枚举取 ``.value``，兼容测试里传字符串的场景。"""
+    return str(getattr(ctx.trigger_level, "value", ctx.trigger_level))
+
+
 __all__ = [
     "MAX_HISTORY_ROUNDS",
     "build_attribution_context",
     "build_evidence_index",
+    "build_history_incident_refs",
     "build_history_view",
     "build_planning_context",
 ]

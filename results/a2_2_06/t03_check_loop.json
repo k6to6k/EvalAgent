@@ -1,0 +1,247 @@
+{
+  "run_id": "RUN-A2-2-06",
+  "terminal_state": "INSUFFICIENT_EVIDENCE",
+  "rounds_executed": 2,
+  "llm_calls": null,
+  "history_rounds": [
+    {
+      "round": 1,
+      "proposed_checks_raw": [
+        "{\"check_id\": \"R1-CHK-01\", \"target\": \"补审 probe.audit 中缺失的 acl_model scope，查明 ACL 模型/策略在指标窗口 2026-12-14 前后是否存在版本切换或权限收紧\", \"expected_evidence\": \"acl_model scope 的返回内容：ACL 模型标识与版本、策略条目、最近变更时间与变更项；若该 scope 不被支持或不可读，需给出明确的缺失/不支持说明\", \"tool\": \"probe.audit\"}",
+        "{\"check_id\": \"R1-CHK-02\", \"target\": \"取回 probe.audit changelog 中唯一一条变更的完整字段（EV-03 显示“变更 1 条”但最近变更为 None None），确定其发生时间、作用对象与是否早于 2026-12-14\", \"expected_evidence\": \"该变更条目的时间戳、变更类型、涉及组件（索引/嵌入/语料/权限/配置）与变更前后值；若字段为空，需给出空字段产生原因的说明\", \"tool\": \"probe.audit\"}",
+        "{\"check_id\": \"R1-CHK-03\", \"target\": \"确认 embedding_version 与 corpus_stats 是否存在窗口期前后的历史值或时间序列（当前仅得指纹 565d4222659af1e0 与 1618 篇/7203 块的单点快照）\", \"expected_evidence\": \"嵌入指纹与语料文档数/块数的历史取值及变化时间点；若只能提供当前快照，需明确说明无历史基线可比\", \"tool\": \"probe.audit\"}",
+        "{\"check_id\": \"R1-CHK-04\", \"target\": \"使用 QA-D1/QA-D2 题库中的真实问句（而非规划自拟的通用问句）执行带 trace 的只读 query 与同问句 retrieve，观察检索命中、ACL 过滤计数、是否拒答与最终引用，以区分“检索未命中”“被 ACL 过滤”“被拒答/截断”\", \"expected_evidence\": \"trace 中的检索命中数、各命中分数与排名、ACL 过滤计数、拒答判定与最终引用数；以及同问句下 retrieve 的 top-k 列表与已知 gold 文档是否出现及其位置\", \"tool\": \"probe.query\"}",
+        "{\"check_id\": \"R1-CHK-05\", \"target\": \"核实 recall_cross_domain 在 incident 窗口值 0.4091（batch 5c0ed790f4ae45e5a243324551e66772，CI [0.3455,0.4773]）与本次复跑 0.5864（记录类别 diagnostic，CI [0.5227,0.6500]）之间置信区间不重叠的原因\", \"expected_evidence\": \"两个批次的元数据（批次口径、记录类别、评测配置、计算时间）以及同口径下再次复跑的取值与置信区间，用于判断差异来自口径/批次差异还是被测系统状态变化\", \"tool\": \"metric.run\"}"
+      ],
+      "recipe_steps": [
+        {
+          "step_id": 1,
+          "tool": "probe.capability",
+          "check_ref": "",
+          "purpose": "先确认本轮探测面可用性：probe 层能力版本与可用工具集合，避免后续步骤调用到不可用或已降级的探针。"
+        },
+        {
+          "step_id": 2,
+          "tool": "dataset.list",
+          "check_ref": "",
+          "purpose": "核对本次事件绑定的 QA-D1、QA-D2 题库是否存在、版本是否仍为 ed723a175597a21a、用例数是否仍为 220，排除题库被替换/裁剪导致的召回率下降。"
+        },
+        {
+          "step_id": 3,
+          "tool": "probe.audit",
+          "check_ref": "",
+          "purpose": "针对两个指标同时跌破 0.9 的共因，审计指标窗口(2026-12-14)前后的变更日志、语料规模统计、嵌入模型版本与 ACL 模型，判断是否发生重建索引、嵌入模型切换、语料被清空/裁剪或 ACL 收紧。"
+        },
+        {
+          "step_id": 4,
+          "tool": "probe.retrieve",
+          "check_ref": "",
+          "purpose": "直接对检索层做只读探针，观察在一次普通查询下是否能召回文档、返回条数与分数分布是否正常，用以区分“检索层无命中/低分”与“上层排序或评测口径问题”。"
+        },
+        {
+          "step_id": 5,
+          "tool": "probe.query",
+          "check_ref": "",
+          "purpose": "端到端走一次只读问答并开启 trace，核对检索阶段在真实调用链中被召回的内容、被 ACL 过滤的条目与最终引用，暴露中间环节（过滤过严、空召回、超时截断）。"
+        },
+        {
+          "step_id": 6,
+          "tool": "metric.run",
+          "check_ref": "",
+          "purpose": "在探针取证之后复现 in-domain 召回指标，确认 0.3227 在当前状态下是否稳定复现，排除指标点偶发抖动或统计口径漂移。"
+        },
+        {
+          "step_id": 7,
+          "tool": "metric.run",
+          "check_ref": "",
+          "purpose": "复现 cross-domain 召回指标，与 in-domain 结果对照，确认两个题库是否同步劣化——同步劣化指向语料/嵌入/索引等共因，异步劣化指向跨域路由逻辑。"
+        }
+      ],
+      "attribution": {
+        "status": "INSUFFICIENT_EVIDENCE",
+        "needs_further_probe": true,
+        "missing_evidence": [
+          "acl_model scope 未返回（EV-03 明确缺失该项），无法判断 ACL 模型/策略在指标窗口 2026-12-14 前后是否收紧并过滤掉应召回的文档。",
+          "changelog 唯一一条变更的内容为空（EV-03：“变更 1 条。最近变更：None None”），无法判断窗口期前是否发生索引重建、嵌入模型切换或配置变更。",
+          "无逐题命中/未命中明细：评测侧同步链路不投影 case_result，当前无法定位未命中是“检索未召回”还是“召回但排名靠后被截断”。",
+          "无可读配置状态（state_meta 不可获取），无法建立真实检索配置基线（multi_hop_mode/per_doc_dedup/query_decomposition/rerank_enabled/retrieve_top_k 的当前值均不可知），故不能提出任何 retrieval_config 变更提案。",
+          "步骤 2 dataset.list 执行状态 OK 但 evidence_refs 为空，题库清单/用例数未留痕，缺少对“题库存在且用例数为 220”的独立证据（仅由 EV-06/EV-07 的 220/220 间接印证）。",
+          "嵌入版本与语料规模仅有当前快照（565d4222659af1e0、1618 篇/7203 块），缺少窗口期前的历史基线，无法判断是否发生嵌入切换或语料裁剪。",
+          "本次 audit 未覆盖 extraction 相关 scope，EXTRACTION 类只能以“无支持证据”方式排除，而非强反证。"
+        ],
+        "proposed_checks": [
+          "{\"check_id\": \"R1-CHK-01\", \"target\": \"补审 probe.audit 中缺失的 acl_model scope，查明 ACL 模型/策略在指标窗口 2026-12-14 前后是否存在版本切换或权限收紧\", \"expected_evidence\": \"acl_model scope 的返回内容：ACL 模型标识与版本、策略条目、最近变更时间与变更项；若该 scope 不被支持或不可读，需给出明确的缺失/不支持说明\", \"tool\": \"probe.audit\"}",
+          "{\"check_id\": \"R1-CHK-02\", \"target\": \"取回 probe.audit changelog 中唯一一条变更的完整字段（EV-03 显示“变更 1 条”但最近变更为 None None），确定其发生时间、作用对象与是否早于 2026-12-14\", \"expected_evidence\": \"该变更条目的时间戳、变更类型、涉及组件（索引/嵌入/语料/权限/配置）与变更前后值；若字段为空，需给出空字段产生原因的说明\", \"tool\": \"probe.audit\"}",
+          "{\"check_id\": \"R1-CHK-03\", \"target\": \"确认 embedding_version 与 corpus_stats 是否存在窗口期前后的历史值或时间序列（当前仅得指纹 565d4222659af1e0 与 1618 篇/7203 块的单点快照）\", \"expected_evidence\": \"嵌入指纹与语料文档数/块数的历史取值及变化时间点；若只能提供当前快照，需明确说明无历史基线可比\", \"tool\": \"probe.audit\"}",
+          "{\"check_id\": \"R1-CHK-04\", \"target\": \"使用 QA-D1/QA-D2 题库中的真实问句（而非规划自拟的通用问句）执行带 trace 的只读 query 与同问句 retrieve，观察检索命中、ACL 过滤计数、是否拒答与最终引用，以区分“检索未命中”“被 ACL 过滤”“被拒答/截断”\", \"expected_evidence\": \"trace 中的检索命中数、各命中分数与排名、ACL 过滤计数、拒答判定与最终引用数；以及同问句下 retrieve 的 top-k 列表与已知 gold 文档是否出现及其位置\", \"tool\": \"probe.query\"}",
+          "{\"check_id\": \"R1-CHK-05\", \"target\": \"核实 recall_cross_domain 在 incident 窗口值 0.4091（batch 5c0ed790f4ae45e5a243324551e66772，CI [0.3455,0.4773]）与本次复跑 0.5864（记录类别 diagnostic，CI [0.5227,0.6500]）之间置信区间不重叠的原因\", \"expected_evidence\": \"两个批次的元数据（批次口径、记录类别、评测配置、计算时间）以及同口径下再次复跑的取值与置信区间，用于判断差异来自口径/批次差异还是被测系统状态变化\", \"tool\": \"metric.run\"}"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "proposed_checks_raw": [
+        "{\"check_id\": \"R2-CHK-01\", \"target\": \"查明 step 2 probe.audit(scopes=['acl_model']) 返回 PROBE_RESPONSE_INVALID 的具体原因，并取得 ACL 模型标识/版本、策略条目与最近变更时间（时间窗口覆盖 2026-12-14 前后）\", \"expected_evidence\": \"对 acl_model scope 的有效响应内容（模型标识与版本、策略条目清单、最近变更时间与变更项）；若该 scope 不可读或不在协议边界内，需给出明确的不可读/不支持说明与错误字段定位，以判断 ACL 是否可能过滤掉应召回文档。\", \"tool\": \"probe.audit\"}",
+        "{\"check_id\": \"R2-CHK-02\", \"target\": \"查明 EV-03 中「变更 1 条」但「最近变更：None None」的空字段成因，并取回该条变更的完整字段（发生时间、变更类型、涉及组件、变更前后值）\", \"expected_evidence\": \"该条 changelog 的完整字段取值，以及（若字段确实为空）空值产生原因的明确说明，用于判断变更是否发生在 2026-12-14 之前并作用于索引/嵌入/语料/权限/配置。\", \"tool\": \"probe.audit\"}",
+        "{\"check_id\": \"R2-CHK-03\", \"target\": \"核对 QA-D1/QA-D2 用例的 gold_doc_ids 是否存在于当前语料（EV-04 的 1618 篇/7203 块）中，以及 EV-05/EV-07 返回的 top-k 文档 ID 与该问句 gold_doc_ids 的重合与排名位置\", \"expected_evidence\": \"题库清单与用例金标准引用（gold_doc_ids）清单、语料中实际存在的文档 ID 集合，以及金标准文档在 top-k 中的命中/缺失与排名；用于直接验证或排除 DATA 类（金标准与语料/返回 ID 不一致）与 RETRIEVAL 类（命中但排名在评测 K 之外）。\", \"tool\": \"dataset.list\"}",
+        "{\"check_id\": \"R2-CHK-04\", \"target\": \"比对 incident 批次 5c0ed790f4ae45e5a243324551e66772（recall_cross_domain=0.4091，CI [0.3455,0.4773]，result-policy-v2，computed_at 2026-12-20）与复跑批次 e5bc16dffc724ff7930a2324bbb1a8c6（recall_cross_domain=0.5864，CI [0.5227,0.6500]，记录类别 diagnostic，task PROV-4abb522427e14e468e8791f4bb262de1）的批次元数据差异\", \"expected_evidence\": \"两个批次的元数据字段对照：评测配置、指标口径/版本、记录类别、有效样本与覆盖情况、计算时间与执行环境标识，以及差异来源的说明，用于解释置信区间不重叠是批次/口径差异还是被测系统状态变化。\", \"tool\": \"metric.run\"}",
+        "{\"check_id\": \"R2-CHK-05\", \"target\": \"补审 probe.audit 中与抽取/分块相关的 scope（如 extraction 类），取得抽取质量与结构符合率的现状数据\", \"expected_evidence\": \"extraction 相关 scope 返回的抽取/分块质量指标与异常计数；若该 scope 不被支持或不可读，需给出明确的缺失/不支持说明，以把 EXTRACTION 从「无证据」推进为可判断状态。\", \"tool\": \"probe.audit\"}"
+      ],
+      "recipe_steps": [
+        {
+          "step_id": 1,
+          "tool": "dataset.list",
+          "check_ref": "",
+          "purpose": "独立留痕题库清单，确认 QA-D1、QA-D2 存在、版本仍为 ed723a175597a21a、用例数仍为 220，排除题库被替换或裁剪导致的召回率下降。"
+        },
+        {
+          "step_id": 2,
+          "tool": "probe.audit",
+          "check_ref": "R1-CHK-01",
+          "purpose": "补审上一轮缺失的 acl_model scope，查明 ACL 模型/策略在指标窗口 2026-12-14 前后是否存在版本切换或权限收紧。"
+        },
+        {
+          "step_id": 3,
+          "tool": "probe.audit",
+          "check_ref": "R1-CHK-02",
+          "purpose": "取回 changelog 中唯一一条变更的完整字段，确定其发生时间、作用对象以及是否早于 2026-12-14。"
+        },
+        {
+          "step_id": 4,
+          "tool": "probe.audit",
+          "check_ref": "R1-CHK-03",
+          "purpose": "确认 embedding_version 与 corpus_stats 是否存在窗口期前后的历史值或时间序列，判断是否发生嵌入切换或语料裁剪。"
+        },
+        {
+          "step_id": 5,
+          "tool": "probe.retrieve",
+          "check_ref": "R1-CHK-04",
+          "purpose": "使用 QA-D1 题库真实问句执行同问句只读 retrieve，获取 top-k 列表与分数分布，检查已知 gold 文档是否出现及其位置。"
+        },
+        {
+          "step_id": 6,
+          "tool": "probe.query",
+          "check_ref": "R1-CHK-04",
+          "purpose": "对同一 QA-D1 题库真实问句执行带 trace 的只读 query，观察检索命中、ACL 过滤计数、拒答判定与最终引用，以区分检索未命中、被 ACL 过滤或被拒答/截断。"
+        },
+        {
+          "step_id": 7,
+          "tool": "probe.retrieve",
+          "check_ref": "R1-CHK-04",
+          "purpose": "使用 QA-D2 题库真实跨域问句执行同问句只读 retrieve，获取跨域检索 top-k 列表与分数分布，检查跨域 gold 文档是否出现及其位置。"
+        },
+        {
+          "step_id": 8,
+          "tool": "probe.query",
+          "check_ref": "R1-CHK-04",
+          "purpose": "对同一 QA-D2 题库真实跨域问句执行带 trace 的只读 query，观察检索命中、ACL 过滤计数、拒答判定与最终引用，以区分检索未命中、被 ACL 过滤或被拒答/截断。"
+        },
+        {
+          "step_id": 9,
+          "tool": "metric.run",
+          "check_ref": "R1-CHK-05",
+          "purpose": "在同口径下再次复跑 recall_cross_domain，核实 incident 窗口值 0.4091 与上一轮复跑值 0.5864 置信区间不重叠的原因，并获取新批次元数据与置信区间。"
+        }
+      ],
+      "attribution": {
+        "status": "INSUFFICIENT_EVIDENCE",
+        "needs_further_probe": true,
+        "missing_evidence": [
+          "acl_model 审计失败：step 2（probe.audit, scopes=['acl_model']）返回 PROBE_RESPONSE_INVALID「Probe 响应不符合本地协议边界」，ACL 模型标识、策略条目与最近变更时间均不可得，无法判断窗口期是否存在权限收紧导致应召回文档被过滤（EV-05/EV-07 仅注明「ACL 标签已返回，来源待核验」，无过滤计数）。",
+          "changelog 条目内容为空：EV-03 明确显示「变更 1 条。最近变更：None None」，变更时间戳、类型、涉及组件与变更前后值全部缺失，且未给出空字段产生原因的说明。",
+          "无 gold_doc_ids 与逐题命中明细：EV-05/EV-07 的 top-k 结果未与用例金标准对齐，且「不可获得信息」中 evaluation_details 标注逐题 case_result 未同步（共享库 case_result 为空），因此无法定位 recall 低是「检索未召回」「召回但排名在评测 K 之外」还是「召回被拒答/截断」。",
+          "无真实检索配置基线：state_meta 因目标未提供可读配置状态来源而不可得，multi_hop_mode / per_doc_dedup / query_decomposition / rerank_enabled / retrieve_top_k 的当前值均不可知，故任何 retrieval_config 变更提案都缺少合法 before 取值。",
+          "嵌入与语料无历史基线：EV-04 仅返回当前快照（565d4222659af1e0、1618 篇/7203 块），没有窗口期前的时间序列，无法判断是否发生嵌入模型切换或语料裁剪。",
+          "批次元数据缺口：EV-09 指出 incident 值来自 batch 5c0ed790f4ae45e5a243324551e66772（result-policy-v2，computed_at 2026-12-20），复跑值来自 batch e5bc16dffc724ff7930a2324bbb1a8c6（diagnostic，task PROV-4abb522427e14e468e8791f4bb262de1）；两者评测配置、口径与计算时间的差异尚未取得，CI 不重叠的原因未解释。",
+          "EXTRACTION 方向无任何抽取/分块审计数据：本轮 audit 未覆盖 extraction 相关 scope，该类别只能以「无支持证据」方式保留，尚未以反证方式排除。"
+        ],
+        "proposed_checks": [
+          "{\"check_id\": \"R2-CHK-01\", \"target\": \"查明 step 2 probe.audit(scopes=['acl_model']) 返回 PROBE_RESPONSE_INVALID 的具体原因，并取得 ACL 模型标识/版本、策略条目与最近变更时间（时间窗口覆盖 2026-12-14 前后）\", \"expected_evidence\": \"对 acl_model scope 的有效响应内容（模型标识与版本、策略条目清单、最近变更时间与变更项）；若该 scope 不可读或不在协议边界内，需给出明确的不可读/不支持说明与错误字段定位，以判断 ACL 是否可能过滤掉应召回文档。\", \"tool\": \"probe.audit\"}",
+          "{\"check_id\": \"R2-CHK-02\", \"target\": \"查明 EV-03 中「变更 1 条」但「最近变更：None None」的空字段成因，并取回该条变更的完整字段（发生时间、变更类型、涉及组件、变更前后值）\", \"expected_evidence\": \"该条 changelog 的完整字段取值，以及（若字段确实为空）空值产生原因的明确说明，用于判断变更是否发生在 2026-12-14 之前并作用于索引/嵌入/语料/权限/配置。\", \"tool\": \"probe.audit\"}",
+          "{\"check_id\": \"R2-CHK-03\", \"target\": \"核对 QA-D1/QA-D2 用例的 gold_doc_ids 是否存在于当前语料（EV-04 的 1618 篇/7203 块）中，以及 EV-05/EV-07 返回的 top-k 文档 ID 与该问句 gold_doc_ids 的重合与排名位置\", \"expected_evidence\": \"题库清单与用例金标准引用（gold_doc_ids）清单、语料中实际存在的文档 ID 集合，以及金标准文档在 top-k 中的命中/缺失与排名；用于直接验证或排除 DATA 类（金标准与语料/返回 ID 不一致）与 RETRIEVAL 类（命中但排名在评测 K 之外）。\", \"tool\": \"dataset.list\"}",
+          "{\"check_id\": \"R2-CHK-04\", \"target\": \"比对 incident 批次 5c0ed790f4ae45e5a243324551e66772（recall_cross_domain=0.4091，CI [0.3455,0.4773]，result-policy-v2，computed_at 2026-12-20）与复跑批次 e5bc16dffc724ff7930a2324bbb1a8c6（recall_cross_domain=0.5864，CI [0.5227,0.6500]，记录类别 diagnostic，task PROV-4abb522427e14e468e8791f4bb262de1）的批次元数据差异\", \"expected_evidence\": \"两个批次的元数据字段对照：评测配置、指标口径/版本、记录类别、有效样本与覆盖情况、计算时间与执行环境标识，以及差异来源的说明，用于解释置信区间不重叠是批次/口径差异还是被测系统状态变化。\", \"tool\": \"metric.run\"}",
+          "{\"check_id\": \"R2-CHK-05\", \"target\": \"补审 probe.audit 中与抽取/分块相关的 scope（如 extraction 类），取得抽取质量与结构符合率的现状数据\", \"expected_evidence\": \"extraction 相关 scope 返回的抽取/分块质量指标与异常计数；若该 scope 不被支持或不可读，需给出明确的缺失/不支持说明，以把 EXTRACTION 从「无证据」推进为可判断状态。\", \"tool\": \"probe.audit\"}"
+        ]
+      }
+    }
+  ],
+  "final_check_feedback": [
+    {
+      "check_id": "R2-CHK-01",
+      "target": "查明 step 2 probe.audit(scopes=['acl_model']) 返回 PROBE_RESPONSE_INVALID 的具体原因，并取得 ACL 模型标识/版本、策略条目与最近变更时间（时间窗口覆盖 2026-12-14 前后）",
+      "expected_evidence": "对 acl_model scope 的有效响应内容（模型标识与版本、策略条目清单、最近变更时间与变更项）；若该 scope 不可读或不在协议边界内，需给出明确的不可读/不支持说明与错误字段定位，以判断 ACL 是否可能过滤掉应召回文档。",
+      "planned": false,
+      "attempted": false,
+      "evidence_gained": false,
+      "attempts": []
+    },
+    {
+      "check_id": "R2-CHK-02",
+      "target": "查明 EV-03 中「变更 1 条」但「最近变更：None None」的空字段成因，并取回该条变更的完整字段（发生时间、变更类型、涉及组件、变更前后值）",
+      "expected_evidence": "该条 changelog 的完整字段取值，以及（若字段确实为空）空值产生原因的明确说明，用于判断变更是否发生在 2026-12-14 之前并作用于索引/嵌入/语料/权限/配置。",
+      "planned": false,
+      "attempted": false,
+      "evidence_gained": false,
+      "attempts": []
+    },
+    {
+      "check_id": "R2-CHK-03",
+      "target": "核对 QA-D1/QA-D2 用例的 gold_doc_ids 是否存在于当前语料（EV-04 的 1618 篇/7203 块）中，以及 EV-05/EV-07 返回的 top-k 文档 ID 与该问句 gold_doc_ids 的重合与排名位置",
+      "expected_evidence": "题库清单与用例金标准引用（gold_doc_ids）清单、语料中实际存在的文档 ID 集合，以及金标准文档在 top-k 中的命中/缺失与排名；用于直接验证或排除 DATA 类（金标准与语料/返回 ID 不一致）与 RETRIEVAL 类（命中但排名在评测 K 之外）。",
+      "planned": false,
+      "attempted": false,
+      "evidence_gained": false,
+      "attempts": []
+    },
+    {
+      "check_id": "R2-CHK-04",
+      "target": "比对 incident 批次 5c0ed790f4ae45e5a243324551e66772（recall_cross_domain=0.4091，CI [0.3455,0.4773]，result-policy-v2，computed_at 2026-12-20）与复跑批次 e5bc16dffc724ff7930a2324bbb1a8c6（recall_cross_domain=0.5864，CI [0.5227,0.6500]，记录类别 diagnostic，task PROV-4abb522427e14e468e8791f4bb262de1）的批次元数据差异",
+      "expected_evidence": "两个批次的元数据字段对照：评测配置、指标口径/版本、记录类别、有效样本与覆盖情况、计算时间与执行环境标识，以及差异来源的说明，用于解释置信区间不重叠是批次/口径差异还是被测系统状态变化。",
+      "planned": false,
+      "attempted": false,
+      "evidence_gained": false,
+      "attempts": []
+    },
+    {
+      "check_id": "R2-CHK-05",
+      "target": "补审 probe.audit 中与抽取/分块相关的 scope（如 extraction 类），取得抽取质量与结构符合率的现状数据",
+      "expected_evidence": "extraction 相关 scope 返回的抽取/分块质量指标与异常计数；若该 scope 不被支持或不可读，需给出明确的缺失/不支持说明，以把 EXTRACTION 从「无证据」推进为可判断状态。",
+      "planned": false,
+      "attempted": false,
+      "evidence_gained": false,
+      "attempts": []
+    }
+  ],
+  "pending_check_tasks_after_run": [
+    {
+      "check_id": "R2-CHK-01",
+      "target": "查明 step 2 probe.audit(scopes=['acl_model']) 返回 PROBE_RESPONSE_INVALID 的具体原因，并取得 ACL 模型标识/版本、策略条目与最近变更时间（时间窗口覆盖 2026-12-14 前后）",
+      "expected_evidence": "对 acl_model scope 的有效响应内容（模型标识与版本、策略条目清单、最近变更时间与变更项）；若该 scope 不可读或不在协议边界内，需给出明确的不可读/不支持说明与错误字段定位，以判断 ACL 是否可能过滤掉应召回文档。",
+      "tool": "probe.audit"
+    },
+    {
+      "check_id": "R2-CHK-02",
+      "target": "查明 EV-03 中「变更 1 条」但「最近变更：None None」的空字段成因，并取回该条变更的完整字段（发生时间、变更类型、涉及组件、变更前后值）",
+      "expected_evidence": "该条 changelog 的完整字段取值，以及（若字段确实为空）空值产生原因的明确说明，用于判断变更是否发生在 2026-12-14 之前并作用于索引/嵌入/语料/权限/配置。",
+      "tool": "probe.audit"
+    },
+    {
+      "check_id": "R2-CHK-03",
+      "target": "核对 QA-D1/QA-D2 用例的 gold_doc_ids 是否存在于当前语料（EV-04 的 1618 篇/7203 块）中，以及 EV-05/EV-07 返回的 top-k 文档 ID 与该问句 gold_doc_ids 的重合与排名位置",
+      "expected_evidence": "题库清单与用例金标准引用（gold_doc_ids）清单、语料中实际存在的文档 ID 集合，以及金标准文档在 top-k 中的命中/缺失与排名；用于直接验证或排除 DATA 类（金标准与语料/返回 ID 不一致）与 RETRIEVAL 类（命中但排名在评测 K 之外）。",
+      "tool": "dataset.list"
+    },
+    {
+      "check_id": "R2-CHK-04",
+      "target": "比对 incident 批次 5c0ed790f4ae45e5a243324551e66772（recall_cross_domain=0.4091，CI [0.3455,0.4773]，result-policy-v2，computed_at 2026-12-20）与复跑批次 e5bc16dffc724ff7930a2324bbb1a8c6（recall_cross_domain=0.5864，CI [0.5227,0.6500]，记录类别 diagnostic，task PROV-4abb522427e14e468e8791f4bb262de1）的批次元数据差异",
+      "expected_evidence": "两个批次的元数据字段对照：评测配置、指标口径/版本、记录类别、有效样本与覆盖情况、计算时间与执行环境标识，以及差异来源的说明，用于解释置信区间不重叠是批次/口径差异还是被测系统状态变化。",
+      "tool": "metric.run"
+    },
+    {
+      "check_id": "R2-CHK-05",
+      "target": "补审 probe.audit 中与抽取/分块相关的 scope（如 extraction 类），取得抽取质量与结构符合率的现状数据",
+      "expected_evidence": "extraction 相关 scope 返回的抽取/分块质量指标与异常计数；若该 scope 不被支持或不可读，需给出明确的缺失/不支持说明，以把 EXTRACTION 从「无证据」推进为可判断状态。",
+      "tool": "probe.audit"
+    }
+  ]
+}

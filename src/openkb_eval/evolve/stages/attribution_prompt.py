@@ -35,7 +35,10 @@ ATTRIBUTION_SYSTEM_PROMPT = """你是 OpenKB-Eval 的归因分析者(Attributor)
 4. 根因只能取 DATA / RETRIEVAL / EXTRACTION / CONFIG_PROMPT 之一；无法判定时 root_cause_class 留空，
    并把 status 设为 UNRESOLVED，不得为凑答案强选一类。
 5. 证据不充分时输出 status=INSUFFICIENT_EVIDENCE 且 needs_further_probe=true，
-   proposed_checks 必须写明"要查什么、用哪个工具、期望得到什么"，不是泛泛的"再查一下"。
+   proposed_checks 每条必须给出 target（具体调查目标）与 expected_evidence（回答该
+   调查问题所需的信息，不预设结论）；tool 仅作可选建议。不得输出"再查一下"这类
+   无目标、无执行方向的空泛建议。没有合法可执行补查方向时，保留 missing_evidence
+   并如实结束，不虚构补查任务。
 6. 红线：不得修改正式指标的判分公式、金标准、指标目标线（验收阈值）与历史结果
    （REQ-F-07：代理不得修改历史结果与自身阈值）。评测 K（recall@5 的 k=5、nDCG 的
    k=10 等）由确定性代码固定（K_BY_METRIC），不是被测系统配置，也不是可变更对象，
@@ -102,7 +105,13 @@ ATTRIBUTION_SCHEMA_GUIDE: dict[str, Any] = {
         "missing_evidence": ["string, 缺失证据说明"],
         "confidence_note": "string, 置信度说明",
         "needs_further_probe": "boolean",
-        "proposed_checks": ["string, needs_further_probe=true 时不得为空"],
+        "proposed_checks": [
+            {
+                "target": "string, 具体调查目标（查什么）",
+                "expected_evidence": "string, 回答调查问题所需的信息（不预设结论）",
+                "tool": "string, 可选：建议工具（须在允许能力内；最终工具与参数由规划确定）",
+            }
+        ],
         "source_run_ids": ["string"],
     },
     "change_proposals": [
@@ -275,6 +284,8 @@ def build_attribution_user_prompt(
     recipe: dict[str, Any] | None = None,
     state_meta: dict[str, Any] | None = None,
     evaluation_details: list[dict[str, Any]] | None = None,
+    unavailable: list[dict[str, Any]] | None = None,
+    check_feedback: list[dict[str, Any]] | None = None,
 ) -> str:
     """拼装归因阶段的 user 消息（纯文本 + JSON 块）。
 
@@ -325,6 +336,15 @@ def build_attribution_user_prompt(
         sections.append("【目标状态来源与版本】\n" + _json(state_meta))
     if evaluation_details:
         sections.append("【逐题结果（部分指标可能不提供）】\n" + _json(evaluation_details))
+    if check_feedback:
+        sections.append(
+            "【补查任务执行反馈】上一轮补查任务在本轮计划/执行中的实际情况（planned=已安排步骤、"
+            "attempted=实际尝试、evidence_gained=拿到证据）。是否满足补查目标（expected_evidence）"
+            "需你依据实际证据判断；单项补查完成不等于归因证据充分，不得把仅计划/失败/跳过当作完成：\n"
+            + _json(check_feedback)
+        )
+    if unavailable:
+        sections.append("【不可获得信息】\n" + _json(unavailable))
     if history:
         history_text = _json(history)
         if any(item.get("checks") for item in history):

@@ -134,6 +134,8 @@ class PlanValidator:
         forbidden_tool_prefixes: Sequence[str] | None = None,
         # 来自配置 ``planning.max_probe_steps``；None = 用 max_probe_calls 的旧语义。
         max_probe_steps: int | None = None,
+        #: A2-2：当前运行有效的补查任务 check_id 集合（None = 跳过 check_ref 校验）。
+        valid_check_ids: Sequence[str] | None = None,
     ) -> None:
         for label, value in (
             ("max_sample_size", max_sample_size),
@@ -164,6 +166,7 @@ class PlanValidator:
             if forbidden_tool_prefixes is not None
             else self.FORBIDDEN_TOOL_PREFIXES
         )
+        self.valid_check_ids = frozenset(valid_check_ids) if valid_check_ids is not None else None
 
     def validate(
         self, recipe: EvalRecipe, budget: BudgetLedger, *, response_received: bool = False,
@@ -180,6 +183,13 @@ class PlanValidator:
 
         # 2. 每步：工具白名单 + 参数 Schema + 禁止动作
         for step in recipe.steps:
+            # A2-2：check_ref 必须引用当前运行已提出的有效补查任务编号。
+            if step.check_ref and self.valid_check_ids is not None:
+                if step.check_ref not in self.valid_check_ids:
+                    errors.append(
+                        f"step {step.step_id}: check_ref={step.check_ref!r} 不是当前运行有效的"
+                        f"补查任务编号（有效：{sorted(self.valid_check_ids) or '无'}）"
+                    )
             if step.tool.startswith(tuple(self.forbidden_tool_prefixes)):
                 errors.append(
                     f"step {step.step_id}: 工具 {step.tool} 属于本期禁止动作"

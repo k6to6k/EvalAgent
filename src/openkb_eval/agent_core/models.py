@@ -21,11 +21,12 @@ Incident 可选追溯字段已按 v3.2 §8.1.1、§8.1.9 更新：
 
 from __future__ import annotations
 
+import json
 from datetime import datetime
 from enum import Enum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # ---------------------------------------------------------------------------
 # 枚举（v3.0 §8.1.8 为唯一权威定义）
@@ -309,6 +310,8 @@ class RecipeStep(_Base):
     purpose: str
     expected_evidence: str
     stop_condition: str
+    #: A2-2 补查任务关联字段（项目记录 4.1.4）：关联有效补查任务编号；空表示常规取证步骤。
+    check_ref: str = ""
 
 
 class DatasetRef(_Base):
@@ -375,6 +378,28 @@ class Attribution(_Base):
     needs_further_probe: bool = False
     proposed_checks: list[str] = Field(default_factory=list)
     source_run_ids: list[str] = Field(default_factory=list)
+
+    @field_validator("proposed_checks", mode="before")
+    @classmethod
+    def _coerce_proposed_checks(cls, value: Any) -> Any:
+        """A2-2：接受结构化对象或 JSON 字符串，统一序列化为 ``list[str]``（JSON 字符串）。
+
+        模型可输出 ``[{target, expected_evidence, tool?}]`` 结构化对象，也可直接输出
+        JSON 字符串；二者都规范化为字符串数组，供 Python 校验、编号后存储。
+        """
+        if value is None:
+            return []
+        if not isinstance(value, (list, tuple)):
+            return value
+        out: list[str] = []
+        for item in value:
+            if isinstance(item, str):
+                out.append(item)
+            elif isinstance(item, (dict, list)):
+                out.append(json.dumps(item, ensure_ascii=False))
+            else:
+                out.append(str(item))
+        return out
 
     @model_validator(mode="after")
     def _checks_required_when_needed(self) -> Attribution:

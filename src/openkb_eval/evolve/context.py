@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -28,6 +29,7 @@ from openkb_eval.agent_core.models import (
     OriginalReportBatch,
     PerceptionResult,
     RunSources,
+    StepStatus,
     TriggerLevel,
 )
 
@@ -275,25 +277,37 @@ class RunContext:
         return {e.evidence_id for e in self.evidence}
 
     def checks_addressed(self, previous_checks: tuple[str, ...]) -> bool:
-        """上一轮提出的补查项，是否被本轮的取证动作「真的去做了」。
+        """上一轮的补查任务是否被本轮计划**安排**（check_ref 引用）且**实际尝试**。
 
-        判定方式（工具粒度，不含语义理解）：
-        上一轮每条补查项里出现的**工具名**（如 `probe.retrieve` / `metric.run`），
-        只要至少有一个出现在本轮的 `EvalRecipe.steps[].tool` 中，就认为该补查项
-        「被尝试执行」。这条规则解决的是「第 2 轮压根没往补查方向查」的情况——
-        此时即使证据内容变了，也不该算作有效推进。
+        契约 4.1.4：基于有效 check_ref 与实际执行事实，不再按工具名称匹配。
+        - 解析上一轮 ``proposed_checks``（JSON 字符串）取有效 ``check_id`` 集合；
+        - 本轮计划的 ``RecipeStep.check_ref`` 引用了至少一个有效任务；
+        - 且该步骤有对应的实际执行结果（``StepResult.status`` 非 ``SKIPPED_BY_BUDGET``）。
 
-        局限：只能判断「用了同类工具」，不能判断「查的是同一件事」。
+        注意：这里只判断「是否响应补查」（安排 + 尝试），**不等于获得证据或满足目标**——
+        证据是否充分仍由归因 LLM 依据实际证据判断。
         """
         if not previous_checks:
             return False
-        steps = self.recipe.steps if self.recipe else []
-        executed = {step.tool for step in steps}
-        if not executed:
+        valid_ids: set[str] = set()
+        for raw in previous_checks:
+            try:
+                obj = json.loads(raw) if isinstance(raw, str) else raw
+            except (ValueError, TypeError):
+                continue
+            if isinstance(obj, dict) and obj.get("check_id"):
+                valid_ids.add(str(obj["check_id"]))
+        if not valid_ids:
             return False
-        for check in previous_checks:
-            for tool in executed:
-                if tool in check:
+        steps = self.recipe.steps if self.recipe else []
+        results = (
+            {r.step_id: r for r in self.action_report.steps}
+            if self.action_report is not None else {}
+        )
+        for step in steps:
+            if step.check_ref and step.check_ref in valid_ids:
+                result = results.get(step.step_id)
+                if result is not None and result.status is not StepStatus.SKIPPED_BY_BUDGET:
                     return True
         return False
 
