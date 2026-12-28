@@ -1,0 +1,34 @@
+{
+  "指标值读取": {
+    "result": "PASS",
+    "detail": "HNU 5c0ed790 锚点 recall_cross_domain value=0.409 sample=220 MEASURABLE；22 个 metric_samples"
+  },
+  "样本数量": {
+    "result": "PASS",
+    "detail": "recall_cross_domain sample=220（满足正式感知条件）"
+  },
+  "批次/版本": {
+    "result": "PASS",
+    "detail": "dataset_version=QA-D2@ed723a175597a21a；target=fastgpt"
+  },
+  "检索证据事实摘要": {
+    "result": "PARTIAL",
+    "detail": "evidence_refs 以 ID 进入 MetricSample/Incident（可回查 evidence 表），但逐题判定事实摘要（case_id/hit_count）未同步——共享库 case_result rows=0，属评测侧同步链路缺口，不在本轮修改范围"
+  },
+  "target_state": {
+    "result": "PASS",
+    "detail": "归因 prompt 渲染【目标真实配置状态】section"
+  },
+  "state_meta": {
+    "result": "PASS",
+    "detail": "AttributionInput.state_meta + build_attribution_user_prompt 已接；handoff 场景未传故未渲染（真实运行由 attribution_state_from_catalog 传入）"
+  },
+  "evaluation_details": {
+    "result": "BLOCKED",
+    "detail": "逐题判定未同步（case_result 空），保持条件性输入 + unavailable 标记"
+  },
+  "case_result 缺失标记": {
+    "result": "PASS",
+    "detail": "build_attribution_context unavailable 显式记录「逐题判定数据未同步（共享库 case_result 为空）」"
+  }
+}

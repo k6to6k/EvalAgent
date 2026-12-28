@@ -1,0 +1,15 @@
+{
+  "rounds_executed": 2,
+  "plan_calls": 2,
+  "attr_calls": 2,
+  "round2_saw_round1_proposed_checks": true,
+  "terminal_state": "INSUFFICIENT_EVIDENCE",
+  "checks": {
+    "T01_round1_plan_no_history": true,
+    "T01_round2_plan_has_history": true,
+    "T01_round2_plan_sees_round1_check": true,
+    "T01_round2_attr_has_history": true,
+    "T01_round1_plan_has_current_round_hint": true
+  },
+  "ok": true
+}

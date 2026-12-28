@@ -36,7 +36,7 @@ if ([string]::IsNullOrWhiteSpace($py)) { $py = 'python' }
 $envFile = Join-Path $root '.env'
 if (Test-Path $envFile) {
     Get-Content $envFile -Encoding UTF8 |
-        Where-Object { $_ -match '^OPENKB_EVAL_' -and $_ -notmatch '^\s*#' } |
+        Where-Object { $_ -match '^OPENKB_EVAL' -and $_ -notmatch '^\s*#' } |
         ForEach-Object {
             $k = ($_ -split '=', 2)[0].Trim()
             $v = ($_ -split '=', 2)[1].Trim()

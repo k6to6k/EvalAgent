@@ -1,0 +1,30 @@
+{
+  "受控回放多轮诊断": {
+    "result": "PASS",
+    "detail": "demo --shared 5c0ed790（HNU T2 real 锚点）+ 真实 LLM deepseek-v4.1-flash，run_id=RUN-MOCK-0001，terminal=INSUFFICIENT_EVIDENCE，completed_scope=/PERCEIVING/PLANNING/ACTING/ATTRIBUTING ×2 轮"
+  },
+  "依赖来源": {
+    "result": "PASS",
+    "detail": "llm=online / perception_input=shared / probe=live / metric=live / dataset=live / persistence=local_sqlite"
+  },
+  "模型调用": {
+    "result": "PASS",
+    "detail": "llm_calls=5（规划 3 + 归因 2，第 2 轮规划含 1 次修正 correction_count=1）、probe_calls=8"
+  },
+  "第 2 轮规划读历史": {
+    "result": "PASS",
+    "detail": "A2-1-03 确定性代码向第 2 轮规划注入【诊断历史】（T01 已验证）；真实运行第 2 轮规划发生（llm=2）"
+  },
+  "第 2 轮行动": {
+    "result": "PASS",
+    "detail": "ACTING PARTIAL（第 2 轮计划 6 步含 probe.audit×2/dataset.list/retrieve/query/metric.run）"
+  },
+  "两轮归因": {
+    "result": "PASS",
+    "detail": "两轮均 INSUFFICIENT_EVIDENCE（真实 LLM 判断证据不足，未伪造结论）"
+  },
+  "正式业务端到端（公司库）": {
+    "result": "BLOCKED",
+    "detail": "公司库 119 题 observation（<200 不出灯）不触发五阶段；8122 正式入口 POST /runs 被 2021 门禁拦截（scope.tested_system=unknown），无 T2 劣化批次；未伪造劣化、未改触发规则"
+  }
+}

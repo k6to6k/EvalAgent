@@ -331,15 +331,25 @@ class HandoffActionStore:
         )
 
     def evidence_codes(self, ctx: RunContext) -> dict[str, str]:
-        """同轮的 Action 证据引用映射，跨轮相同 EV 编号不会串联。"""
+        """跨轮证据引用映射：当前轮 ``EV-xx`` + 历史轮 ``r{round}-EV-xx`` → evidence_code。
+
+        A2-1-05：归因/提案可能引用历史轮证据（``r1-EV-01``）；这里按 ``eval_recipe.round``
+        给历史轮加前缀，跨轮相同 EV 编号不会串联，且能回查对应 evidence_code。
+        """
         scope = self._scope(ctx)
         rows = self.connection.execute(
-            """SELECT e.local_evidence_id, e.evidence_code
-               FROM handoff_evidence e JOIN handoff_step_result s ON s.id = e.step_result_id
-               WHERE s.recipe_id = ? ORDER BY s.step_id""",
-            (scope.recipe_id,),
-        )
-        return dict(rows)
+            """SELECT e.local_evidence_id, e.evidence_code, r.round
+               FROM handoff_evidence e
+               JOIN handoff_step_result s ON s.id = e.step_result_id
+               JOIN eval_recipe r ON r.id = s.recipe_id
+               WHERE r.loop_id = ? ORDER BY r.round, s.step_id""",
+            (scope.loop_id,),
+        ).fetchall()
+        codes: dict[str, str] = {}
+        for local_id, code, round_no in rows:
+            key = local_id if round_no == ctx.round else f"r{round_no}-{local_id}"
+            codes[key] = code
+        return codes
 
     def read_payload(self, evidence_code: str) -> dict[str, Any]:
         row = self.connection.execute(

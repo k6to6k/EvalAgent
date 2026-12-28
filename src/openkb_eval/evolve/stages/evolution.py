@@ -17,7 +17,7 @@ from openkb_eval.agent_core.models import (
     StageName,
 )
 from openkb_eval.evolve.context import RunContext
-from openkb_eval.evolve.context_builder import build_evidence_index
+from openkb_eval.evolve.context_builder import build_evidence_index, build_history_incident_refs
 from openkb_eval.evolve.proposal_store import (
     InMemoryProposalStore,
     ProposalPersistenceError,
@@ -129,6 +129,7 @@ class EvolutionStage:
             report, target_state=self.target_state, evidence_index=evidence,
         )
         handoff_errors = validator.validate_attribution(attribution).errors
+        history_refs = build_history_incident_refs(ctx)
         if incident.target_id != ctx.target_id or attribution.incident_ref != incident.incident_id:
             handoff_errors.append("归因、事件和被测系统引用不一致")
         if not attribution.attribution_id.strip() or attribution.root_cause_class is None:
@@ -142,6 +143,18 @@ class EvolutionStage:
             if actual is None or actual.source != entry.source or actual.locator != entry.locator:
                 handoff_errors.append("归因 evidence_chain 无法回指本轮行动的证据")
                 break
+            # A2-1 收尾：跨轮历史证据（r{round}-EV-xx）所属轮次必须与当前事件同一 incident。
+            if entry.evidence_id.startswith("r"):
+                round_token = entry.evidence_id[1:].split("-", 1)[0]
+                try:
+                    ref_round = int(round_token)
+                except ValueError:
+                    handoff_errors.append("证据引用无法解析轮次")
+                    break
+                ref = history_refs.get(ref_round)
+                if ref is not None and ref != incident.incident_id:
+                    handoff_errors.append("历史证据所属轮次与当前事件不一致")
+                    break
 
         decisions: list[EvolutionDecision] = []
         rejected: list[dict[str, str]] = []

@@ -41,7 +41,7 @@ class HttpxDatasetCatalogTransport:
         self._workspace_id = workspace_id.strip() if workspace_id is not None else None
         self._http = httpx.Client(
             headers=default_headers, transport=transport,
-            follow_redirects=False,
+            follow_redirects=False, trust_env=False,
         )
 
     def get(

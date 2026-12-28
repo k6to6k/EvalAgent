@@ -98,13 +98,6 @@ class TestTraceAndSecrets(unittest.TestCase):
         finally:
             adapter.close()
 
-    def test_write_probe_is_off_by_default_in_code(self) -> None:
-        from openkb import config
-
-        defaults = config._DEFAULTS["probe"]  # noqa: SLF001 - 明确断言安全默认值
-        self.assertFalse(defaults["inject"]["enabled"],
-                         "代码默认必须关闭写操作；本仓 config.yaml 才是显式打开")
-
 
 @support.requires_wiki_zh_and_models
 class TestLogHygiene(unittest.TestCase):

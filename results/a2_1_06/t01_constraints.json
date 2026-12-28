@@ -1,0 +1,16 @@
+{
+  "plan_has_tool_contract": true,
+  "plan_has_forbidden_tools": true,
+  "plan_has_capability": true,
+  "plan_has_budget": true,
+  "plan_has_dataset_options": true,
+  "plan_has_round_hint_round2": true,
+  "plan1_round_hint_round1": true,
+  "plan2_has_budget": true,
+  "plan2_has_tool_contract": true,
+  "attr_has_authorization": false,
+  "attr_has_state_meta_section_or_absence": true,
+  "attr_has_missing_state_note": true,
+  "no_api_key_leak": true,
+  "no_token_leak": true
+}
