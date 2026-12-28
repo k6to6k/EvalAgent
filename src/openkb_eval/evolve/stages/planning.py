@@ -111,6 +111,8 @@ class PlanningStage:
                 t.get("check_id") for t in build_planning_context(ctx)["check_tasks"]
                 if t.get("check_id")
             ],
+            # A2-3：无意义重复动作校验（历史成功执行的相同动作拦截）。
+            historical_actions=ctx.build_history_actions(),
         )
         tool_specs = self.registry.list_specs()
         errors: list[str] = []
@@ -352,6 +354,7 @@ class PlanningStage:
             trigger_level=plan_ctx["trigger_level"],
             unavailable=plan_ctx["unavailable"],
             check_tasks=plan_ctx["check_tasks"],
+            history_actions=plan_ctx["history_actions"],
             dataset_options=[
                 {
                     "dataset_id": d.dataset_id, "dataset_version": d.dataset_version,

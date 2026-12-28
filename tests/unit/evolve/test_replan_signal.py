@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 from typing import Any
 
@@ -64,7 +65,9 @@ def _scenario(kind: str) -> dict[str, Any]:
         attr["status"] = "INSUFFICIENT_EVIDENCE"
         attr["root_cause_class"] = None
         attr["needs_further_probe"] = True
-        attr["proposed_checks"] = ["复核语料入库时间与索引版本"]
+        attr["proposed_checks"] = [
+            {"target": "复核语料入库时间与索引版本", "expected_evidence": "语料版本与变更记录"},
+        ]
         scenario["attribution"]["change_proposals"] = []
     elif kind == "rejected":
         attr["evidence_chain"][0]["evidence_id"] = "EV-99"  # 不存在的证据 → 校验失败
@@ -226,6 +229,22 @@ def test_multi_round_signals_drive_loop() -> None:
                 ],
             )
             if self.calls == 1:
+                # A2-3：回边依赖有效结构化补查任务（check_id/target）。
+                from openkb_eval.agent_core.models import (
+                    Attribution, AttributionOutput, AttributionStatus,
+                )
+                ctx.attribution_output = AttributionOutput(
+                    attribution=Attribution(
+                        attribution_id="ATTR-R1",
+                        incident_ref=(ctx.incident.incident_id if ctx.incident else "INC-T"),
+                        status=AttributionStatus.INSUFFICIENT_EVIDENCE,
+                        hypothesis="证据不足",
+                        needs_further_probe=True,
+                        proposed_checks=[
+                            '{"check_id": "R1-CHK-01", "target": "复核语料入库时间与索引版本", "expected_evidence": "语料版本与变更记录"}',
+                        ],
+                    )
+                )
                 return StageOutcome(
                     stage=self.name,
                     status=AgentRunTerminalState.INSUFFICIENT_EVIDENCE.value,
@@ -362,7 +381,13 @@ def test_round2_sufficiency_converges_and_enters_evolution() -> None:
                         hypothesis="初步判断偏向检索侧，但缺少命中明细",
                         missing_evidence=["跨域查询的命中明细"],
                         needs_further_probe=True,
-                        proposed_checks=["用 probe.retrieve 拉取跨域查询的前 10 条召回结果"],
+                        proposed_checks=[
+                            json.dumps({
+                                "check_id": "R1-CHK-01",
+                                "target": "用 probe.retrieve 拉取跨域查询的召回结果",
+                                "expected_evidence": "跨域查询的命中明细",
+                            }, ensure_ascii=False),
+                        ],
                     )
                 )
                 return StageOutcome(

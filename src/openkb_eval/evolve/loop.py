@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
@@ -41,6 +42,22 @@ from openkb_eval.evolve.context import BudgetLedger, RoundRecord, RunContext, ut
 from openkb_eval.evolve.dataset_catalog import DatasetCatalogSnapshot
 from openkb_eval.evolve.runlog import RunLogWriter, build_run_log, capture_perception
 from openkb_eval.evolve.stages.base import Stage, StageOutcome
+
+
+def _has_valid_check(checks: Sequence[str]) -> bool:
+    """A2-3：当前归因是否提出至少一条有效的结构化补查任务（含 check_id + target）。
+
+    旧自由文本 / 非法 JSON / 空泛建议不算有效任务；A2-2 的 assign_check_ids 已把它们
+    移除，这里再做一次确定性判定，保证「无有效补查任务不得继续循环」。
+    """
+    for raw in checks or ():
+        try:
+            obj = json.loads(raw) if isinstance(raw, str) else raw
+        except (ValueError, TypeError):
+            continue
+        if isinstance(obj, dict) and obj.get("check_id") and obj.get("target"):
+            return True
+    return False
 
 
 if TYPE_CHECKING:
@@ -373,14 +390,10 @@ class EvalAgentRunner:
             need_replan = outcome.signals_replan
             evidence_ids = tuple(sorted(ctx.evidence_ids()))
             evidence_digest = ctx.evidence_digest()
-            prev_digest = ctx.history[-1].evidence_digest if ctx.history else ""
-            # 证据内容是否相比上一轮有更新：按**内容指纹**比对而非 ID 集合。
-            # 下一轮执行同样的步骤会产出同样的 EV-xx 编号，用 ID 比对会把
-            # 「又查了一遍、结果有变化」误判成「无新证据」。
-            evidence_updated = evidence_digest != prev_digest
+            # A2-3：证据增量跨轮比较（当前运行所有历史轮次），不再仅比较相邻两轮。
+            evidence_delta = ctx.build_evidence_delta()
+            evidence_updated = evidence_delta["evidence_updated"]
             # 上一轮的补查项是否被本轮真的去查了（第 1 轮无历史 → 视为满足）。
-            # 第 2 轮如果完全没碰上一轮提的补查方向，即使证据内容变了也是「跑偏」，
-            # 不能算作有效推进。
             prev_checks = ctx.history[-1].proposed_checks if ctx.history else ()
             checks_addressed = ctx.checks_addressed(prev_checks)
             current_output = ctx.attribution_output
@@ -389,6 +402,7 @@ class EvalAgentRunner:
                 if current_output is not None
                 else ()
             )
+            has_valid_checks = _has_valid_check(proposed_checks)
             ctx.history.append(
                 RoundRecord(
                     round=round_no,
@@ -425,34 +439,29 @@ class EvalAgentRunner:
                     ctx.completed_scope = scope
                     return AgentRunTerminalState.INSUFFICIENT_EVIDENCE, scope, error_info
                 break
-            # 证据不足，且本轮没有按上一轮的补查方向去查 → 补查跑偏，停止
-            if prev_checks and not checks_addressed:
+            # A2-3：证据不足但没有有效补查任务 → 不得因单纯证据不足继续循环。
+            # （覆盖「归因结构非法」与「降级后的自由文本 proposed_checks」两类
+            #   无有效补查方向的回边信号。）
+            if not has_valid_checks:
                 ctx.add_note(
                     StageName.ATTRIBUTING.value,
-                    "证据不足且本轮未执行上一轮提出的补查方向，停止继续取证",
-                    checks_not_addressed=True,
-                    previous_checks=list(prev_checks),
+                    "证据不足且未提出有效补查任务，停止继续取证",
+                    no_valid_check=True,
+                    evidence_updated=evidence_updated,
+                    checks_addressed=checks_addressed,
                 )
-                scope = round_scope
-                terminal = AgentRunTerminalState.INSUFFICIENT_EVIDENCE
-                ctx.completed_scope = scope
-                return terminal, scope, error_info
-            # 证据不足，且本轮证据内容相比上一轮没有变化 → 找不到更多证据，停止继续取证
-            if not evidence_updated:
-                ctx.add_note(
-                    StageName.ATTRIBUTING.value,
-                    "证据不足且本轮证据内容相比上一轮无变化，停止继续取证",
-                    no_new_evidence=True,
-                )
-                scope = round_scope
-                terminal = AgentRunTerminalState.INSUFFICIENT_EVIDENCE
-                ctx.completed_scope = scope
-                return terminal, scope, error_info
-            # 证据不足但有新证据，且还有下一轮：回到规划继续取证
+                ctx.completed_scope = round_scope
+                return AgentRunTerminalState.INSUFFICIENT_EVIDENCE, round_scope, error_info
+            # A2-3：存在有效补查任务 → 预算/轮次允许时继续下一轮。
+            # evidence_updated=False 不再单独作为终止条件（可能仍有其他合法调查方向）。
             ctx.add_note(
                 StageName.ATTRIBUTING.value,
-                f"证据不足，进入第 {round_no + 1} 轮继续取证",
+                f"证据不足，存在有效补查任务，进入第 {round_no + 1} 轮继续取证",
                 replan=True,
+                evidence_updated=evidence_updated,
+                checks_addressed=checks_addressed,
+                new_evidence_refs=evidence_delta["new_evidence_refs"],
+                duplicate_evidence_refs=evidence_delta["duplicate_evidence_refs"],
             )
             scope = round_scope
         else:

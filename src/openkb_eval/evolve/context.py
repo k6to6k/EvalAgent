@@ -330,5 +330,107 @@ class RunContext:
             return ""
         return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
 
+    def build_history_actions(self) -> list[dict[str, Any]]:
+        """历史动作视图（契约 4.1.5 ④）：供重复动作校验与规划模型读取。
 
-__all__ = ["BudgetLedger", "RoundRecord", "RunContext", "utcnow"]
+        遍历**当前运行的所有历史轮次**（非仅上一轮），按 step_id 关联
+        ``RecipeStep`` 与 ``StepResult``，派生不含轮次/步骤/补查编号的
+        ``action_key``（工具名 + 规范化参数）。``scope_ref`` 暂以空值派生——
+        目标/数据版本变化由 params 里的 version 字段显式携带。
+        """
+        actions: list[dict[str, Any]] = []
+        for record in self.history:
+            steps = (
+                {s.step_id: s for s in record.recipe.steps}
+                if record.recipe is not None else {}
+            )
+            results = (
+                {r.step_id: r for r in record.action_report.steps}
+                if record.action_report is not None else {}
+            )
+            for step_id in sorted(set(steps) | set(results)):
+                step = steps.get(step_id)
+                result = results.get(step_id)
+                tool = step.tool if step is not None else (result.tool if result is not None else "")
+                params = dict(step.params) if step is not None else {}
+                actions.append({
+                    "round": record.round,
+                    "step_id": step_id,
+                    "tool": tool,
+                    "params": params,
+                    "status": result.status.value if result is not None else "NOT_EXECUTED",
+                    "is_mock": result.is_mock if result is not None else True,
+                    "action_key": action_key(tool, params),
+                })
+        return actions
+
+    def build_evidence_delta(self) -> dict[str, Any]:
+        """证据增量判断（契约 4.1.5 ⑤）：跨轮比较逐条证据内容指纹。
+
+        - 逐条 ``content_digest`` 只含事实字段（source/locator/supports/summary），
+          **不含 evidence_id / produced_by_step**，避免临时编号变化造成重复误判；
+        - 比较范围为**当前运行所有历史轮次**，而非仅相邻一轮（解决 A→B→A 误判）；
+        - 内容无法可靠派生（summary/supports/locator 全空）时 ``content_digest=None``，
+          不计入新增或重复，如实记录 ``incomparable``；
+        - ``evidence_updated`` 仅表示「取得此前未掌握的观测内容」，诊断价值由归因判断。
+        """
+        historical: dict[str, str] = {}
+        for record in self.history:
+            if record.action_report is None:
+                continue
+            for e in record.action_report.evidence:
+                digest = evidence_content_digest(e)
+                if digest is not None:
+                    historical.setdefault(digest, f"r{record.round}-{e.evidence_id}")
+        new_refs: list[str] = []
+        duplicate_refs: list[str] = []
+        incomparable: list[str] = []
+        current = self.action_report.evidence if self.action_report is not None else []
+        for e in current:
+            digest = evidence_content_digest(e)
+            if digest is None:
+                incomparable.append(e.evidence_id)
+            elif digest in historical:
+                duplicate_refs.append(e.evidence_id)
+            else:
+                new_refs.append(e.evidence_id)
+        return {
+            "new_evidence_refs": new_refs,
+            "duplicate_evidence_refs": duplicate_refs,
+            "incomparable_refs": incomparable,
+            "evidence_updated": bool(new_refs),
+        }
+
+
+def action_key(tool: str, params: dict[str, Any] | None) -> str:
+    """动作比较标识（契约 4.1.5 ④）：工具名 + 规范化参数，不含轮次/步骤/补查编号。
+
+    参数按 key 排序后 JSON 序列化，保证字典顺序不影响比较；``default=str`` 兜底
+    非 JSON 标量，避免序列化抛错导致无法比较。
+    """
+    try:
+        norm = json.dumps(params or {}, sort_keys=True, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        norm = repr(params)
+    return f"{tool}|{norm}"
+
+
+def evidence_content_digest(evidence: EvidenceRef) -> str | None:
+    """证据内容指纹（契约 4.1.5 ⑤）：只含观测事实，不含临时编号/存储位置。
+
+    source/locator/supports/summary 全空时无法可靠派生内容指纹，返回 None。
+    """
+    parts = f"{evidence.source.value}|{evidence.locator}|{evidence.supports}|{evidence.summary}"
+    if not any(part.strip() for part in (evidence.locator, evidence.supports, evidence.summary)):
+        return None
+    return hashlib.sha256(parts.encode("utf-8")).hexdigest()[:16]
+
+
+__all__ = [
+    "BudgetLedger",
+    "RoundRecord",
+    "RunContext",
+    "action_key",
+    "evidence_content_digest",
+    "utcnow",
+]

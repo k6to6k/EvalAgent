@@ -172,6 +172,7 @@ def build_user_prompt(
     trigger_level: str | None = None,
     unavailable: list[dict[str, Any]] | None = None,
     check_tasks: list[dict[str, Any]] | None = None,
+    history_actions: list[dict[str, Any]] | None = None,
 ) -> str:
     """拼装一条 user 消息(纯文本 + JSON 块)。
 
@@ -221,6 +222,13 @@ def build_user_prompt(
             "中引用其 check_id（一个任务可关联多个步骤；常规取证步骤 check_ref 留空）。"
             "任务只给 target/expected_evidence（调查目标），具体工具与参数由你自行选择：\n"
             + _json(check_tasks)
+        )
+    if history_actions:
+        sections.append(
+            "【历史动作】本次运行已执行过的动作（action_key 由工具+规范化参数派生，"
+            "不含轮次/步骤/补查编号）。**不得原样重复已成功执行（status=OK）的相同动作**"
+            "（会被确定性校验拒绝）；若历史为 FAILED/NOT_SUPPORTED 可按既有规则重试或换参数；"
+            "合法复测/重新采样请使用不同参数：\n" + _json(history_actions)
         )
     if history:
         history_text = _json(history)

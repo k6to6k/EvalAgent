@@ -23,6 +23,9 @@ import yaml
 from openkb_eval.agent_core.models import (
     ActionReport,
     AgentRunTerminalState,
+    Attribution,
+    AttributionOutput,
+    AttributionStatus,
     EvidenceRef,
     EvidenceSource,
     Executor,
@@ -79,6 +82,20 @@ class _InsufficientAttribution:
             )],
         )
         if self.calls == 1:
+            # A2-3：回边依赖有效结构化补查任务（check_id/target）。
+            ctx.attribution_output = AttributionOutput(
+                attribution=Attribution(
+                    attribution_id="ATTR-R1",
+                    incident_ref=(ctx.incident.incident_id if ctx.incident else "INC-T"),
+                    status=AttributionStatus.INSUFFICIENT_EVIDENCE,
+                    hypothesis="证据不足，需继续补查",
+                    missing_evidence=["缺失命中明细"],
+                    needs_further_probe=True,
+                    proposed_checks=[
+                        '{"check_id": "R1-CHK-01", "target": "复核语料入库时间与索引版本", "expected_evidence": "语料版本与变更记录"}',
+                    ],
+                )
+            )
             # 归因只发「建议回边」信号（signals_replan），是否继续由 Runner 裁决
             return StageOutcome(
                 stage=self.name,
@@ -874,6 +891,10 @@ def _multi_round_scenario(scenario: dict[str, Any], *, calm_after_first: bool) -
     attr = multi["attribution"]["attribution"]
     attr["status"] = "INSUFFICIENT_EVIDENCE"
     attr["evidence_chain"] = []
+    attr["needs_further_probe"] = True
+    attr["proposed_checks"] = [
+        {"target": "核查语料与索引变更", "expected_evidence": "语料版本与变更记录"},
+    ]
     multi["attribution"]["change_proposals"] = []
     return multi
 

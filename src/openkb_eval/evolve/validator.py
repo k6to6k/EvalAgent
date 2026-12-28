@@ -34,7 +34,7 @@ from openkb_eval.agent_core.models import (
 )
 from openkb_eval.agent_core.registry import ToolRegistry, validate_params
 from openkb_eval.evolve.catalog import DatasetCatalog, MetricCatalog, ProbeCatalog
-from openkb_eval.evolve.context import BudgetLedger
+from openkb_eval.evolve.context import BudgetLedger, action_key
 from openkb_eval.evolve.dataset_catalog import DatasetCatalogSnapshot, is_concrete_dataset_version
 from openkb_eval.evolve.metric_ids import describe
 from openkb_eval.evolve.retrieval_config_executor import _ALLOWED as _RETRIEVAL_ALLOWED
@@ -136,6 +136,9 @@ class PlanValidator:
         max_probe_steps: int | None = None,
         #: A2-2：当前运行有效的补查任务 check_id 集合（None = 跳过 check_ref 校验）。
         valid_check_ids: Sequence[str] | None = None,
+        #: A2-3：当前运行历史动作视图（None = 跳过重复动作校验）。
+        #: 每项含 ``action_key`` 与 ``status``；仅对历史成功（OK）的相同动作拦截。
+        historical_actions: Sequence[Mapping[str, Any]] | None = None,
     ) -> None:
         for label, value in (
             ("max_sample_size", max_sample_size),
@@ -167,6 +170,7 @@ class PlanValidator:
             else self.FORBIDDEN_TOOL_PREFIXES
         )
         self.valid_check_ids = frozenset(valid_check_ids) if valid_check_ids is not None else None
+        self.historical_actions = list(historical_actions) if historical_actions is not None else None
 
     def validate(
         self, recipe: EvalRecipe, budget: BudgetLedger, *, response_received: bool = False,
@@ -189,6 +193,19 @@ class PlanValidator:
                     errors.append(
                         f"step {step.step_id}: check_ref={step.check_ref!r} 不是当前运行有效的"
                         f"补查任务编号（有效：{sorted(self.valid_check_ids) or '无'}）"
+                    )
+            # A2-3：无意义重复动作校验——相同 action_key（工具+规范化参数）已在
+            # 当前运行成功执行（status=OK）则拦截；失败/不支持/预算跳过允许按既有规则
+            # 重试；params 变化（含版本）即 action_key 不同，合法复测不受影响。
+            if self.historical_actions is not None:
+                ok_keys = {
+                    a.get("action_key") for a in self.historical_actions
+                    if a.get("status") == "OK"
+                }
+                if action_key(step.tool, step.params) in ok_keys:
+                    errors.append(
+                        f"step {step.step_id}: 动作 {step.tool} 以相同参数已在本次运行成功执行，"
+                        "无合理重复目的，禁止无意义重复取证"
                     )
             if step.tool.startswith(tuple(self.forbidden_tool_prefixes)):
                 errors.append(

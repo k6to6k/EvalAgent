@@ -170,6 +170,12 @@ def build_check_feedback(ctx: RunContext) -> list[dict[str, Any]]:
         {r.step_id: r for r in ctx.action_report.steps}
         if ctx.action_report is not None else {}
     )
+    # A2-3 收尾：证据引用必须能实际回查（在 action_report.evidence 里存在），
+    # 且属于对应步骤（produced_by_step == step_id），否则不算「获得证据」。
+    evidence_by_id = {
+        e.evidence_id: e
+        for e in (ctx.action_report.evidence if ctx.action_report is not None else [])
+    }
     out: list[dict[str, Any]] = []
     for task in tasks:
         cid = str(task.get("check_id"))
@@ -177,11 +183,17 @@ def build_check_feedback(ctx: RunContext) -> list[dict[str, Any]]:
         attempts: list[dict[str, Any]] = []
         for step in related:
             result = results.get(step.step_id)
+            raw_refs = list(result.evidence_refs) if result is not None else []
+            valid_refs = [
+                ref for ref in raw_refs
+                if ref in evidence_by_id and evidence_by_id[ref].produced_by_step == step.step_id
+            ]
             attempts.append({
                 "step_id": step.step_id,
                 "tool": step.tool,
                 "status": result.status.value if result is not None else "NOT_EXECUTED",
-                "evidence_refs": list(result.evidence_refs) if result is not None else [],
+                "evidence_refs": raw_refs,
+                "valid_evidence_refs": valid_refs,
                 "error_code": result.error_code if result is not None else None,
                 "error_message": result.error_message if result is not None else None,
             })
@@ -193,7 +205,7 @@ def build_check_feedback(ctx: RunContext) -> list[dict[str, Any]]:
             "attempted": any(
                 a["status"] not in ("SKIPPED_BY_BUDGET", "NOT_EXECUTED") for a in attempts
             ),
-            "evidence_gained": any(a["evidence_refs"] for a in attempts),
+            "evidence_gained": any(a["valid_evidence_refs"] for a in attempts),
             "attempts": attempts,
         })
     return out
@@ -260,6 +272,7 @@ def build_planning_context(ctx: RunContext) -> dict[str, Any]:
         "max_rounds": ctx.max_rounds,
         "trigger_level": _trigger_level_value(ctx),
         "history": build_history_view(ctx),
+        "history_actions": ctx.build_history_actions(),
         "check_tasks": build_pending_check_tasks(ctx),
         "unavailable": [
             _unavailable_item("evaluation_details", "规划阶段不注入逐题明细（归因阶段按需）"),

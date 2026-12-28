@@ -14,6 +14,8 @@ from openkb_eval.agent_core.models import (
     Attribution,
     AttributionStatus,
     EvalRecipe,
+    EvidenceRef,
+    EvidenceSource,
     RecipeStep,
     StepResult,
     StepStatus,
@@ -183,6 +185,11 @@ def test_check_feedback_four_levels() -> None:
             StepResult(step_id=2, tool="probe.audit", status=StepStatus.SKIPPED_BY_BUDGET,
                        evidence_refs=[], is_mock=True),
         ],
+        evidence=[
+            EvidenceRef(evidence_id="EV-01", source=EvidenceSource.PROBE_RAW,
+                        locator="mock://probe.retrieve/step-1", produced_by_step=1,
+                        summary="检索命中", is_mock=True),
+        ],
     )
     ctx.history.append(RoundRecord(
         round=1, attribution_status="INSUFFICIENT_EVIDENCE",
@@ -243,8 +250,11 @@ def test_check_tasks_persist_to_sqlite(tmp_path) -> None:
             budget.consume_llm_call()
             if request.schema_name == "EvalRecipe":
                 self.plan += 1
+                # 第 2 轮换不同 query（同 tool 但参数不同），避免与第 1 轮相同动作
+                # 被 A2-3 重复校验拦截，同时携带 check_ref 关联补查任务。
+                params = {"query": "x", "k": 5} if self.plan == 1 else {"query": "y", "k": 5}
                 steps = [{
-                    "step_id": 1, "tool": "probe.retrieve", "params": {"query": "x", "k": 5},
+                    "step_id": 1, "tool": "probe.retrieve", "params": params,
                     "purpose": "p", "expected_evidence": "e", "stop_condition": "s",
                     "check_ref": "R1-CHK-01" if self.plan > 1 else "",
                 }]
@@ -274,9 +284,10 @@ def test_check_tasks_persist_to_sqlite(tmp_path) -> None:
     db_path = tmp_path / "a2_2.sqlite"
     with closing(sqlite3.connect(str(db_path))) as conn:
         runtime = HandoffEvolutionRuntime(conn, tmp_path / "payloads")
-        client = _Client("INC-A22")
+        run_id = "RUN-A22-P"
+        client = _Client(f"INC-{run_id}")
         result = runtime.run(
-            scenario, run_id="RUN-A22-P", rules_path=DEFAULT_RULES,
+            scenario, run_id=run_id, rules_path=DEFAULT_RULES,
             max_rounds=2, llm_call_limit=8, trigger_level=TriggerLevel.T2,
             is_mock=True, llm_client=client, target_state={"retrieve_top_k": 5},
         )

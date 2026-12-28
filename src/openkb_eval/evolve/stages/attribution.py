@@ -99,18 +99,22 @@ def assign_check_ids(attribution: Attribution, round_no: int) -> Attribution:
             continue  # 旧自由文本 / 非法 JSON：不作为有效取证任务
         if not isinstance(obj, dict):
             continue
-        target = str(obj.get("target") or "").strip()
-        expected = str(obj.get("expected_evidence") or "").strip()
-        if not target or not expected:
-            continue  # 缺必要字段 / 空泛建议
+        # A2-3 收尾：target / expected_evidence 必须为非空字符串（严格类型）。
+        target = obj.get("target")
+        expected = obj.get("expected_evidence")
+        if not isinstance(target, str) or not target.strip():
+            continue  # 缺必要字段 / 空泛建议 / 类型非法
+        if not isinstance(expected, str) or not expected.strip():
+            continue
         item: dict[str, Any] = {
             "check_id": f"R{round_no}-CHK-{len(normalized) + 1:02d}",
-            "target": target,
-            "expected_evidence": expected,
+            "target": target.strip(),
+            "expected_evidence": expected.strip(),
         }
-        tool = str(obj.get("tool") or "").strip()
-        if tool:
-            item["tool"] = tool
+        # tool 为可选建议，仅接受非空字符串；非法类型直接丢弃，最终工具由规划校验。
+        tool = obj.get("tool")
+        if isinstance(tool, str) and tool.strip():
+            item["tool"] = tool.strip()
         normalized.append(json.dumps(item, ensure_ascii=False))
     if normalized:
         return attribution.model_copy(update={"proposed_checks": normalized})

@@ -1,0 +1,1301 @@
+{
+  "run_id": "RUN-A2-4-T06",
+  "terminal_state": "INSUFFICIENT_EVIDENCE",
+  "rounds_executed": 3,
+  "llm_calls": 6,
+  "probe_calls": 22,
+  "history_rounds": [
+    {
+      "round": 1,
+      "proposed_checks_raw": [
+        "{\"check_id\": \"R1-CHK-01\", \"target\": \"在 QA-D1@ed723a175597a21a 与 QA-D2@ed723a175597a21a 上抽样若干题（含已判定未命中的题）执行 probe.query / probe.retrieve，记录每题返回片段数量、片段 doc_id 与金标 doc_id 的交集\", \"expected_evidence\": \"逐题检索返回片段数、top 片段 doc_id 列表、与金标 doc_id 的命中位置；用于判断是否存在返回为空/明显偏少的情况，或返回了但与金标不重叠。\", \"tool\": \"probe.retrieve\"}",
+        "{\"check_id\": \"R1-CHK-02\", \"target\": \"补采 EV-02 中缺失的 acl_model 审计 scope，并读取 changelog 中那 1 条变更的完整字段（时间、变更对象、变更前后值）与 embedding_version 的历史对照\", \"expected_evidence\": \"ACL 模型版本/状态数据；changelog 该条记录的时间戳、变更组件与前后取值；嵌入模型指纹是否在指标窗口内发生过版本切换。\", \"tool\": \"probe.audit\"}",
+        "{\"check_id\": \"R1-CHK-03\", \"target\": \"检查语料抽取与分块质量：分块数量/结构分布、分块报错与结构不符合的统计，并与语料 1618 篇/7203 块的基线对照\", \"expected_evidence\": \"分块异常计数、结构不符合率、单文档分块数分布等统计项，用于判断抽取侧是否存在异常。\"}",
+        "{\"check_id\": \"R1-CHK-04\", \"target\": \"获取 fastgpt 目标当前真实检索配置（retrieve_top_k、rerank_enabled、multi_hop_mode、per_doc_dedup、query_decomposition）的受控读取结果\", \"expected_evidence\": \"被测系统配置读取接口返回的当前配置键值；若仍不可读，需明确记录配置状态来源不可得，而非以证据数量或探针参数代替。\"}",
+        "{\"check_id\": \"R1-CHK-05\", \"target\": \"核对 Incident 窗口批次 5c0ed790f4ae45e5a243324551e66772 与复跑批次 e5bc16dffc724ff7930a2324bbb1a8c6 的评测条件差异（数据集版本、评测 K、样本构成）\", \"expected_evidence\": \"两批次的输入参数与样本集合比对结果，用以解释 recall_cross_domain 0.4091 与复跑 0.5864 置信区间不重叠的原因。\"}"
+      ],
+      "recipe_steps": [
+        {
+          "step_id": 1,
+          "tool": "probe.capability",
+          "check_ref": "",
+          "purpose": "确认 fastgpt 目标可达及探针能力版本，排除探针侧不可用或版本不一致导致的观测异常。"
+        },
+        {
+          "step_id": 2,
+          "tool": "probe.audit",
+          "check_ref": "",
+          "purpose": "检查指标窗口前后配置变更、语料统计、嵌入模型版本与权限模型变化，定位同时影响领域内和跨领域召回的共享检索链路原因。"
+        },
+        {
+          "step_id": 3,
+          "tool": "metric.run",
+          "check_ref": "",
+          "purpose": "在绑定的 QA-D1 上复跑领域内召回率，确认劣化是否可复现并建立当前基线值。"
+        },
+        {
+          "step_id": 4,
+          "tool": "metric.run",
+          "check_ref": "",
+          "purpose": "在绑定的 QA-D2 上复跑跨领域召回率，确认劣化是否可复现并与领域内召回结果对照。"
+        }
+      ],
+      "action_results": [
+        {
+          "step_id": 1,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-01"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 2,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-02"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 3,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-03"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 4,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-04"
+          ],
+          "error_code": null
+        }
+      ],
+      "attribution": {
+        "status": "INSUFFICIENT_EVIDENCE",
+        "needs_further_probe": true,
+        "proposed_checks": [
+          "{\"check_id\": \"R1-CHK-01\", \"target\": \"在 QA-D1@ed723a175597a21a 与 QA-D2@ed723a175597a21a 上抽样若干题（含已判定未命中的题）执行 probe.query / probe.retrieve，记录每题返回片段数量、片段 doc_id 与金标 doc_id 的交集\", \"expected_evidence\": \"逐题检索返回片段数、top 片段 doc_id 列表、与金标 doc_id 的命中位置；用于判断是否存在返回为空/明显偏少的情况，或返回了但与金标不重叠。\", \"tool\": \"probe.retrieve\"}",
+          "{\"check_id\": \"R1-CHK-02\", \"target\": \"补采 EV-02 中缺失的 acl_model 审计 scope，并读取 changelog 中那 1 条变更的完整字段（时间、变更对象、变更前后值）与 embedding_version 的历史对照\", \"expected_evidence\": \"ACL 模型版本/状态数据；changelog 该条记录的时间戳、变更组件与前后取值；嵌入模型指纹是否在指标窗口内发生过版本切换。\", \"tool\": \"probe.audit\"}",
+          "{\"check_id\": \"R1-CHK-03\", \"target\": \"检查语料抽取与分块质量：分块数量/结构分布、分块报错与结构不符合的统计，并与语料 1618 篇/7203 块的基线对照\", \"expected_evidence\": \"分块异常计数、结构不符合率、单文档分块数分布等统计项，用于判断抽取侧是否存在异常。\"}",
+          "{\"check_id\": \"R1-CHK-04\", \"target\": \"获取 fastgpt 目标当前真实检索配置（retrieve_top_k、rerank_enabled、multi_hop_mode、per_doc_dedup、query_decomposition）的受控读取结果\", \"expected_evidence\": \"被测系统配置读取接口返回的当前配置键值；若仍不可读，需明确记录配置状态来源不可得，而非以证据数量或探针参数代替。\"}",
+          "{\"check_id\": \"R1-CHK-05\", \"target\": \"核对 Incident 窗口批次 5c0ed790f4ae45e5a243324551e66772 与复跑批次 e5bc16dffc724ff7930a2324bbb1a8c6 的评测条件差异（数据集版本、评测 K、样本构成）\", \"expected_evidence\": \"两批次的输入参数与样本集合比对结果，用以解释 recall_cross_domain 0.4091 与复跑 0.5864 置信区间不重叠的原因。\"}"
+        ]
+      },
+      "evidence_digest": "a03a1e90131e333c"
+    },
+    {
+      "round": 2,
+      "proposed_checks_raw": [
+        "{\"check_id\": \"R2-CHK-01\", \"target\": \"用 QA-D1@ed723a175597a21a 与 QA-D2@ed723a175597a21a 的题库真题（含历史未命中题）执行 probe.retrieve，逐题记录返回片段 doc_id 列表，并与该题金标 doc_id 求交集及命中名次\", \"expected_evidence\": \"逐题返回片段 doc_id 序列、金标 doc_id 是否出现在返回中及其名次（或明确未出现）、每题金标 doc_id 与语料当前文档集合的对应关系；用于区分\\\"金标文档不在/被替换出语料\\\"与\\\"金标在语料但未被召回/排位过深\\\"。\", \"tool\": \"probe.retrieve\"}",
+        "{\"check_id\": \"R2-CHK-02\", \"target\": \"对同一批真题以多档 k（如 5/10/20/50）重复 probe.retrieve，观察金标 doc_id 进入返回列表所需的最小 k 与随 k 增长的命中增量\", \"expected_evidence\": \"各档 k 下的命中数、金标首次出现位置分布、命中是否随 k 单调显著上升；用于判断低召回是\\\"候选深度/截断不足\\\"还是\\\"该文档在所有深度均未被召回\\\"。\", \"tool\": \"probe.retrieve\"}",
+        "{\"check_id\": \"R2-CHK-03\", \"target\": \"核对 QA-D1/QA-D2 的题库版本与样本构成，并比对 Incident 批次 5c0ed790f4ae45e5a243324551e66772、复跑批次 e5bc16dffc724ff7930a2324bbb1a8c6 与本次多跳批次 b206f6e2176e4c8cab5fb3d4887c558e 的数据集版本、样本 id 集合与批次输入参数\", \"expected_evidence\": \"各题库的 dataset_id/dataset_version/case_count 清单、三批次所用样本 id 集合差异（或一致结论）、批次级输入参数中可读字段（如评测 K 对应的固定口径来源）；用于解释 cross_domain 0.4091 与 0.5864 置信区间不重叠的原因，或确认二者同源同集。\", \"tool\": \"dataset.list\"}",
+        "{\"check_id\": \"R2-CHK-04\", \"target\": \"对比 recall_multi_hop（QA-D3, 0.8545）与 recall_in_domain（QA-D1）/recall_cross_domain（QA-D2）的判分口径细节：各指标固定判分 K、金标集合大小与构成、分母计算方式，以及三题库金标文档在语料中的存在率\", \"expected_evidence\": \"三指标各自的固定评测 K、每题金标数量（单金标/多金标）统计、金标 doc_id 在语料中的存在率与缺失清单；用于判断 0.8545 与 0.3091/0.5864 的差异是评测口径/题库覆盖差异还是真实召回差异。\"}",
+        "{\"check_id\": \"R2-CHK-05\", \"target\": \"重新采集 acl_model 审计 scope（本轮 step 1 因 PROBE_RESPONSE_INVALID 失败），并尝试读取 changelog 那 1 条变更的可读字段（时间、变更对象、变更前后值）与 embedding_version 在指标窗口内是否存在切换\", \"expected_evidence\": \"acl_model 的模型版本/状态/生效时间字段，或明确记录该项审计不可得；changelog 记录的完整可读字段或明确为空值；嵌入指纹在 2026-12-14 前后是否存在多个取值；用于评估权限过滤截断与窗口内变更两类可能来源。\", \"tool\": \"probe.audit\"}",
+        "{\"check_id\": \"R2-CHK-06\", \"target\": \"对若干金标 doc_id 逐篇观察其在语料中的分块数量、片段文本完整性与疑似重复片段，评估金标信息是否被切碎或丢失\", \"expected_evidence\": \"金标文档的单文档分块数分布、片段文本结构（标题/正文是否完整）、疑似重复或空块计数；用于判断是否存在分块异常导致的召回稀释（EXTRACTION 侧统计）。\"}"
+      ],
+      "recipe_steps": [
+        {
+          "step_id": 1,
+          "tool": "probe.audit",
+          "check_ref": "R1-CHK-02",
+          "purpose": "上一轮 EV-02 明确缺失 acl_model scope,权限模型变化会导致召回结果被过滤截断,需单独补采该 scope 以评估权限侧对召回的截断影响。"
+        },
+        {
+          "step_id": 2,
+          "tool": "probe.audit",
+          "check_ref": "R1-CHK-02",
+          "purpose": "上一轮 changelog 仅返回 1 条且“最近变更为 None None”,嵌入指纹仅单点值;此处以更贴近指标周期(2026-12-14)的起点单独取 ch"
+        },
+        {
+          "step_id": 3,
+          "tool": "probe.retrieve",
+          "check_ref": "R1-CHK-01",
+          "purpose": "获取领域内检索的直接返回内容,检查片段数量是否明显偏少或为空,并记录 top 片段 doc_id 以便判断命中位置。"
+        },
+        {
+          "step_id": 4,
+          "tool": "probe.retrieve",
+          "check_ref": "R1-CHK-01",
+          "purpose": "获取跨领域检索的直接返回内容,对照领域内结果判断跨领域召回低是检索召回缺失还是跨域证据未被带出。"
+        },
+        {
+          "step_id": 5,
+          "tool": "probe.retrieve",
+          "check_ref": "R1-CHK-03",
+          "purpose": "以较大 k 观察返回片段在文档上的分布与重复度(同一 doc_id 是否出现大量碎片化/重复片段、片段内容是否结构化缺失),从检索返回侧间接评估抽取与分块质量,"
+        },
+        {
+          "step_id": 6,
+          "tool": "probe.query",
+          "check_ref": "R1-CHK-04",
+          "purpose": "通过带 trace 的问答调用,尝试从链路 trace 中读取当前实际生效的检索配置(召回条数、是否重排、查询分解等),以补足 R1-CHK-04 对真实配置状"
+        },
+        {
+          "step_id": 7,
+          "tool": "probe.query",
+          "check_ref": "R1-CHK-01",
+          "purpose": "带 trace 走完端到端问答链路,记录该跨领域问题上送入检索的查询文本、返回片段数与片段 doc_id,判断答案侧链路中是否出现检索为空、片段被重排丢弃或查询"
+        },
+        {
+          "step_id": 8,
+          "tool": "metric.run",
+          "check_ref": "",
+          "purpose": "在绑定的 QA-D3 上补跑多跳召回指标作为对照:若同样处于低位,则劣化更可能来自领域内/跨领域共享的检索与索引链路,而非某一题库特有因素。"
+        },
+        {
+          "step_id": 9,
+          "tool": "dataset.list",
+          "check_ref": "R1-CHK-05",
+          "purpose": "核对可用检索类题库的 dataset_id、dataset_version 与 case_count,确认 Incident 窗口样本量 220 与 QA-D1"
+        }
+      ],
+      "action_results": [
+        {
+          "step_id": 1,
+          "status": "FAILED",
+          "evidence_refs": [],
+          "error_code": "PROBE_RESPONSE_INVALID"
+        },
+        {
+          "step_id": 2,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-02"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 3,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-03"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 4,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-04"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 5,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-05"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 6,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-06"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 7,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-07"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 8,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-08"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 9,
+          "status": "OK",
+          "evidence_refs": [],
+          "error_code": null
+        }
+      ],
+      "attribution": {
+        "status": "INSUFFICIENT_EVIDENCE",
+        "needs_further_probe": true,
+        "proposed_checks": [
+          "{\"check_id\": \"R2-CHK-01\", \"target\": \"用 QA-D1@ed723a175597a21a 与 QA-D2@ed723a175597a21a 的题库真题（含历史未命中题）执行 probe.retrieve，逐题记录返回片段 doc_id 列表，并与该题金标 doc_id 求交集及命中名次\", \"expected_evidence\": \"逐题返回片段 doc_id 序列、金标 doc_id 是否出现在返回中及其名次（或明确未出现）、每题金标 doc_id 与语料当前文档集合的对应关系；用于区分\\\"金标文档不在/被替换出语料\\\"与\\\"金标在语料但未被召回/排位过深\\\"。\", \"tool\": \"probe.retrieve\"}",
+          "{\"check_id\": \"R2-CHK-02\", \"target\": \"对同一批真题以多档 k（如 5/10/20/50）重复 probe.retrieve，观察金标 doc_id 进入返回列表所需的最小 k 与随 k 增长的命中增量\", \"expected_evidence\": \"各档 k 下的命中数、金标首次出现位置分布、命中是否随 k 单调显著上升；用于判断低召回是\\\"候选深度/截断不足\\\"还是\\\"该文档在所有深度均未被召回\\\"。\", \"tool\": \"probe.retrieve\"}",
+          "{\"check_id\": \"R2-CHK-03\", \"target\": \"核对 QA-D1/QA-D2 的题库版本与样本构成，并比对 Incident 批次 5c0ed790f4ae45e5a243324551e66772、复跑批次 e5bc16dffc724ff7930a2324bbb1a8c6 与本次多跳批次 b206f6e2176e4c8cab5fb3d4887c558e 的数据集版本、样本 id 集合与批次输入参数\", \"expected_evidence\": \"各题库的 dataset_id/dataset_version/case_count 清单、三批次所用样本 id 集合差异（或一致结论）、批次级输入参数中可读字段（如评测 K 对应的固定口径来源）；用于解释 cross_domain 0.4091 与 0.5864 置信区间不重叠的原因，或确认二者同源同集。\", \"tool\": \"dataset.list\"}",
+          "{\"check_id\": \"R2-CHK-04\", \"target\": \"对比 recall_multi_hop（QA-D3, 0.8545）与 recall_in_domain（QA-D1）/recall_cross_domain（QA-D2）的判分口径细节：各指标固定判分 K、金标集合大小与构成、分母计算方式，以及三题库金标文档在语料中的存在率\", \"expected_evidence\": \"三指标各自的固定评测 K、每题金标数量（单金标/多金标）统计、金标 doc_id 在语料中的存在率与缺失清单；用于判断 0.8545 与 0.3091/0.5864 的差异是评测口径/题库覆盖差异还是真实召回差异。\"}",
+          "{\"check_id\": \"R2-CHK-05\", \"target\": \"重新采集 acl_model 审计 scope（本轮 step 1 因 PROBE_RESPONSE_INVALID 失败），并尝试读取 changelog 那 1 条变更的可读字段（时间、变更对象、变更前后值）与 embedding_version 在指标窗口内是否存在切换\", \"expected_evidence\": \"acl_model 的模型版本/状态/生效时间字段，或明确记录该项审计不可得；changelog 记录的完整可读字段或明确为空值；嵌入指纹在 2026-12-14 前后是否存在多个取值；用于评估权限过滤截断与窗口内变更两类可能来源。\", \"tool\": \"probe.audit\"}",
+          "{\"check_id\": \"R2-CHK-06\", \"target\": \"对若干金标 doc_id 逐篇观察其在语料中的分块数量、片段文本完整性与疑似重复片段，评估金标信息是否被切碎或丢失\", \"expected_evidence\": \"金标文档的单文档分块数分布、片段文本结构（标题/正文是否完整）、疑似重复或空块计数；用于判断是否存在分块异常导致的召回稀释（EXTRACTION 侧统计）。\"}"
+        ]
+      },
+      "evidence_digest": "938c760a8ca29b7c"
+    },
+    {
+      "round": 3,
+      "proposed_checks_raw": [
+        "{\"check_id\": \"R3-CHK-01\", \"target\": \"取得 QA-D1@ed723a175597a21a 与 QA-D2@ed723a175597a21a 的逐题题目文本与 gold_doc_ids（case 级读取），并据此对抽样题目执行 probe.retrieve，逐题记录返回片段 doc_id 序列与金标命中名次\", \"expected_evidence\": \"逐题的 question 文本与 gold_doc_ids 清单（若 case 级读取仍不可得则明确记录不可得及原因）；每题在固定 k 下返回的片段 doc_id 序列、金标 doc_id 是否出现及其名次（或明确未出现）；用于区分“金标文档不在/被替换出语料”(DATA) 与“金标在语料但未被召回或排位过深”(RETRIEVAL)\", \"tool\": \"probe.retrieve\"}",
+        "{\"check_id\": \"R3-CHK-02\", \"target\": \"核查上述抽样金标 doc_id 在当前语料中的存在性与分块状况：逐篇确认 doc_id 是否存在于语料，并统计其分块数、片段标题/正文完整性、疑似重复或空块计数\", \"expected_evidence\": \"抽样金标 doc_id 的存在/缺失清单；每篇的分块数与片段文本结构完整性；疑似重复片段与空块计数（用于与语料基线对照）；用于评估 DATA 侧金标缺失与 EXTRACTION 侧分块异常/稀释\", \"tool\": \"probe.audit\"}",
+        "{\"check_id\": \"R3-CHK-03\", \"target\": \"查明 probe.retrieve 实际返回片段数持续低于请求 k（k=5→3、10→8、20→15、50→38、100→76）的机制来源：内部候选上限、去重计数、score 阈值还是其他截断\", \"expected_evidence\": \"retrieve 响应元数据或 trace 中关于候选上限、去重前后计数、score 阈值、截断位置的可读字段；若无此类字段，明确记录该机制不可读，并给出各档 k 请求值与实际返回数的逐档对照（用于判断小 k 档候选槽位不足是否影响固定 k 口径下的召回上限）\", \"tool\": \"probe.retrieve\"}",
+        "{\"check_id\": \"R3-CHK-04\", \"target\": \"量化同族近重复文档（逐年版本的国家奖学金通知、研究生招生安排通知、导师资格认定通知）在各问句 top-k 中的占比与 score 间隔，并核查抽样金标 doc_id 在该排序中的相对位置\", \"expected_evidence\": \"各问句 top-k 内按文档族聚合的片段数与逐片段 score 序列（含近重复判定依据）、首末分数差；金标 doc_id 在同一次检索排序中的位置或明确未出现；用于评估 DATA 侧近重复语料堆积与 RETRIEVAL 侧排序区分度不足各自的作用\", \"tool\": \"probe.retrieve\"}",
+        "{\"check_id\": \"R3-CHK-05\", \"target\": \"核验返回片段的 ACL 标签取值与权限过滤影响：读取各返回片段附带的 ACL 标签，并确认是否存在因权限被过滤而未被带出的候选\", \"expected_evidence\": \"返回片段的 ACL 标签字段取值清单；是否存在被过滤/被排除的候选及其数量或标记；若 acl_model 审计项仍不可读，明确记录该路径不可得（不再重复相同 scope 组合的审计采集）；用于评估权限过滤截断这一可能来源\", \"tool\": \"probe.retrieve\"}",
+        "{\"check_id\": \"R3-CHK-06\", \"target\": \"读取 QA-D1/QA-D2 题库元数据与 Incident 批次输入参数（非重复的空过滤/轨道列举，走题库详情或批次详情读取路径）：dataset_id、dataset_version、case_count、每题金标数量构成、批次所用样本 id 集合\", \"expected_evidence\": \"题库详情字段与批次输入参数可读字段（含样本 id 集合与可读的评测口径来源说明）；QA-D1/QA-D2 是否同版本、是否各 220 例；用于解释 cross_domain 0.4091 与历史复跑 0.5864 置信区间不重叠，以及三项召回指标 0.8545 / 0.3227 / 0.4091 的差异是口径构成差异还是真实召回差异\", \"tool\": \"dataset.list\"}"
+      ],
+      "recipe_steps": [
+        {
+          "step_id": 1,
+          "tool": "probe.audit",
+          "check_ref": "R2-CHK-05",
+          "purpose": "R2-CHK-05：第 2 轮以 since=2026-12-14 单采 acl_model 时返回 PROBE_RESPONSE_INVALID；本轮改为把窗"
+        },
+        {
+          "step_id": 2,
+          "tool": "probe.retrieve",
+          "check_ref": "R2-CHK-01",
+          "purpose": "R2-CHK-01：用属于语料主题域（研究生培养/评奖类）的问句做检索，逐条记录返回片段的 doc_id、标题与 score，作为后续与 QA-D1/QA-D2"
+        },
+        {
+          "step_id": 3,
+          "tool": "probe.retrieve",
+          "check_ref": "R2-CHK-02",
+          "purpose": "R2-CHK-02：与 step 2 同问句、把 k 提升到 50，观察候选深度放大后目标文档是否进入返回列表，区分“候选深度/截断不足”与“该文档在所有深度均"
+        },
+        {
+          "step_id": 4,
+          "tool": "probe.retrieve",
+          "check_ref": "R2-CHK-01",
+          "purpose": "R2-CHK-01：换第二个主题域问句（学位论文/答辩）在小 k 下取检索返回，扩充与金标 doc_id 求交的样本，并检验小 k 下是否出现明显偏少或空返。"
+        },
+        {
+          "step_id": 5,
+          "tool": "probe.retrieve",
+          "check_ref": "R2-CHK-02",
+          "purpose": "R2-CHK-02：对同一问句取中等档 k=20，与 step 4 的 k=5 形成第二组深度对照，判断目标文档进入返回所需的最小 k 是否随问句稳定。"
+        },
+        {
+          "step_id": 6,
+          "tool": "probe.retrieve",
+          "check_ref": "R2-CHK-06",
+          "purpose": "R2-CHK-06：以最大档 k=100 拉取一次深候选，统计返回片段在同一 doc_id 上的聚集度、重复片段与片段文本结构完整性，从检索返回侧间接评估金标文"
+        },
+        {
+          "step_id": 7,
+          "tool": "dataset.list",
+          "check_ref": "R2-CHK-03",
+          "purpose": "R2-CHK-03：第 2 轮仅按 PUBLIC 轨道列出检索类题库（且未产出证据引用），本轮改查 PRIVATE 轨道，确认是否存在另一套同名/异版本 QA-"
+        },
+        {
+          "step_id": 8,
+          "tool": "dataset.list",
+          "check_ref": "R2-CHK-03",
+          "purpose": "R2-CHK-03：不带过滤条件做一次全量题库列举，取得所有 dataset_id/dataset_version/case_count 的权威快照，用于核对 "
+        },
+        {
+          "step_id": 9,
+          "tool": "probe.query",
+          "check_ref": "R2-CHK-04",
+          "purpose": "R2-CHK-04：用主题域内的问句走带 trace 的端到端链路，从 trace 中读取实际生效的检索深度/重排/查询改写字段，与 recall_multi_"
+        }
+      ],
+      "action_results": [
+        {
+          "step_id": 1,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-01"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 2,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-02"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 3,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-03"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 4,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-04"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 5,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-05"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 6,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-06"
+          ],
+          "error_code": null
+        },
+        {
+          "step_id": 7,
+          "status": "OK",
+          "evidence_refs": [],
+          "error_code": null
+        },
+        {
+          "step_id": 8,
+          "status": "OK",
+          "evidence_refs": [],
+          "error_code": null
+        },
+        {
+          "step_id": 9,
+          "status": "OK",
+          "evidence_refs": [
+            "EV-09"
+          ],
+          "error_code": null
+        }
+      ],
+      "attribution": {
+        "status": "INSUFFICIENT_EVIDENCE",
+        "needs_further_probe": true,
+        "proposed_checks": [
+          "{\"check_id\": \"R3-CHK-01\", \"target\": \"取得 QA-D1@ed723a175597a21a 与 QA-D2@ed723a175597a21a 的逐题题目文本与 gold_doc_ids（case 级读取），并据此对抽样题目执行 probe.retrieve，逐题记录返回片段 doc_id 序列与金标命中名次\", \"expected_evidence\": \"逐题的 question 文本与 gold_doc_ids 清单（若 case 级读取仍不可得则明确记录不可得及原因）；每题在固定 k 下返回的片段 doc_id 序列、金标 doc_id 是否出现及其名次（或明确未出现）；用于区分“金标文档不在/被替换出语料”(DATA) 与“金标在语料但未被召回或排位过深”(RETRIEVAL)\", \"tool\": \"probe.retrieve\"}",
+          "{\"check_id\": \"R3-CHK-02\", \"target\": \"核查上述抽样金标 doc_id 在当前语料中的存在性与分块状况：逐篇确认 doc_id 是否存在于语料，并统计其分块数、片段标题/正文完整性、疑似重复或空块计数\", \"expected_evidence\": \"抽样金标 doc_id 的存在/缺失清单；每篇的分块数与片段文本结构完整性；疑似重复片段与空块计数（用于与语料基线对照）；用于评估 DATA 侧金标缺失与 EXTRACTION 侧分块异常/稀释\", \"tool\": \"probe.audit\"}",
+          "{\"check_id\": \"R3-CHK-03\", \"target\": \"查明 probe.retrieve 实际返回片段数持续低于请求 k（k=5→3、10→8、20→15、50→38、100→76）的机制来源：内部候选上限、去重计数、score 阈值还是其他截断\", \"expected_evidence\": \"retrieve 响应元数据或 trace 中关于候选上限、去重前后计数、score 阈值、截断位置的可读字段；若无此类字段，明确记录该机制不可读，并给出各档 k 请求值与实际返回数的逐档对照（用于判断小 k 档候选槽位不足是否影响固定 k 口径下的召回上限）\", \"tool\": \"probe.retrieve\"}",
+          "{\"check_id\": \"R3-CHK-04\", \"target\": \"量化同族近重复文档（逐年版本的国家奖学金通知、研究生招生安排通知、导师资格认定通知）在各问句 top-k 中的占比与 score 间隔，并核查抽样金标 doc_id 在该排序中的相对位置\", \"expected_evidence\": \"各问句 top-k 内按文档族聚合的片段数与逐片段 score 序列（含近重复判定依据）、首末分数差；金标 doc_id 在同一次检索排序中的位置或明确未出现；用于评估 DATA 侧近重复语料堆积与 RETRIEVAL 侧排序区分度不足各自的作用\", \"tool\": \"probe.retrieve\"}",
+          "{\"check_id\": \"R3-CHK-05\", \"target\": \"核验返回片段的 ACL 标签取值与权限过滤影响：读取各返回片段附带的 ACL 标签，并确认是否存在因权限被过滤而未被带出的候选\", \"expected_evidence\": \"返回片段的 ACL 标签字段取值清单；是否存在被过滤/被排除的候选及其数量或标记；若 acl_model 审计项仍不可读，明确记录该路径不可得（不再重复相同 scope 组合的审计采集）；用于评估权限过滤截断这一可能来源\", \"tool\": \"probe.retrieve\"}",
+          "{\"check_id\": \"R3-CHK-06\", \"target\": \"读取 QA-D1/QA-D2 题库元数据与 Incident 批次输入参数（非重复的空过滤/轨道列举，走题库详情或批次详情读取路径）：dataset_id、dataset_version、case_count、每题金标数量构成、批次所用样本 id 集合\", \"expected_evidence\": \"题库详情字段与批次输入参数可读字段（含样本 id 集合与可读的评测口径来源说明）；QA-D1/QA-D2 是否同版本、是否各 220 例；用于解释 cross_domain 0.4091 与历史复跑 0.5864 置信区间不重叠，以及三项召回指标 0.8545 / 0.3227 / 0.4091 的差异是口径构成差异还是真实召回差异\", \"tool\": \"dataset.list\"}"
+        ]
+      },
+      "evidence_digest": "4c8f5b2a7c9573d3"
+    }
+  ],
+  "notes": [
+    {
+      "stage": "perception",
+      "message": "指标 embedding_consistency 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 false_refusal_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 ndcg 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 refusal_accuracy 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 stale_doc_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 entity_schema_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_f1 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_precision 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_recall 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 recall_summary 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_f1 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_precision 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_recall 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_schema_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 answer_correctness 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 answer_relevancy 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 citation_coverage 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_hallucination 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 faithfulness 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "ATTRIBUTING",
+      "message": "证据不足，存在有效补查任务，进入第 2 轮继续取证",
+      "evidence_updated": true,
+      "new_evidence_refs": [
+        "EV-01",
+        "EV-02",
+        "EV-03",
+        "EV-04"
+      ],
+      "duplicate_evidence_refs": [],
+      "no_valid_check": null,
+      "replan": true,
+      "checks_addressed": false
+    },
+    {
+      "stage": "perception",
+      "message": "指标 embedding_consistency 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 false_refusal_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 ndcg 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 refusal_accuracy 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 stale_doc_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 entity_schema_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_f1 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_precision 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_recall 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 recall_summary 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_f1 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_precision 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_recall 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_schema_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 answer_correctness 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 answer_relevancy 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 citation_coverage 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_hallucination 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 faithfulness 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "action",
+      "message": "step 1 未成功: Probe 响应不符合本地协议边界",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "ATTRIBUTING",
+      "message": "证据不足，存在有效补查任务，进入第 3 轮继续取证",
+      "evidence_updated": true,
+      "new_evidence_refs": [
+        "EV-02",
+        "EV-03",
+        "EV-04",
+        "EV-05",
+        "EV-06",
+        "EV-07",
+        "EV-08"
+      ],
+      "duplicate_evidence_refs": [],
+      "no_valid_check": null,
+      "replan": true,
+      "checks_addressed": true
+    },
+    {
+      "stage": "perception",
+      "message": "指标 embedding_consistency 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 false_refusal_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 ndcg 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 refusal_accuracy 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 stale_doc_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 entity_schema_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_f1 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_precision 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_recall 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 recall_summary 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_f1 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_precision 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_recall 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 relation_schema_rate 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 answer_correctness 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 answer_relevancy 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 citation_coverage 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 extraction_hallucination 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "perception",
+      "message": "指标 faithfulness 没有适用的已启用规则",
+      "evidence_updated": null,
+      "new_evidence_refs": null,
+      "duplicate_evidence_refs": null,
+      "no_valid_check": null,
+      "replan": null,
+      "checks_addressed": null
+    },
+    {
+      "stage": "ATTRIBUTING",
+      "message": "证据不足，存在有效补查任务，进入第 4 轮继续取证",
+      "evidence_updated": true,
+      "new_evidence_refs": [
+        "EV-01",
+        "EV-02",
+        "EV-03",
+        "EV-04",
+        "EV-05",
+        "EV-06",
+        "EV-09"
+      ],
+      "duplicate_evidence_refs": [],
+      "no_valid_check": null,
+      "replan": true,
+      "checks_addressed": true
+    }
+  ],
+  "history_actions": [
+    {
+      "round": 1,
+      "step_id": 1,
+      "tool": "probe.capability",
+      "params": {},
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.capability|{}"
+    },
+    {
+      "round": 1,
+      "step_id": 2,
+      "tool": "probe.audit",
+      "params": {
+        "scopes": [
+          "changelog",
+          "corpus_stats",
+          "embedding_version",
+          "acl_model"
+        ],
+        "since": "2026-12-01"
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.audit|{\"scopes\": [\"changelog\", \"corpus_stats\", \"embedding_version\", \"acl_model\"], \"since\": \"2026-12-01\"}"
+    },
+    {
+      "round": 1,
+      "step_id": 3,
+      "tool": "metric.run",
+      "params": {
+        "metric_id": "recall_in_domain",
+        "dataset_version": "ed723a175597a21a"
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "metric.run|{\"dataset_version\": \"ed723a175597a21a\", \"metric_id\": \"recall_in_domain\"}"
+    },
+    {
+      "round": 1,
+      "step_id": 4,
+      "tool": "metric.run",
+      "params": {
+        "metric_id": "recall_cross_domain",
+        "dataset_version": "ed723a175597a21a"
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "metric.run|{\"dataset_version\": \"ed723a175597a21a\", \"metric_id\": \"recall_cross_domain\"}"
+    },
+    {
+      "round": 2,
+      "step_id": 1,
+      "tool": "probe.audit",
+      "params": {
+        "scopes": [
+          "acl_model"
+        ],
+        "since": "2026-12-14"
+      },
+      "status": "FAILED",
+      "is_mock": false,
+      "action_key": "probe.audit|{\"scopes\": [\"acl_model\"], \"since\": \"2026-12-14\"}"
+    },
+    {
+      "round": 2,
+      "step_id": 2,
+      "tool": "probe.audit",
+      "params": {
+        "scopes": [
+          "changelog",
+          "embedding_version"
+        ],
+        "since": "2026-12-14"
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.audit|{\"scopes\": [\"changelog\", \"embedding_version\"], \"since\": \"2026-12-14\"}"
+    },
+    {
+      "round": 2,
+      "step_id": 3,
+      "tool": "probe.retrieve",
+      "params": {
+        "query": "报销单审批流程中发票校验失败的处理方式",
+        "k": 5
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.retrieve|{\"k\": 5, \"query\": \"报销单审批流程中发票校验失败的处理方式\"}"
+    },
+    {
+      "round": 2,
+      "step_id": 4,
+      "tool": "probe.retrieve",
+      "params": {
+        "query": "年度预算编制与采购合同签署的先后顺序规定",
+        "k": 10
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.retrieve|{\"k\": 10, \"query\": \"年度预算编制与采购合同签署的先后顺序规定\"}"
+    },
+    {
+      "round": 2,
+      "step_id": 5,
+      "tool": "probe.retrieve",
+      "params": {
+        "query": "差旅费用标准与住宿报销上限",
+        "k": 20
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.retrieve|{\"k\": 20, \"query\": \"差旅费用标准与住宿报销上限\"}"
+    },
+    {
+      "round": 2,
+      "step_id": 6,
+      "tool": "probe.query",
+      "params": {
+        "question": "知识库检索时召回条数与重排参数是如何生效的？",
+        "trace": true,
+        "timeout_ms": 30000
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.query|{\"question\": \"知识库检索时召回条数与重排参数是如何生效的？\", \"timeout_ms\": 30000, \"trace\": true}"
+    },
+    {
+      "round": 2,
+      "step_id": 7,
+      "tool": "probe.query",
+      "params": {
+        "question": "差旅报销需要哪些材料，跨部门审批的要点是什么？",
+        "trace": true,
+        "timeout_ms": 30000
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.query|{\"question\": \"差旅报销需要哪些材料，跨部门审批的要点是什么？\", \"timeout_ms\": 30000, \"trace\": true}"
+    },
+    {
+      "round": 2,
+      "step_id": 8,
+      "tool": "metric.run",
+      "params": {
+        "metric_id": "recall_multi_hop",
+        "dataset_version": "ed723a175597a21a"
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "metric.run|{\"dataset_version\": \"ed723a175597a21a\", \"metric_id\": \"recall_multi_hop\"}"
+    },
+    {
+      "round": 2,
+      "step_id": 9,
+      "tool": "dataset.list",
+      "params": {
+        "group": "retrieval_qa",
+        "track": "PUBLIC"
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "dataset.list|{\"group\": \"retrieval_qa\", \"track\": \"PUBLIC\"}"
+    },
+    {
+      "round": 3,
+      "step_id": 1,
+      "tool": "probe.audit",
+      "params": {
+        "scopes": [
+          "acl_model",
+          "changelog",
+          "embedding_version"
+        ],
+        "since": "2026-12-07"
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.audit|{\"scopes\": [\"acl_model\", \"changelog\", \"embedding_version\"], \"since\": \"2026-12-07\"}"
+    },
+    {
+      "round": 3,
+      "step_id": 2,
+      "tool": "probe.retrieve",
+      "params": {
+        "query": "研究生国家奖学金评审条件与申请材料清单",
+        "k": 10
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.retrieve|{\"k\": 10, \"query\": \"研究生国家奖学金评审条件与申请材料清单\"}"
+    },
+    {
+      "round": 3,
+      "step_id": 3,
+      "tool": "probe.retrieve",
+      "params": {
+        "query": "研究生国家奖学金评审条件与申请材料清单",
+        "k": 50
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.retrieve|{\"k\": 50, \"query\": \"研究生国家奖学金评审条件与申请材料清单\"}"
+    },
+    {
+      "round": 3,
+      "step_id": 4,
+      "tool": "probe.retrieve",
+      "params": {
+        "query": "研究生学位论文匿名评审与答辩工作安排",
+        "k": 5
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.retrieve|{\"k\": 5, \"query\": \"研究生学位论文匿名评审与答辩工作安排\"}"
+    },
+    {
+      "round": 3,
+      "step_id": 5,
+      "tool": "probe.retrieve",
+      "params": {
+        "query": "研究生学位论文匿名评审与答辩工作安排",
+        "k": 20
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.retrieve|{\"k\": 20, \"query\": \"研究生学位论文匿名评审与答辩工作安排\"}"
+    },
+    {
+      "round": 3,
+      "step_id": 6,
+      "tool": "probe.retrieve",
+      "params": {
+        "query": "研究生指导教师招生资格年度审核要求",
+        "k": 100
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.retrieve|{\"k\": 100, \"query\": \"研究生指导教师招生资格年度审核要求\"}"
+    },
+    {
+      "round": 3,
+      "step_id": 7,
+      "tool": "dataset.list",
+      "params": {
+        "group": "retrieval_qa",
+        "track": "PRIVATE"
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "dataset.list|{\"group\": \"retrieval_qa\", \"track\": \"PRIVATE\"}"
+    },
+    {
+      "round": 3,
+      "step_id": 8,
+      "tool": "dataset.list",
+      "params": {},
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "dataset.list|{}"
+    },
+    {
+      "round": 3,
+      "step_id": 9,
+      "tool": "probe.query",
+      "params": {
+        "question": "研究生奖学金评审中学术成果如何认定，需要提交哪些材料？",
+        "trace": true,
+        "timeout_ms": 20000
+      },
+      "status": "OK",
+      "is_mock": false,
+      "action_key": "probe.query|{\"question\": \"研究生奖学金评审中学术成果如何认定，需要提交哪些材料？\", \"timeout_ms\": 20000, \"trace\": true}"
+    }
+  ]
+}

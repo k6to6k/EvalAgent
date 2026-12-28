@@ -29,12 +29,18 @@ def _load_scenario() -> dict[str, Any]:
 
 
 def _scenario_with_insufficient_attribution() -> dict[str, Any]:
-    """把场景的归因输出改为「证据不足」，且不产生提案。"""
+    """把场景的归因输出改为「证据不足 + 有效结构化补查任务」，且不产生提案。
+
+    A2-3：回边依赖有效补查任务（check_id/target），degraded 的自由文本不再回边。
+    """
     scenario = copy.deepcopy(_load_scenario())
     attr = scenario["attribution"]["attribution"]
     attr["status"] = "INSUFFICIENT_EVIDENCE"
     attr["evidence_chain"] = []
-    attr["change_proposals"] = []
+    attr["needs_further_probe"] = True
+    attr["proposed_checks"] = [
+        {"target": "核查语料与索引变更", "expected_evidence": "语料版本与变更记录"},
+    ]
     scenario["attribution"]["change_proposals"] = []
     return scenario
 
@@ -157,19 +163,29 @@ def test_evidence_ids_are_recorded_per_round() -> None:
         assert record.evidence_ids == tuple(sorted(record.evidence_ids))
 
 
-def test_no_new_evidence_stops_loop_before_max_rounds() -> None:
-    """证据不足且证据内容相比上一轮无变化时，应在达到 max_rounds 之前就停止。"""
+def test_duplicate_action_rejected_on_replan() -> None:
+    """A2-3：证据不足但第 2 轮计划复现第 1 轮相同动作时，被重复动作校验拦截。
+
+    旧「无新证据即停止」已由 A2-3 契约取代：无新证据不再单独终止，而由
+    重复动作校验在执行前识别无意义重复（相同工具+相同参数，历史 OK）。
+    """
     scenario = _scenario_with_insufficient_attribution()
-    # 用足够大的 max_rounds，若证据一直无变化，应在第 2 轮后（发现无更新）停止
     result = _run(scenario, run_id="RUN-MR-008", max_rounds=5)
 
-    # Mock 每轮执行同样的步骤、返回同样的内容 → 指纹相同 → 第 2 轮后停止
-    assert result.context.round == 2
-    assert len(result.context.history) == 2
-    assert result.context.history[0].evidence_digest == result.context.history[1].evidence_digest
-    assert result.context.terminal_state is AgentRunTerminalState.INSUFFICIENT_EVIDENCE
-    # 存在"无新证据"的停止原因
-    assert any("无变化" in (n.get("message") or "") for n in result.context.notes)
+    # 第 2 轮规划复现相同动作 → 确定性校验拒绝「无意义重复取证」
+    assert any(
+        "无意义重复" in (n.get("message") or "")
+        or any("无意义重复" in (e or "") for e in n.get("errors", []) if e)
+        for n in result.context.notes
+    ) or any(
+        "无意义重复" in (e or "")
+        for n in result.context.notes
+        for e in (n.get("errors") or [])
+    )
+    assert result.context.terminal_state in (
+        AgentRunTerminalState.PLAN_FAILED,
+        AgentRunTerminalState.INSUFFICIENT_EVIDENCE,
+    )
 
 
 # ---------------------------------------------------------------------------
